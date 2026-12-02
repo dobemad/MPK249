@@ -27,6 +27,40 @@ def resource_path(relative_path):
     return os.path.join(base_path, relative_path)
 
 
+# --- Keyboard background image ---
+# Two images are supported, each with its own hotspot calibration:
+#  - "crop": keyboard.jpg from this repository (1058x635)
+#  - "media": MPK249_ortho_10x8_media_01.jpg from the Akai media pack (10:8)
+# The image is always scaled to IMAGE_TARGET_WIDTH keeping its aspect ratio,
+# so it is never stretched, whichever file is placed next to the script.
+IMAGE_TARGET_WIDTH = 1058
+HOTSPOT_LAYOUTS = {
+    "crop": {  # 1058x635
+        'knobs': {'rx': 0.648000, 'ry': 0.235423}, 'faders': {'rx': 0.658000, 'ry': 0.322250},
+        'switches': {'rx': 0.654800, 'ry': 0.467689}, 'daw': {'rx': 0.159940, 'ry': 0.313869},
+        'pad_banks': {'rx': 0.238000, 'ry': 0.357613}, 'pads': {'rx': 0.2801000, 'ry': 0.245200},
+        'control_bank': {'rx': 0.507000, 'ry': 0.470000},
+    },
+    "media": {  # 10:8 (1058x847)
+        'knobs': {'rx': 0.646800, 'ry': 0.277423}, 'faders': {'rx': 0.650800, 'ry': 0.332250},
+        'switches': {'rx': 0.654800, 'ry': 0.447689}, 'daw': {'rx': 0.159940, 'ry': 0.313869},
+        'pad_banks': {'rx': 0.238000, 'ry': 0.378613}, 'pads': {'rx': 0.2801000, 'ry': 0.282500},
+        'control_bank': {'rx': 0.514000, 'ry': 0.450000},
+    },
+}
+
+def load_keyboard_image(name="keyboard.jpg"):
+    """Return (image, width, height, hotspot_layout) with the image scaled without distortion."""
+    img = Image.open(resource_path(name)).convert("RGB")
+    w, h = img.size
+    if w != IMAGE_TARGET_WIDTH:
+        h = round(h * IMAGE_TARGET_WIDTH / w); w = IMAGE_TARGET_WIDTH
+        img = img.resize((w, h), Image.Resampling.LANCZOS)
+    ratio = w / h
+    layout = "crop" if abs(ratio - 1058 / 635) < abs(ratio - 10 / 8) else "media"
+    return img, w, h, HOTSPOT_LAYOUTS[layout]
+
+
 # Make sure the mpk2_preset.py file is in the same folder
 from mpk2_preset import MPK2Preset, note_map, color_map, channel_map, key1_map_rev, key2_map_rev, daw_names, note_map_rev
 
@@ -397,9 +431,7 @@ class App(ctk.CTk):
         self.main_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 10))
 
         try:
-            image_path = resource_path("keyboard.jpg")
-            self.original_image = Image.open(image_path)
-            self.IMAGE_WIDTH, self.IMAGE_HEIGHT = self.original_image.size
+            self.original_image, self.IMAGE_WIDTH, self.IMAGE_HEIGHT, self.GROUP_COORDINATES = load_keyboard_image()
             
             # Non impostiamo l'altezza della finestra totale, lasciamo che la griglia faccia il suo lavoro
             # ma impostiamo una dimensione minima per garantire che il main_frame non collassi
@@ -710,7 +742,7 @@ class App(ctk.CTk):
         try:
             if new_num_str:
                 new_num = int(new_num_str)
-                if 1 <= new_num <= 30: self.preset.set_preset_number(new_num - 1)
+                if 1 <= new_num <= 30: self.preset.set_preset_number(new_num)
                 else: messagebox.showerror("Error", "The number must be between 1 and 30.")
         except ValueError: pass
         self.update_preset_label()

@@ -34,9 +34,8 @@ That's all you have to do to run the app hopefully. Latest version of Windows ex
 
 ## Known Bugs
 
-When using the Preset Info button to change the name and the preset number, the number you type in are 0-29 intead of 1-30.
-
-So remember to add +1 to your desired preset if you are using this functionality
+~~When using the Preset Info button to change the name and the preset number, the number you type in are 0-29 intead of 1-30.~~
+Fixed: the preset number you type in the Preset Info dialog (1-30) is now the same number shown on the keyboard display.
 
 ## GUI Usage
 
@@ -119,6 +118,8 @@ mpk2_preset.py
 
 Renamed MPK249_ortho_10x8_media_01.jpg from the Akai media package to keyboard.jpg ~~(crop and resize the image to 1058x635 if you are on Mac)~~
 MAC USERS: use [this file](https://github.com/dobemad/MPK249/blob/main/keyboard.jpg) as it is
+
+Both the Windows and Mac GUI now accept either image (the repo keyboard.jpg or the Akai 10x8 media file renamed to keyboard.jpg): the image is scaled without distortion and the hotspots are placed for the image found.
 
 Then run:
 
