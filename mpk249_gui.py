@@ -243,6 +243,41 @@ class PresetInfoWindow(ctk.CTkToplevel):
         self.destroy()
 
 
+def open_folder(path):
+    import subprocess
+    if sys.platform == "win32": os.startfile(path)
+    elif sys.platform == "darwin": subprocess.Popen(["open", path])
+    else: subprocess.Popen(["xdg-open", path])
+
+
+class DiagnosticsWindow(ctk.CTkToplevel):
+    """Everything needed to report a problem, one click away (no hunting in %APPDATA%)."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent = parent
+        self.title("Diagnostics")
+        self.geometry("760x520")
+        self.text = ctk.CTkTextbox(self, font=ctk.CTkFont(family="Courier", size=12), wrap="none")
+        self.text.pack(padx=10, pady=(10, 6), fill="both", expand=True)
+        self.text.insert("1.0", parent.diagnostics_text())
+        self.text.configure(state="disabled")
+        buttons = ctk.CTkFrame(self); buttons.pack(padx=10, pady=(0, 10), fill="x")
+        ctk.CTkButton(buttons, text="Copy all", command=self.copy).pack(side="left", padx=5)
+        ctk.CTkButton(buttons, text="Open log folder", command=lambda: open_folder(os.path.dirname(LOG_FILE))).pack(side="left", padx=5)
+        self.debug_var = ctk.BooleanVar(value=logging.getLogger().level <= logging.DEBUG)
+        ctk.CTkCheckBox(buttons, text="Detailed log (debug)", variable=self.debug_var, command=self.toggle_debug).pack(side="left", padx=12)
+        ctk.CTkButton(buttons, text="Close", command=self.destroy, fg_color="gray").pack(side="right", padx=5)
+        modal(self, parent)
+
+    def copy(self):
+        self.clipboard_clear(); self.clipboard_append(self.parent.diagnostics_text())
+        self.parent.show_status("Diagnostics copied: paste them in your message.", "#3fbf3f")
+
+    def toggle_debug(self):
+        self.parent.set_debug(self.debug_var.get())
+
+
 class MidiPortsWindow(ctk.CTkToplevel):
     """Shows what was detected and lets the user pick the ports by hand."""
 
@@ -428,6 +463,7 @@ class KeyboardView(tk.Canvas):
         if self._photo_key != size:
             self._photo = ImageTk.PhotoImage(self.image.resize(size, Image.Resampling.LANCZOS))
             self._photo_key = size
+        log.debug("render canvas %dx%d scale %.3f", cw, ch, self.scale_factor)
         self.delete("all"); self.items.clear(); self.hover_key = None
         self.create_image(round(self.off_x), round(self.off_y), image=self._photo, anchor="nw", tags=("bg",))
         for group in self.GROUPS:
@@ -498,6 +534,7 @@ class KeyboardView(tk.Canvas):
 
     def _set_hover(self, key):
         old, self.hover_key = self.hover_key, key
+        log.debug("hover %s -> %s", old, key)
         for k, on in ((old, False), (key, True)):
             if k is None: continue
             group, name = k
@@ -579,6 +616,8 @@ class App(ctk.CTk):
         self.config_dir = user_config_dir()
         self.settings = load_json(os.path.join(self.config_dir, SETTINGS_FILE), {}) or {}
         self.midi_in_name = self.midi_out_name = None
+        if self.settings.get("debug"):
+            logging.getLogger().setLevel(logging.DEBUG)
         self.listen_port = None      # the input port while "Get" is waiting
         self.input_closed = threading.Event(); self.input_closed.set()
         self.sending = None
@@ -605,6 +644,7 @@ class App(ctk.CTk):
         self.cancel_button = ctk.CTkButton(midi, text="Cancel", command=self.stop_listening, fg_color="gray", width=80)
         self.calib_button = ctk.CTkButton(midi, text="Align boxes", command=self.toggle_calibration, width=100, fg_color="gray30")
         self.calib_button.pack(side="right", padx=4, pady=6)
+        ctk.CTkButton(midi, text="Diagnostics", command=lambda: DiagnosticsWindow(self), width=90, fg_color="gray30").pack(side="right", padx=4, pady=6)
         ctk.CTkButton(midi, text="MIDI Ports...", command=lambda: MidiPortsWindow(self), width=100).pack(side="right", padx=4, pady=6)
         self.status_label = ctk.CTkLabel(midi, text="Looking for the keyboard...", text_color="gray", anchor="w")
         self.status_label.pack(side="left", padx=10, pady=6, fill="x", expand=True)
@@ -741,6 +781,7 @@ class App(ctk.CTk):
             while True:
                 msg = port.get_message()
                 if not msg: break
+                log.debug("Get: chunk of %d bytes", len(msg[0]))
                 for sysex in self.assembler.feed(msg[0]):
                     log.info("Get: SysEx %d bytes, header %s", len(sysex), sysex[:8].hex(" "))
                     if is_preset_dump(sysex):
@@ -1031,6 +1072,38 @@ class App(ctk.CTk):
 
     def edit_preset_info(self):
         if self.require_preset(): PresetInfoWindow(self)
+
+    # --- diagnostics -------------------------------------------------------------
+    def set_debug(self, on):
+        logging.getLogger().setLevel(logging.DEBUG if on else logging.INFO)
+        self.settings["debug"] = bool(on)
+        try: save_json(os.path.join(self.config_dir, SETTINGS_FILE), self.settings)
+        except OSError: pass
+        log.info("Detailed log %s", "on" if on else "off")
+
+    def diagnostics_text(self):
+        import platform
+        ins, outs = self.list_ports() if self.listen_port is None and self.sending is None else ([], [])
+        lines = [
+            f"{APP_TITLE}",
+            f"System: {platform.platform()} ({platform.machine()}), Python {sys.version.split()[0]}",
+            f"Libraries: python-rtmidi {getattr(rtmidi, '__version__', 'missing')}, customtkinter {ctk.__version__}, Tk {self.tk.call('info', 'patchlevel')}",
+            f"Screen scaling: {self.winfo_fpixels('1i') / 72:.2f}x, window {self.winfo_width()}x{self.winfo_height()}",
+            f"Layout: {'calibrated by you' if getattr(self, 'layout_is_custom', False) else 'original'}",
+            f"Selected ports: in={self.midi_in_name!r} out={self.midi_out_name!r}",
+            f"Input ports:  {ins}",
+            f"Output ports: {outs}",
+            f"Preset: {self.preset.get_preset_name()!r} #{self.preset.get_preset_number()} {self.preset.get_model()}" if self.preset.sysex_data else "Preset: none",
+            f"Log file: {LOG_FILE}",
+            "",
+            "---- last 60 log lines ----",
+        ]
+        try:
+            with open(LOG_FILE, encoding="utf-8", errors="replace") as fh:
+                lines += [l.rstrip("\n") for l in fh.readlines()[-60:]]
+        except OSError as e:
+            lines.append(f"(cannot read the log: {e})")
+        return "\n".join(lines)
 
     def on_closing(self):
         log.info("Closing")

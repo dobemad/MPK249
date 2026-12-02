@@ -1,0 +1,129 @@
+"""GUI smoke test: starts the real window with a fake MIDI driver.
+
+It catches event loops that keep firing on their own (like the hover loop that
+froze the app on Windows), a window that stops responding, and broken Get/Send.
+Runs on the Windows and Mac build runners and on Linux under xvfb.
+"""
+import os
+import sys
+import time
+
+import pytest
+
+tk = pytest.importorskip("tkinter")
+pytest.importorskip("customtkinter")
+if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+    pytest.skip("no display (run with xvfb-run)", allow_module_level=True)
+
+from conftest import make_dump  # noqa: E402
+
+INS = ["MPK249 0", "MIDIIN2 (MPK249) 1", "MIDIIN3 (MPK249) 2", "MIDIIN4 (MPK249) 3"]
+OUTS = ["Microsoft GS Wavetable Synth 0", "MPK249 1", "MIDIOUT2 (MPK249) 2", "MIDIOUT3 (MPK249) 3", "MIDIOUT4 (MPK249) 4"]
+
+
+class FakeDriver:
+    def __init__(self):
+        self.state = {"in": 0, "out": 0, "both": False}
+        self.inputs, self.sent = [], []
+        drv = self
+
+        class MidiIn:
+            def __init__(self): self.queue = []; drv.inputs.append(self)
+            def get_ports(self): return INS
+            def ignore_types(self, **k): pass
+            def open_port(self, i):
+                drv.state["in"] += 1; drv.state["both"] |= drv.state["out"] > 0
+            def get_message(self): return (self.queue.pop(0), 0.0) if self.queue else None
+            def close_port(self): drv.state["in"] -= 1
+
+        class MidiOut:
+            def get_ports(self): return OUTS
+            def open_port(self, i):
+                drv.state["out"] += 1; drv.state["both"] |= drv.state["in"] > 0
+            def send_message(self, m): drv.sent.append(bytes(m))
+            def close_port(self): drv.state["out"] -= 1
+
+        self.MidiIn, self.MidiOut = MidiIn, MidiOut
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path)); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    import mpk249_gui as g
+    driver = FakeDriver()
+    monkeypatch.setattr(g, "rtmidi", driver)
+    monkeypatch.setattr(g.messagebox, "askokcancel", lambda *a, **k: True)
+    errors = []
+    monkeypatch.setattr(g.messagebox, "showerror", lambda *a, **k: errors.append(a))
+    a = g.App(); a.geometry("1200x800+0+0")
+    a.report_callback_exception = lambda *exc: errors.append(exc)
+    a.driver, a.errors, a.g = driver, errors, g
+    pump(a, 0.5)
+    yield a
+    a.destroy()
+
+
+def pump(app, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        app.update(); time.sleep(0.01)
+
+
+def wait_for(app, cond, timeout=5):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        app.update()
+        if cond(): return True
+        time.sleep(0.01)
+    return False
+
+
+def test_ports_found(app):
+    assert (app.midi_in_name, app.midi_out_name) == ("MIDIIN4 (MPK249) 3", "MIDIOUT4 (MPK249) 4")
+
+
+def test_get_hover_send_get(app):
+    dump = make_dump(number=30)
+    app.get_preset_from_keyboard()
+    app.driver.inputs[-1].queue += [list(dump[i:i + 1024]) for i in range(0, len(dump), 1024)]
+    assert wait_for(app, lambda: app.preset.sysex_data is not None)
+    assert app.preset.get_preset_number() == 30
+
+    # Move the mouse over every box, then check that nothing keeps firing on its own.
+    v = app.view
+    calls = {"n": 0}
+    real = v.describe
+    v.describe = lambda *a: (calls.__setitem__("n", calls["n"] + 1), real(*a))[1]
+    for group in v.GROUPS:
+        for _, x, y, w, h in v.layout.boxes(group):
+            sx, sy = v.to_screen(x + w / 2, y + h / 2)
+            v.event_generate("<Motion>", x=int(sx), y=int(sy), warp=False)
+            app.update()
+    calls["n"] = 0
+    pump(app, 1.0)
+    assert calls["n"] == 0, f"{calls['n']} redraws with the mouse standing still: an event loop"
+
+    # The window must stay responsive (no step longer than 0.5 s).
+    ticks = []
+    def tick():
+        ticks.append(time.monotonic()); app.after(20, tick)
+    tick(); pump(app, 1.0)
+    assert max(b - a for a, b in zip(ticks, ticks[1:])) < 0.5
+
+    app.send_preset_to_keyboard()
+    assert wait_for(app, lambda: app.driver.sent and app.sending is None)
+    assert app.driver.sent[0] == bytes(app.preset.sysex_data)
+    assert not app.driver.state["both"], "MIDIIN4 and MIDIOUT4 were open at the same time"
+
+    app.get_preset_from_keyboard()
+    app.driver.inputs[-1].queue.append(list(make_dump(number=12)))
+    assert wait_for(app, lambda: app.preset.get_preset_number() == 12)
+    assert not app.errors
+
+
+def test_diagnostics_window(app):
+    app.load_preset_from_data(make_dump())
+    text = app.diagnostics_text()
+    assert "MIDIOUT4 (MPK249) 4" in text and "Log file" in text
+    w = app.g.DiagnosticsWindow(app); pump(app, 0.3); w.destroy()

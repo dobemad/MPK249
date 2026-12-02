@@ -97,6 +97,15 @@ Keyboard
 Pitchebend / Modwheel
 
 
+## Troubleshooting
+
+Click **Diagnostics** in the app: it shows the app and library versions, the MIDI ports, and the last lines of the log.
+**Copy all** puts everything on the clipboard, ready to paste in an issue; **Open log folder** opens the folder with the log file.
+Tick **Detailed log (debug)** to record every MIDI chunk and mouse/redraw event (the choice is remembered).
+
+The log also records crashes, and if the window stops responding for 8 seconds it writes where the program is stuck.
+Log file: Windows `%APPDATA%\MPK249 Visual Editor\mpk249_editor.log`, Mac `~/Library/Application Support/MPK249 Visual Editor/mpk249_editor.log`.
+
 ## Running the source code in your own python environment
 If you prefer running the GUI source code in your python environment, instead of using the executables above.
 
