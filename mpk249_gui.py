@@ -563,7 +563,12 @@ class App(ctk.CTk):
         self.config_dir = user_config_dir()
         self.settings = load_json(os.path.join(self.config_dir, SETTINGS_FILE), {}) or {}
         self.midi_in_name = self.midi_out_name = None
-        self.listen_port = None
+        self.listen_port = None      # the input port while "Get" is waiting
+        # Input ports are opened once and never closed during the session: on Windows,
+        # closing a WinMM input after it received a long SysEx can hang forever
+        # (seen on an MPK249 with python-rtmidi 1.5.8). Keeping the object alive also
+        # avoids the implicit close in its destructor.
+        self.open_inputs = {}
         self.sending = None
         self.assembler = SysexAssembler()
         self._poll_job = self._rescan_job = None
@@ -682,14 +687,21 @@ class App(ctk.CTk):
             self.detect_ports()
             if self.midi_in_name not in ins:
                 messagebox.showerror("MIDI Error", "The MIDI ports changed. Check the connection and try again."); return
-        try:
-            port = rtmidi.MidiIn()
-            port.ignore_types(sysex=False, timing=True, active_sense=True)
-            port.open_port(ins.index(self.midi_in_name))
-        except Exception as e:
-            log.exception("Get: cannot open port")
-            self._open_error(self.midi_in_name, e); return
-        log.info("Get: listening on '%s'", self.midi_in_name)
+        port = self.open_inputs.get(self.midi_in_name)
+        if port is None:
+            try:
+                port = rtmidi.MidiIn()
+                port.ignore_types(sysex=False, timing=True, active_sense=True)
+                port.open_port(ins.index(self.midi_in_name))
+            except Exception as e:
+                log.exception("Get: cannot open port")
+                self._open_error(self.midi_in_name, e); return
+            self.open_inputs[self.midi_in_name] = port
+            log.info("Get: port opened")
+        drained = 0
+        while port.get_message():      # drop what arrived while we were not listening
+            drained += 1
+        log.info("Get: listening on '%s' (%d old messages dropped)", self.midi_in_name, drained)
         # Nothing is sent to the keyboard: the preset dump is started from the keyboard itself.
         self.listen_port = port
         self.assembler.reset()
@@ -709,8 +721,8 @@ class App(ctk.CTk):
                 for sysex in self.assembler.feed(msg[0]):
                     log.info("Get: SysEx %d bytes, header %s", len(sysex), sysex[:8].hex(" "))
                     if is_preset_dump(sysex):
-                        self.stop_listening()
-                        self.load_preset_from_data(sysex)
+                        self.stop_listening(); log.info("Get: stopped listening")
+                        self.load_preset_from_data(sysex); log.info("Get: preset shown")
                         return
         except Exception as e:
             log.exception("Get: receive error")
@@ -719,11 +731,7 @@ class App(ctk.CTk):
 
     def stop_listening(self):
         if self._poll_job: self.after_cancel(self._poll_job); self._poll_job = None
-        port, self.listen_port = self.listen_port, None
-        if port is not None:
-            try: port.close_port()
-            except Exception: pass
-            del port
+        self.listen_port = None        # the port stays open (see open_inputs)
         if self.sending is None:
             self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
         self.cancel_button.pack_forget()
@@ -982,8 +990,14 @@ class App(ctk.CTk):
         if self.require_preset(): PresetInfoWindow(self)
 
     def on_closing(self):
+        log.info("Closing")
         if self.listen_port is not None: self.stop_listening()
         self.destroy()
+        if sys.platform == "win32" and self.open_inputs:
+            # Skip the input-port destructors, which can hang on Windows (see open_inputs);
+            # Windows releases the MIDI ports when the process ends.
+            logging.shutdown()
+            os._exit(0)
 
 
 def main():
