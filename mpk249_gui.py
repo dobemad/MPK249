@@ -12,6 +12,8 @@ import os
 import re
 import sys
 import traceback
+import threading
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox
@@ -562,6 +564,7 @@ class App(ctk.CTk):
         self.settings = load_json(os.path.join(self.config_dir, SETTINGS_FILE), {}) or {}
         self.midi_in_name = self.midi_out_name = None
         self.listen_port = None
+        self.sending = None
         self.assembler = SysexAssembler()
         self._poll_job = self._rescan_job = None
         self.view = None
@@ -670,7 +673,7 @@ class App(ctk.CTk):
 
     # --- receive -----------------------------------------------------------
     def get_preset_from_keyboard(self):
-        if self.listen_port is not None: return
+        if self.listen_port is not None or self.sending is not None: return
         if not self.midi_in_name: self.detect_ports()
         if not self.midi_in_name:
             messagebox.showerror("MIDI Error", "MPK keyboard input port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
@@ -721,7 +724,8 @@ class App(ctk.CTk):
             try: port.close_port()
             except Exception: pass
             del port
-        self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
+        if self.sending is None:
+            self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
         self.cancel_button.pack_forget()
         self.set_ports(self.midi_in_name, self.midi_out_name)
 
@@ -732,6 +736,7 @@ class App(ctk.CTk):
 
     # --- send --------------------------------------------------------------
     def send_preset_to_keyboard(self):
+        if self.sending is not None: return
         if not self.preset.sysex_data:
             messagebox.showerror("Error", "No preset to send."); return
         data = bytes(self.preset.sysex_data)
@@ -747,22 +752,51 @@ class App(ctk.CTk):
             return
         log.info("Send: %d bytes, preset '%s' #%d, model byte %02X, to '%s' (outputs: %s)",
                  len(data), name, num, data[3], self.midi_out_name, outs)
+        # The MIDI driver can take a long time to return while the keyboard writes the
+        # preset to its memory: send from a worker thread so the window never freezes.
+        self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic()}
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled")
+        self.show_status(f"Sending '{name}' to slot #{num}...", "#4aa8ff")
+        threading.Thread(target=self._send_worker, args=(self.sending, outs.index(self.midi_out_name), list(data)),
+                         daemon=True).start()
+        self.after(50, self._send_check, name, num)
+
+    @staticmethod
+    def _send_worker(job, index, message):
+        port = None
         try:
-            port = rtmidi.MidiOut(); port.open_port(outs.index(self.midi_out_name))
-            log.info("Send: port open")
+            port = rtmidi.MidiOut()
+            port.open_port(index); job["opened"] = True; log.info("Send: port open")
+            port.send_message(message); log.info("Send: message sent")
         except Exception as e:
-            log.exception("Send: cannot open port")
-            self._open_error(self.midi_out_name, e); return
-        try:
-            port.send_message(list(data))
-            log.info("Send: message sent")
-            self.show_status(f"Preset '{name}' sent to slot #{num} on {self.midi_out_name}.", "#3fbf3f")
-        except Exception as e:
-            log.exception("Send: error")
-            messagebox.showerror("MIDI Error", f"Send error: {e}\n\nDetails: {LOG_FILE}")
+            log.exception("Send: error"); job["error"] = e
         finally:
-            port.close_port(); del port
-            log.info("Send: port closed")
+            if port is not None:
+                try: port.close_port(); log.info("Send: port closed")
+                except Exception: log.exception("Send: error closing the port")
+            job["done"] = True
+
+    def _send_check(self, name, num):
+        job = self.sending
+        if not job["done"]:
+            waited = time.monotonic() - job["start"]
+            if waited > 5:
+                self.show_status(f"Still sending ({waited:.0f} s): waiting for the MIDI driver...", "orange")
+                if not job.get("logged"):
+                    job["logged"] = True; log.warning("Send: driver still busy after 5 s")
+            self.after(200, self._send_check, name, num); return
+        self.sending = None
+        self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
+        if job["error"] is not None:
+            self.set_ports(self.midi_in_name, self.midi_out_name)
+            if not job.get("opened"):
+                self._open_error(job["port_name"], job["error"])
+            else:
+                messagebox.showerror("MIDI Error", f"Send error: {job['error']}\n\nDetails: {LOG_FILE}")
+            return
+        took = time.monotonic() - job["start"]
+        log.info("Send: finished in %.2f s", took)
+        self.show_status(f"Preset '{name}' sent to slot #{num} on {job['port_name']} ({took:.1f} s).", "#3fbf3f")
 
     # --- calibration -----------------------------------------------------------
     def toggle_calibration(self):
