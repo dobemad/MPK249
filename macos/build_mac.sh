@@ -43,5 +43,12 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 DMG="dist/MPK249_Visual_Editor_${LABEL}.dmg"
 rm -f "$DMG"
-hdiutil create -volname "MPK249 Visual Editor" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+# hdiutil sometimes fails with "Resource busy" while macOS scans the new files: retry.
+for attempt in 1 2 3 4 5; do
+  if hdiutil create -volname "MPK249 Visual Editor" -srcfolder "$STAGE" -ov -format UDZO "$DMG"; then
+    break
+  fi
+  [ "$attempt" = 5 ] && exit 1
+  echo "hdiutil failed, retrying in $((attempt * 5))s"; sleep $((attempt * 5))
+done
 echo "Built $DMG"
