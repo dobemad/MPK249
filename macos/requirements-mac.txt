@@ -1,0 +1,8 @@
+# Pinned so the macOS build is reproducible. python-rtmidi 1.5.8 has wheels
+# only up to Python 3.12, so the app is built with python.org Python 3.12.
+customtkinter==5.2.2
+darkdetect==0.8.0
+packaging>=24.0
+pillow==11.3.0
+python-rtmidi==1.5.8
+pyinstaller==6.16.0
