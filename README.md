@@ -106,6 +106,8 @@ mpk2_preset.py
 Renamed MPK249_ortho_10x8_media_01.jpg from the Akai media package to keyboard.jpg ~~(crop and resize the image to 1058x635 if you are on Mac)~~
 MAC USERS: use [this file](https://github.com/dobemad/MPK249/blob/main/keyboard.jpg) as it is
 
+Both the Windows and Mac GUI now accept either image (the repo keyboard.jpg or the Akai 10x8 media file renamed to keyboard.jpg): the image is scaled without distortion and the hotspots are placed for the image found.
+
 Then run:
 
 ```sh
