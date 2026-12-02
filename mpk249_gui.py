@@ -597,7 +597,7 @@ class App(ctk.CTk):
         try:
             if new_num_str:
                 new_num = int(new_num_str)
-                if 1 <= new_num <= 30: self.preset.set_preset_number(new_num - 1)
+                if 1 <= new_num <= 30: self.preset.set_preset_number(new_num)
                 else: messagebox.showerror("Error", "The number must be between 1 and 30.")
         except ValueError: pass
         self.update_preset_label()
