@@ -4,6 +4,13 @@ name: Build macOS app
 # and newer. Download them from the run's "Artifacts" section.
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional: tag of an existing GitHub release to attach the two dmg files to'
+        required: false
+        default: ''
+  release:
+    types: [published]
   pull_request:
     paths:
       - 'mpk249_gui_mac.py'
@@ -62,3 +69,22 @@ jobs:
           name: MPK249_Visual_Editor_${{ matrix.label }}
           path: dist/MPK249_Visual_Editor_${{ matrix.label }}.dmg
           if-no-files-found: error
+
+  release:
+    # Attach the dmg files to the release (when a release is published, or
+    # when the workflow is run by hand with a release tag).
+    needs: build
+    if: github.event_name == 'release' || inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dmg
+          merge-multiple: true
+      - name: Upload dmg files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: gh release upload "$TAG" dmg/*.dmg --clobber --repo "${{ github.repository }}"
