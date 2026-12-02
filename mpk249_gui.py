@@ -403,8 +403,12 @@ class KeyboardView(tk.Canvas):
         self.tag_bind("hs", "<ButtonPress-1>", self._press)
         self.tag_bind("hs", "<B1-Motion>", self._motion)
         self.tag_bind("hs", "<ButtonRelease-1>", self._release)
-        self.tag_bind("hs", "<Enter>", lambda e: self._hover(True))
-        self.tag_bind("hs", "<Leave>", lambda e: self._hover(False))
+        # Hover is handled on <Motion> and only acts when the box under the mouse
+        # changes. Per-item <Enter>/<Leave> that restyle the item can trigger each
+        # other in a loop on Windows (flickering cursor, then "not responding").
+        self.hover_key = None
+        self.bind("<Motion>", self._on_motion)
+        self.bind("<Leave>", lambda e: self._set_hover(None))
 
     # --- coordinates -----------------------------------------------------
     def to_screen(self, x, y):
@@ -424,7 +428,7 @@ class KeyboardView(tk.Canvas):
         if self._photo_key != size:
             self._photo = ImageTk.PhotoImage(self.image.resize(size, Image.Resampling.LANCZOS))
             self._photo_key = size
-        self.delete("all"); self.items.clear()
+        self.delete("all"); self.items.clear(); self.hover_key = None
         self.create_image(round(self.off_x), round(self.off_y), image=self._photo, anchor="nw", tags=("bg",))
         for group in self.GROUPS:
             for key, x, y, w, h in self.layout.boxes(group):
@@ -482,17 +486,29 @@ class KeyboardView(tk.Canvas):
         cur = self.find_withtag("current")
         return self.items.get(cur[0]) if cur else None
 
-    def _hover(self, inside):
+    def _on_motion(self, event):
         if self.calibrating: return
-        cur = self._current()
-        if not cur: return
-        group, key = cur
-        for item in self.find_withtag(f"k:{group}:{key}"):
-            if self.type(item) == "rectangle":
-                info = self.describe(group, key)
-                self.itemconfigure(item, fill=BOX_HOVER if inside and "fill" not in info else info.get("fill", BOX_FILL),
-                                   width=2 if inside else info.get("width", 1))
-        self.configure(cursor="hand2" if inside else "")
+        hit = self.find_overlapping(event.x, event.y, event.x, event.y)
+        key = None
+        for item in reversed(hit):
+            if item in self.items:
+                key = self.items[item]; break
+        if key != self.hover_key:
+            self._set_hover(key)
+
+    def _set_hover(self, key):
+        old, self.hover_key = self.hover_key, key
+        for k, on in ((old, False), (key, True)):
+            if k is None: continue
+            group, name = k
+            info = self.describe(group, name)
+            if "fill" in info: continue          # coloured boxes (pads, banks) keep their colour
+            for item in self.find_withtag(f"k:{group}:{name}"):
+                if self.type(item) == "rectangle":
+                    self.itemconfigure(item, fill=BOX_HOVER if on else BOX_FILL)
+        want = "hand2" if key else ""
+        if str(self.cget("cursor")) != want:
+            self.configure(cursor=want)
 
     def _press(self, event):
         cur = self._current()
