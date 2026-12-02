@@ -610,6 +610,20 @@ class App(ctk.CTk):
         self.bind("<F12>", lambda e: self.toggle_calibration())
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
         self.after(100, self.detect_ports)
+        self._watchdog()
+
+    def _watchdog(self):
+        """If the window stops responding for 8 s, write where every thread is stuck to the log.
+
+        faulthandler's timer runs in C, so it works even if a driver call holds the GIL.
+        """
+        if _crash_file is not None:
+            try:
+                _crash_file.flush()
+                faulthandler.dump_traceback_later(8, repeat=False, file=_crash_file, exit=False)
+            except Exception:
+                pass
+        self.after(500, self._watchdog)
 
     def report_callback_exception(self, exc, val, tb):
         log.error("Error in the GUI:\n%s", "".join(traceback.format_exception(exc, val, tb)))
@@ -677,6 +691,7 @@ class App(ctk.CTk):
     # open at the same time (the app stops responding). So each operation opens only
     # the port it needs, and the input is closed in the background before a Send.
     def get_preset_from_keyboard(self):
+        log.info("Get: button pressed")
         if self.listen_port is not None or self.sending is not None: return
         if not self.midi_in_name: self.detect_ports()
         if not self.midi_in_name:
@@ -745,10 +760,13 @@ class App(ctk.CTk):
     def load_preset_from_data(self, sysex_bytes):
         self.preset = MPK2Preset(data=sysex_bytes)
         self.update_preset_label(); self.refresh_view()
+        self.after(1000, lambda: log.info("GUI alive 1 s after the preset was shown"))
+        self.after(5000, lambda: log.info("GUI alive 5 s after the preset was shown"))
         self.show_status(f"Preset received ({len(sysex_bytes)} bytes).", "#3fbf3f")
 
     # --- send --------------------------------------------------------------
     def send_preset_to_keyboard(self):
+        log.info("Send: button pressed (sending=%s, listening=%s)", self.sending is not None, self.listen_port is not None)
         if self.sending is not None or self.listen_port is not None: return
         if not self.preset.sysex_data:
             messagebox.showerror("Error", "No preset to send."); return
@@ -1000,6 +1018,7 @@ class App(ctk.CTk):
 
     def on_closing(self):
         log.info("Closing")
+        faulthandler.cancel_dump_traceback_later()
         if self.listen_port is not None: self.stop_listening()
         self.destroy()
         if sys.platform == "win32":
