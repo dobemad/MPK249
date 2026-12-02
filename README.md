@@ -21,9 +21,8 @@ That's all you have to do to run the app hopefully. Latest version of Windows ex
 
 ## Known Bugs
 
-When using the Preset Info button to change the name and the preset number, the number you type in are 0-29 intead of 1-30.
-
-So remember to add +1 to your desired preset if you are using this functionality
+~~When using the Preset Info button to change the name and the preset number, the number you type in are 0-29 intead of 1-30.~~
+Fixed: the preset number you type in the Preset Info dialog (1-30) is now the same number shown on the keyboard display.
 
 ## GUI Usage
 
