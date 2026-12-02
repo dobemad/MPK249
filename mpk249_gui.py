@@ -564,11 +564,7 @@ class App(ctk.CTk):
         self.settings = load_json(os.path.join(self.config_dir, SETTINGS_FILE), {}) or {}
         self.midi_in_name = self.midi_out_name = None
         self.listen_port = None      # the input port while "Get" is waiting
-        # Input ports are opened once and never closed during the session: on Windows,
-        # closing a WinMM input after it received a long SysEx can hang forever
-        # (seen on an MPK249 with python-rtmidi 1.5.8). Keeping the object alive also
-        # avoids the implicit close in its destructor.
-        self.open_inputs = {}
+        self.input_closed = threading.Event(); self.input_closed.set()
         self.sending = None
         self.assembler = SysexAssembler()
         self._poll_job = self._rescan_job = None
@@ -677,31 +673,27 @@ class App(ctk.CTk):
         messagebox.showerror("MIDI Error", f"Cannot open '{port}': {e}{hint}")
 
     # --- receive -----------------------------------------------------------
+    # MIDI on Windows: the MPK249's 4th port must not have its input and its output
+    # open at the same time (the app stops responding). So each operation opens only
+    # the port it needs, and the input is closed in the background before a Send.
     def get_preset_from_keyboard(self):
         if self.listen_port is not None or self.sending is not None: return
         if not self.midi_in_name: self.detect_ports()
         if not self.midi_in_name:
             messagebox.showerror("MIDI Error", "MPK keyboard input port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
+        if not self.input_closed.wait(3):
+            log.warning("Get: previous input still closing")
         ins, _ = self.list_ports()
         if self.midi_in_name not in ins:
-            self.detect_ports()
-            if self.midi_in_name not in ins:
-                messagebox.showerror("MIDI Error", "The MIDI ports changed. Check the connection and try again."); return
-        port = self.open_inputs.get(self.midi_in_name)
-        if port is None:
-            try:
-                port = rtmidi.MidiIn()
-                port.ignore_types(sysex=False, timing=True, active_sense=True)
-                port.open_port(ins.index(self.midi_in_name))
-            except Exception as e:
-                log.exception("Get: cannot open port")
-                self._open_error(self.midi_in_name, e); return
-            self.open_inputs[self.midi_in_name] = port
-            log.info("Get: port opened")
-        drained = 0
-        while port.get_message():      # drop what arrived while we were not listening
-            drained += 1
-        log.info("Get: listening on '%s' (%d old messages dropped)", self.midi_in_name, drained)
+            messagebox.showerror("MIDI Error", "The MIDI ports changed. Check the connection and try again."); return
+        try:
+            port = rtmidi.MidiIn()
+            port.ignore_types(sysex=False, timing=True, active_sense=True)
+            port.open_port(ins.index(self.midi_in_name))
+        except Exception as e:
+            log.exception("Get: cannot open port")
+            self._open_error(self.midi_in_name, e); return
+        log.info("Get: listening on '%s' (input only)", self.midi_in_name)
         # Nothing is sent to the keyboard: the preset dump is started from the keyboard itself.
         self.listen_port = port
         self.assembler.reset()
@@ -721,7 +713,7 @@ class App(ctk.CTk):
                 for sysex in self.assembler.feed(msg[0]):
                     log.info("Get: SysEx %d bytes, header %s", len(sysex), sysex[:8].hex(" "))
                     if is_preset_dump(sysex):
-                        self.stop_listening(); log.info("Get: stopped listening")
+                        self.stop_listening()
                         self.load_preset_from_data(sysex); log.info("Get: preset shown")
                         return
         except Exception as e:
@@ -731,11 +723,24 @@ class App(ctk.CTk):
 
     def stop_listening(self):
         if self._poll_job: self.after_cancel(self._poll_job); self._poll_job = None
-        self.listen_port = None        # the port stays open (see open_inputs)
+        port, self.listen_port = self.listen_port, None
+        if port is not None:
+            self.input_closed.clear()
+            threading.Thread(target=self._close_input, args=(port,), daemon=True).start()
         if self.sending is None:
             self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
         self.cancel_button.pack_forget()
         self.set_ports(self.midi_in_name, self.midi_out_name)
+
+    def _close_input(self, port):
+        log.info("Get: closing input")
+        try:
+            port.close_port()
+            log.info("Get: input closed")
+        except Exception:
+            log.exception("Get: error closing input")
+        finally:
+            self.input_closed.set()
 
     def load_preset_from_data(self, sysex_bytes):
         self.preset = MPK2Preset(data=sysex_bytes)
@@ -744,42 +749,46 @@ class App(ctk.CTk):
 
     # --- send --------------------------------------------------------------
     def send_preset_to_keyboard(self):
-        if self.sending is not None: return
+        if self.sending is not None or self.listen_port is not None: return
         if not self.preset.sysex_data:
             messagebox.showerror("Error", "No preset to send."); return
         data = bytes(self.preset.sysex_data)
         if not is_preset_dump(data):
             messagebox.showerror("Error", "This is not a valid single-preset dump, it will not be sent."); return
         if not self.midi_out_name: self.detect_ports()
-        _, outs = self.list_ports()
-        if self.midi_out_name not in outs:
+        if not self.midi_out_name:
             messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
         num, name = self.preset.get_preset_number(), self.preset.get_preset_name()
+        log.info("Send: asking confirmation for preset '%s' #%d", name, num)
         if not messagebox.askokcancel("Send to Keyboard", f"Write preset '{name}' into slot #{num} of the keyboard?\n"
-                                                          f"The preset now in slot #{num} will be replaced."):
-            return
-        log.info("Send: %d bytes, preset '%s' #%d, model byte %02X, to '%s' (outputs: %s)",
-                 len(data), name, num, data[3], self.midi_out_name, outs)
-        # The MIDI driver can take a long time to return while the keyboard writes the
-        # preset to its memory: send from a worker thread so the window never freezes.
+                                                          f"The preset now in slot #{num} will be replaced.", parent=self):
+            log.info("Send: cancelled"); return
+        log.info("Send: %d bytes, preset '%s' #%d, model byte %02X, to '%s'", len(data), name, num, data[3], self.midi_out_name)
+        # Everything that touches the MIDI driver runs in a worker thread, so the
+        # window never freezes, whatever the driver does.
         self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic()}
         self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled")
         self.show_status(f"Sending '{name}' to slot #{num}...", "#4aa8ff")
-        threading.Thread(target=self._send_worker, args=(self.sending, outs.index(self.midi_out_name), list(data)),
-                         daemon=True).start()
+        threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, list(data)), daemon=True).start()
         self.after(50, self._send_check, name, num)
 
     @staticmethod
-    def _send_worker(job, index, message):
+    def _send_worker(job, input_closed, message):
         port = None
         try:
+            if not input_closed.wait(5):
+                log.warning("Send: the input port is still closing, sending anyway")
             port = rtmidi.MidiOut()
-            port.open_port(index); job["opened"] = True; log.info("Send: port open")
+            outs = port.get_ports()
+            log.info("Send: outputs %s", outs)
+            if job["port_name"] not in outs:
+                raise RuntimeError(f"port '{job['port_name']}' not found")
+            port.open_port(outs.index(job["port_name"])); job["opened"] = True; log.info("Send: port open (output only)")
             port.send_message(message); log.info("Send: message sent")
         except Exception as e:
             log.exception("Send: error"); job["error"] = e
         finally:
-            if port is not None:
+            if port is not None and job.get("opened"):
                 try: port.close_port(); log.info("Send: port closed")
                 except Exception: log.exception("Send: error closing the port")
             job["done"] = True
@@ -993,8 +1002,8 @@ class App(ctk.CTk):
         log.info("Closing")
         if self.listen_port is not None: self.stop_listening()
         self.destroy()
-        if sys.platform == "win32" and self.open_inputs:
-            # Skip the input-port destructors, which can hang on Windows (see open_inputs);
+        if sys.platform == "win32":
+            # Do not wait for MIDI port destructors, which can hang in the Windows driver;
             # Windows releases the MIDI ports when the process ends.
             logging.shutdown()
             os._exit(0)
