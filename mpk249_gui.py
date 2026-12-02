@@ -6,9 +6,12 @@ Run from source:  pip install customtkinter pillow python-rtmidi
 Keep mpk2_preset.py, mpk2_midi.py, mpk2_layout.py, layout.json and
 keyboard.jpg in the same folder.
 """
+import faulthandler
+import logging
 import os
 import re
 import sys
+import traceback
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox
@@ -45,6 +48,34 @@ BANK_ACTIVE, BANK_INACTIVE = "#337AB7", "#555555"
 CALIB_OUTLINE = "#ffd400"
 LEGEND = {"ProgramBank": "PGB", "AFTERTOUCH": "AFT", "INC_DEC1": "ID1", "INC_DEC2": "ID2",
           "Keystroke": "KEY", "ProgBank": "PGB"}
+
+
+log = logging.getLogger("mpk249")
+LOG_FILE = os.path.join(user_config_dir(), "mpk249_editor.log")
+_crash_file = None
+
+
+def setup_logging():
+    """Write a log next to the user settings; native crashes (faulthandler) go there too."""
+    global _crash_file
+    try:
+        os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+        if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > 512 * 1024:
+            os.replace(LOG_FILE, LOG_FILE + ".old")
+        handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        logging.basicConfig(level=logging.INFO, handlers=[handler])
+        _crash_file = open(LOG_FILE, "a", encoding="utf-8")
+        faulthandler.enable(file=_crash_file, all_threads=True)
+    except OSError:
+        pass
+    log.info("---- %s start (python %s, %s)", APP_TITLE, sys.version.split()[0], sys.platform)
+    try:
+        log.info("python-rtmidi %s, API %s", getattr(rtmidi, "__version__", "?"),
+                 [rtmidi.get_api_display_name(a) for a in rtmidi.get_compiled_api()])
+    except Exception:
+        log.info("python-rtmidi not available")
+    sys.excepthook = lambda *exc: log.error("Uncaught error:\n%s", "".join(traceback.format_exception(*exc)))
 
 
 def text_color_for(hex_color):
@@ -576,6 +607,10 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
         self.after(100, self.detect_ports)
 
+    def report_callback_exception(self, exc, val, tb):
+        log.error("Error in the GUI:\n%s", "".join(traceback.format_exception(exc, val, tb)))
+        messagebox.showerror("Unexpected error", f"{exc.__name__}: {val}\n\nDetails were written to:\n{LOG_FILE}")
+
     def _initial_geometry(self):
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         w = min(int(sw * 0.9), 1400)
@@ -614,6 +649,8 @@ class App(ctk.CTk):
             self._rescan_job = self.after(3000, self.detect_ports)   # keep looking: plug-in is picked up
 
     def set_ports(self, in_name, out_name, manual=False):
+        if (in_name, out_name) != (self.midi_in_name, self.midi_out_name) or manual:
+            log.info("Ports: in=%r out=%r (manual=%s)", in_name, out_name, manual)
         self.midi_in_name, self.midi_out_name = in_name, out_name
         if manual:
             self.settings.update(midi_in=in_name, midi_out=out_name)
@@ -647,7 +684,9 @@ class App(ctk.CTk):
             port.ignore_types(sysex=False, timing=True, active_sense=True)
             port.open_port(ins.index(self.midi_in_name))
         except Exception as e:
+            log.exception("Get: cannot open port")
             self._open_error(self.midi_in_name, e); return
+        log.info("Get: listening on '%s'", self.midi_in_name)
         # Nothing is sent to the keyboard: the preset dump is started from the keyboard itself.
         self.listen_port = port
         self.assembler.reset()
@@ -665,11 +704,13 @@ class App(ctk.CTk):
                 msg = port.get_message()
                 if not msg: break
                 for sysex in self.assembler.feed(msg[0]):
+                    log.info("Get: SysEx %d bytes, header %s", len(sysex), sysex[:8].hex(" "))
                     if is_preset_dump(sysex):
                         self.stop_listening()
                         self.load_preset_from_data(sysex)
                         return
         except Exception as e:
+            log.exception("Get: receive error")
             self.stop_listening(); messagebox.showerror("MIDI Error", f"Receive error: {e}"); return
         self._poll_job = self.after(10, self._poll_midi)
 
@@ -704,17 +745,24 @@ class App(ctk.CTk):
         if not messagebox.askokcancel("Send to Keyboard", f"Write preset '{name}' into slot #{num} of the keyboard?\n"
                                                           f"The preset now in slot #{num} will be replaced."):
             return
+        log.info("Send: %d bytes, preset '%s' #%d, model byte %02X, to '%s' (outputs: %s)",
+                 len(data), name, num, data[3], self.midi_out_name, outs)
         try:
             port = rtmidi.MidiOut(); port.open_port(outs.index(self.midi_out_name))
+            log.info("Send: port open")
         except Exception as e:
+            log.exception("Send: cannot open port")
             self._open_error(self.midi_out_name, e); return
         try:
             port.send_message(list(data))
+            log.info("Send: message sent")
             self.show_status(f"Preset '{name}' sent to slot #{num} on {self.midi_out_name}.", "#3fbf3f")
         except Exception as e:
-            messagebox.showerror("MIDI Error", f"Send error: {e}")
+            log.exception("Send: error")
+            messagebox.showerror("MIDI Error", f"Send error: {e}\n\nDetails: {LOG_FILE}")
         finally:
             port.close_port(); del port
+            log.info("Send: port closed")
 
     # --- calibration -----------------------------------------------------------
     def toggle_calibration(self):
@@ -905,6 +953,7 @@ class App(ctk.CTk):
 
 
 def main():
+    setup_logging()
     ctk.set_appearance_mode("dark")
     ctk.set_default_color_theme("blue")
     App().mainloop()
