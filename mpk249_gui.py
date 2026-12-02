@@ -7,6 +7,53 @@ import rtmidi
 import threading
 import time
 import re # Import regex module
+import os
+import sys
+
+# --- Keyboard background image ---
+# Two images are supported, each with its own hotspot calibration:
+#  - "crop": keyboard.jpg from this repository (1058x635)
+#  - "media": MPK249_ortho_10x8_media_01.jpg from the Akai media pack (10:8)
+# The image is always scaled to IMAGE_TARGET_WIDTH keeping its aspect ratio,
+# so it is never stretched, whichever file is placed next to the script.
+IMAGE_TARGET_WIDTH = 1058
+HOTSPOT_LAYOUTS = {
+    "crop": {  # 1058x635
+        'knobs': {'rx': 0.648000, 'ry': 0.235423}, 'faders': {'rx': 0.658000, 'ry': 0.322250},
+        'switches': {'rx': 0.654800, 'ry': 0.467689}, 'daw': {'rx': 0.159940, 'ry': 0.313869},
+        'pad_banks': {'rx': 0.238000, 'ry': 0.357613}, 'pads': {'rx': 0.2801000, 'ry': 0.245200},
+        'control_bank': {'rx': 0.507000, 'ry': 0.470000},
+    },
+    "media": {  # 10:8 (1058x847)
+        'knobs': {'rx': 0.646800, 'ry': 0.277423}, 'faders': {'rx': 0.650800, 'ry': 0.332250},
+        'switches': {'rx': 0.654800, 'ry': 0.447689}, 'daw': {'rx': 0.159940, 'ry': 0.313869},
+        'pad_banks': {'rx': 0.238000, 'ry': 0.378613}, 'pads': {'rx': 0.2801000, 'ry': 0.282500},
+        'control_bank': {'rx': 0.514000, 'ry': 0.450000},
+    },
+}
+
+def find_resource(name):
+    """Look for a file in the PyInstaller bundle, next to the script, then in the current folder."""
+    candidates = []
+    if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'): candidates.append(sys._MEIPASS)
+    candidates.append(os.path.dirname(os.path.abspath(sys.argv[0] if getattr(sys, 'frozen', False) else __file__)))
+    candidates.append(os.path.abspath("."))
+    for base in candidates:
+        path = os.path.join(base, name)
+        if os.path.isfile(path): return path
+    raise FileNotFoundError(name)
+
+def load_keyboard_image(name="keyboard.jpg"):
+    """Return (image, width, height, hotspot_layout) with the image scaled without distortion."""
+    img = Image.open(find_resource(name)).convert("RGB")
+    w, h = img.size
+    if w != IMAGE_TARGET_WIDTH:
+        h = round(h * IMAGE_TARGET_WIDTH / w); w = IMAGE_TARGET_WIDTH
+        img = img.resize((w, h), Image.Resampling.LANCZOS)
+    ratio = w / h
+    layout = "crop" if abs(ratio - 1058 / 635) < abs(ratio - 10 / 8) else "media"
+    return img, w, h, HOTSPOT_LAYOUTS[layout]
+
 # Make sure the mpk2_preset.py file is in the same folder
 from mpk2_preset import MPK2Preset, note_map, color_map, channel_map, key1_map_rev, key2_map_rev, daw_names, note_map_rev
 
@@ -276,23 +323,22 @@ class App(ctk.CTk):
         self.pad_buttons = {} 
         self.daw_buttons = {} 
         
-        # --- FIXED LAYOUT SETTINGS ---
-        self.WINDOW_WIDTH = 1265; self.WINDOW_HEIGHT = 847
-        self.IMAGE_WIDTH = 1058; self.IMAGE_HEIGHT = 847
-        
+        # --- LAYOUT SETTINGS ---
+        # Window size is derived from the real image size (see load_keyboard_image)
+        self.WINDOW_WIDTH = 1265
+        self.TOP_AREA_HEIGHT = 130  # space taken by the two button bars + padding
+
         # --- BANK BUTTON SETTINGS ---
         self.control_bank_buttons = {}; self.pad_bank_buttons = {}
         self.ACTIVE_COLOR = "#337AB7"; self.INACTIVE_COLOR = "gray40"
 
+        try:
+            self.original_image, self.IMAGE_WIDTH, self.IMAGE_HEIGHT, self.GROUP_COORDINATES = load_keyboard_image()
+        except FileNotFoundError:
+            self.original_image = None; self.IMAGE_WIDTH, self.IMAGE_HEIGHT = 1058, 635
+            self.GROUP_COORDINATES = HOTSPOT_LAYOUTS["crop"]
+        self.WINDOW_HEIGHT = self.IMAGE_HEIGHT + self.TOP_AREA_HEIGHT
         self.geometry(f"{self.WINDOW_WIDTH}x{self.WINDOW_HEIGHT}"); self.resizable(False, False)
-
-        # Relative hotspot coordinates
-        self.GROUP_COORDINATES = {
-            'knobs': {'rx': 0.646800, 'ry': 0.277423}, 'faders': {'rx': 0.650800, 'ry': 0.332250},
-            'switches': {'rx': 0.654800, 'ry': 0.447689}, 'daw': {'rx': 0.159940, 'ry': 0.313869},
-            'pad_banks': {'rx': 0.238000, 'ry': 0.378613}, 'pads': {'rx': 0.2801000, 'ry': 0.282500},
-            'control_bank': {'rx': 0.514000, 'ry': 0.450000},
-        }
 
         # --- WINDOW LAYOUT ---
         self.grid_columnconfigure(0, weight=1); self.grid_rowconfigure(2, weight=1)
@@ -319,19 +365,18 @@ class App(ctk.CTk):
         
         self.main_frame = ctk.CTkFrame(self, fg_color="transparent"); self.main_frame.grid(row=2, column=0, padx=10, pady=(0, 10), sticky="nsew")
         
-        try:
-            self.original_image = Image.open("keyboard.jpg")
+        if self.original_image is not None:
             self.place_background_image(); self.place_static_hotspots()
-        except FileNotFoundError:
+        else:
             ctk.CTkLabel(self.main_frame, text="Error: keyboard.jpg not found.", font=("Arial", 20)).pack(fill="both", expand=True)
             
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
 
     def place_background_image(self):
         self.offset_x = (self.WINDOW_WIDTH - self.IMAGE_WIDTH) / 2
-        self.offset_y = (self.WINDOW_HEIGHT - self.IMAGE_HEIGHT) / 2
-        resized_image = self.original_image.resize((self.IMAGE_WIDTH, self.IMAGE_HEIGHT), Image.Resampling.LANCZOS)
-        self.bg_image_ctk = ctk.CTkImage(light_image=resized_image, size=(self.IMAGE_WIDTH, self.IMAGE_HEIGHT))
+        self.offset_y = 0
+        # The image is already scaled with its own aspect ratio: never stretch it here
+        self.bg_image_ctk = ctk.CTkImage(light_image=self.original_image, size=(self.IMAGE_WIDTH, self.IMAGE_HEIGHT))
         self.bg_label = ctk.CTkLabel(self.main_frame, text="", image=self.bg_image_ctk)
         self.bg_label.place(x=self.offset_x, y=self.offset_y)
 
@@ -597,7 +642,7 @@ class App(ctk.CTk):
         try:
             if new_num_str:
                 new_num = int(new_num_str)
-                if 1 <= new_num <= 30: self.preset.set_preset_number(new_num - 1)
+                if 1 <= new_num <= 30: self.preset.set_preset_number(new_num)
                 else: messagebox.showerror("Error", "The number must be between 1 and 30.")
         except ValueError: pass
         self.update_preset_label()
