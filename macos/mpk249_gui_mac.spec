@@ -13,15 +13,15 @@ APP_VERSION = os.environ.get('MPK_APP_VERSION', '1.1.1')
 # Apple Silicon needs at least macOS 11; Intel builds from python.org run on 10.13+.
 MIN_MACOS = '11.0' if TARGET_ARCH == 'arm64' else '10.13'
 
+# customtkinter ships themes/fonts as data files
+from PyInstaller.utils.hooks import collect_data_files
+
 a = Analysis(
     [os.path.join(ROOT, 'mpk249_gui_mac.py')],
     pathex=[ROOT],
-    datas=[(os.path.join(ROOT, 'keyboard.jpg'), '.')],
+    datas=[(os.path.join(ROOT, 'keyboard.jpg'), '.')] + collect_data_files('customtkinter'),
     hiddenimports=['rtmidi'],
 )
-# customtkinter ships themes/fonts as data files
-from PyInstaller.utils.hooks import collect_data_files
-a.datas += collect_data_files('customtkinter')
 
 pyz = PYZ(a.pure)
 
