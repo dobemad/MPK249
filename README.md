@@ -14,8 +14,21 @@ you can download the Windows executable from this repository [here](https://gith
 
 NEW! you can download the OSx dmg from this repository [here](https://github.com/dobemad/MPK249/releases/download/V1.1.0mac/MPK249_Visual_Editor.dmg).
 
+The Mac app comes in two versions: **Apple Silicon** (M1/M2/M3/M4...) and **Intel**. To know which one you need, click the Apple logo > About This Mac: if it says "Chip Apple M..." use Apple Silicon, if it says "Processor ... Intel" use Intel. Both run on macOS 12 Monterey and newer.
+(The first 1.1.0 dmg only worked on Apple Silicon Macs with macOS 15 Sequoia or newer.)
+
 If your Mac is blocking the app with a security warning, click on the Apple logo
 (top left), System settings, Privacy and Security, scroll down to the security section and click on "open" next to the security warning (This mac has prevented mpk249_gui from running).
+
+On macOS 12 Monterey: right-click (or Ctrl-click) the app and choose "Open", then "Open" again in the dialog. Or go to Apple logo > System Preferences > Security & Privacy > General and click "Open Anyway".
+
+If macOS says the app "is damaged and can't be opened", open Terminal and run (adjust the path if you put the app elsewhere):
+
+```sh
+xattr -dr com.apple.quarantine /Applications/mpk249_gui.app
+```
+
+To build the Mac app yourself, see [macos/build_mac.sh](macos/build_mac.sh).
 
 That's all you have to do to run the app hopefully. Latest version of Windows executable adds support to other MPK2 controllers / midi ports
 

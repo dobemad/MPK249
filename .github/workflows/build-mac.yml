@@ -1,0 +1,64 @@
+name: Build macOS app
+
+# Builds two dmg files (Apple Silicon and Intel) that run on macOS 12 Monterey
+# and newer. Download them from the run's "Artifacts" section.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'mpk249_gui_mac.py'
+      - 'mpk2_preset.py'
+      - 'keyboard.jpg'
+      - 'macos/**'
+      - '.github/workflows/build-mac.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'mpk249_gui_mac.py'
+      - 'mpk2_preset.py'
+      - 'keyboard.jpg'
+      - 'macos/**'
+      - '.github/workflows/build-mac.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14        # Apple Silicon
+            arch: arm64
+            label: AppleSilicon
+          - runner: macos-15-intel  # Intel
+            arch: x86_64
+            label: Intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # python.org universal2 build: compiled for macOS 10.13+, with its own
+      # Tcl/Tk 8.6, so the bundled app does not depend on the runner's macOS.
+      - name: Install Python 3.12 from python.org
+        run: |
+          curl -fsSL -o python.pkg https://www.python.org/ftp/python/3.12.10/python-3.12.10-macos11.pkg
+          sudo installer -pkg python.pkg -target /
+          /Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12 --version
+
+      - name: Build app and dmg
+        env:
+          MPK_TARGET_ARCH: ${{ matrix.arch }}
+        run: macos/build_mac.sh
+
+      - name: Show bundle info
+        run: |
+          file dist/${{ matrix.arch }}/mpk249_gui.app/Contents/MacOS/mpk249_gui
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' dist/${{ matrix.arch }}/mpk249_gui.app/Contents/Info.plist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MPK249_Visual_Editor_${{ matrix.label }}
+          path: dist/MPK249_Visual_Editor_${{ matrix.label }}.dmg
+          if-no-files-found: error
