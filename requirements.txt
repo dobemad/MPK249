@@ -1,0 +1,7 @@
+# Runtime dependencies of the MPK249 Visual Editor (Windows and macOS).
+# python-rtmidi 1.5.8 has wheels only up to Python 3.12: use Python 3.12.
+customtkinter==5.2.2
+darkdetect==0.8.0
+packaging>=24.0
+pillow==11.3.0
+python-rtmidi==1.5.8

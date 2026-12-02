@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "image": "keyboard.jpg",
+  "image_size": [1058, 635],
+  "view": [28, 118, 1012, 452],
+  "_comment": "Box positions in pixels of keyboard.jpg (1058x635). The app scales everything with one factor, so these numbers are the same on Windows and Mac. Use 'Align boxes' (F12) in the app to move them with the mouse.",
+  "groups": {
+    "knobs":         {"x": 690.0, "y": 150.0, "w": 27, "h": 27, "count": 8, "dx": 39.05, "dy": 0},
+    "faders":        {"x": 695.0, "y": 203.0, "w": 17, "h": 77, "count": 8, "dx": 38.8,  "dy": 0},
+    "switches":      {"x": 693.0, "y": 300.5, "w": 21, "h": 16, "count": 8, "dx": 38.75, "dy": 0},
+    "pads":          {"x": 295.0, "y": 153.5, "w": 35, "h": 35, "cols": 4, "rows": 4, "dx": 41.2, "dy": 41.2},
+    "pad_banks":     {"x": 250.0, "y": 207.0, "w": 24, "h": 17, "count": 4, "dx": 0, "dy": 29.8},
+    "control_banks": {"x": 538.0, "y": 299.0, "w": 20, "h": 15, "count": 3, "dx": 31.0, "dy": 0},
+    "daw":           {"x": 179.0, "y": 199.0, "w": 18, "h": 12, "dx": 20.0, "dy": 13.0,
+                      "cells": {"Up": [1, 0], "Left": [0, 1], "Enter": [1, 1], "Right": [2, 1], "Down": [1, 2]}}
+  }
+}

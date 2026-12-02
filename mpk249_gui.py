@@ -1,710 +1,914 @@
 # File: mpk249_gui.py
-import customtkinter as ctk
-from PIL import Image
-import tkinter as tk
-from tkinter import filedialog, messagebox
-import rtmidi
-import threading
-import time
-import re # Import regex module
+"""AKAI MPK249 Visual Preset Editor - one app for Windows and macOS.
+
+Run from source:  pip install customtkinter pillow python-rtmidi
+                  python mpk249_gui.py
+Keep mpk2_preset.py, mpk2_midi.py, mpk2_layout.py, layout.json and
+keyboard.jpg in the same folder.
+"""
 import os
+import re
 import sys
+import tkinter as tk
+import tkinter.font as tkfont
+from tkinter import filedialog, messagebox
 
-# --- Keyboard background image ---
-# Two images are supported, each with its own hotspot calibration:
-#  - "crop": keyboard.jpg from this repository (1058x635)
-#  - "media": MPK249_ortho_10x8_media_01.jpg from the Akai media pack (10:8)
-# The image is always scaled to IMAGE_TARGET_WIDTH keeping its aspect ratio,
-# so it is never stretched, whichever file is placed next to the script.
-IMAGE_TARGET_WIDTH = 1058
-HOTSPOT_LAYOUTS = {
-    "crop": {  # 1058x635
-        'knobs': {'rx': 0.648000, 'ry': 0.235423}, 'faders': {'rx': 0.658000, 'ry': 0.322250},
-        'switches': {'rx': 0.654800, 'ry': 0.467689}, 'daw': {'rx': 0.159940, 'ry': 0.313869},
-        'pad_banks': {'rx': 0.238000, 'ry': 0.357613}, 'pads': {'rx': 0.2801000, 'ry': 0.245200},
-        'control_bank': {'rx': 0.507000, 'ry': 0.470000},
-    },
-    "media": {  # 10:8 (1058x847)
-        'knobs': {'rx': 0.646800, 'ry': 0.277423}, 'faders': {'rx': 0.650800, 'ry': 0.332250},
-        'switches': {'rx': 0.654800, 'ry': 0.447689}, 'daw': {'rx': 0.159940, 'ry': 0.313869},
-        'pad_banks': {'rx': 0.238000, 'ry': 0.378613}, 'pads': {'rx': 0.2801000, 'ry': 0.282500},
-        'control_bank': {'rx': 0.514000, 'ry': 0.450000},
-    },
+os.environ.setdefault("TK_SILENCE_DEPRECATION", "1")
+
+import customtkinter as ctk
+from PIL import Image, ImageTk
+
+try:
+    import rtmidi
+except ImportError:  # the editor still works on files without MIDI
+    rtmidi = None
+
+from mpk2_preset import (MPK2Preset, note_map, color_map, channel_map, key1_map_rev,
+                         key2_map_rev, daw_names, note_map_rev)
+from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, MODEL_IDS
+from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json, save_json,
+                         SETTINGS_FILE)
+
+APP_VERSION = "2.0.0"
+APP_TITLE = f"AKAI MPK249 Visual Preset Editor {APP_VERSION}"
+
+# Approximate LED colours of the 17 pad colours, used to paint the pads on screen.
+PAD_COLOR_HEX = {
+    "Off": "#2a2a2a", "Red": "#e0242b", "Orange": "#ff7a1a", "Amber": "#ffaa00",
+    "Yellow": "#ffe41a", "Green": "#2ec42e", "Green_Blue": "#00c48c", "Aqua": "#1ad6d6",
+    "Light_Blue": "#4aa8ff", "Blue": "#2a4dff", "Purple": "#8a3cff", "Pink": "#ff63c8",
+    "Hot_Pink": "#ff1a8c", "Pastel_Purple": "#c7a8ff", "Pastel_Green": "#b0f5b0",
+    "Pastel_Pink": "#ffbfdc", "Grey": "#9a9a9a",
 }
+BOX_FILL, BOX_HOVER, BOX_OUTLINE = "#2f2f2f", "#4a4a4a", "#8a8a8a"
+BANK_ACTIVE, BANK_INACTIVE = "#337AB7", "#555555"
+CALIB_OUTLINE = "#ffd400"
+LEGEND = {"ProgramBank": "PGB", "AFTERTOUCH": "AFT", "INC_DEC1": "ID1", "INC_DEC2": "ID2",
+          "Keystroke": "KEY", "ProgBank": "PGB"}
 
-def find_resource(name):
-    """Look for a file in the PyInstaller bundle, next to the script, then in the current folder."""
-    candidates = []
-    if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'): candidates.append(sys._MEIPASS)
-    candidates.append(os.path.dirname(os.path.abspath(sys.argv[0] if getattr(sys, 'frozen', False) else __file__)))
-    candidates.append(os.path.abspath("."))
-    for base in candidates:
-        path = os.path.join(base, name)
-        if os.path.isfile(path): return path
-    raise FileNotFoundError(name)
 
-def load_keyboard_image(name="keyboard.jpg"):
-    """Return (image, width, height, hotspot_layout) with the image scaled without distortion."""
-    img = Image.open(find_resource(name)).convert("RGB")
-    w, h = img.size
-    if w != IMAGE_TARGET_WIDTH:
-        h = round(h * IMAGE_TARGET_WIDTH / w); w = IMAGE_TARGET_WIDTH
-        img = img.resize((w, h), Image.Resampling.LANCZOS)
-    ratio = w / h
-    layout = "crop" if abs(ratio - 1058 / 635) < abs(ratio - 10 / 8) else "media"
-    return img, w, h, HOTSPOT_LAYOUTS[layout]
+def text_color_for(hex_color):
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+    return "#000000" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
 
-# Make sure the mpk2_preset.py file is in the same folder
-from mpk2_preset import MPK2Preset, note_map, color_map, channel_map, key1_map_rev, key2_map_rev, daw_names, note_map_rev
 
-# --- Bank Cloner Window ---
+def modal(window, parent):
+    """Make a CTkToplevel modal once it is visible (grab fails on hidden windows)."""
+    window.transient(parent)
+    def grab():
+        try:
+            window.lift(); window.focus_force(); window.grab_set()
+        except tk.TclError:
+            window.after(50, grab)
+    window.after(20, grab)
+
+
+# ---------------------------------------------------------------------------
+# Dialogs
+# ---------------------------------------------------------------------------
 class BankClonerWindow(ctk.CTkToplevel):
     def __init__(self, parent):
         super().__init__(parent)
-        self.transient(parent)
-        self.grab_set()
         self.parent = parent
         self.title("Bank Cloner")
-        self.geometry("350x250")
-
-        frame = ctk.CTkFrame(self)
-        frame.pack(padx=20, pady=20, fill="both", expand=True)
-
+        frame = ctk.CTkFrame(self); frame.pack(padx=20, pady=20, fill="both", expand=True)
         ctk.CTkLabel(frame, text="Control Type:").grid(row=0, column=0, padx=5, pady=10, sticky="w")
         self.type_var = ctk.StringVar(value="Pads")
-        self.type_menu = ctk.CTkOptionMenu(frame, variable=self.type_var, values=["Pads", "Knobs", "Faders", "Switches"], command=self.update_bank_options)
-        self.type_menu.grid(row=0, column=1, padx=5, pady=10, sticky="ew")
-
+        ctk.CTkOptionMenu(frame, variable=self.type_var, values=["Pads", "Knobs", "Faders", "Switches"],
+                          command=self.update_bank_options).grid(row=0, column=1, padx=5, pady=10, sticky="ew")
         ctk.CTkLabel(frame, text="Source Bank:").grid(row=1, column=0, padx=5, pady=10, sticky="w")
         self.source_bank_var = ctk.StringVar()
         self.source_bank_menu = ctk.CTkOptionMenu(frame, variable=self.source_bank_var, command=self.update_dest_options)
         self.source_bank_menu.grid(row=1, column=1, padx=5, pady=10, sticky="ew")
-
         ctk.CTkLabel(frame, text="Destination Bank:").grid(row=2, column=0, padx=5, pady=10, sticky="w")
         self.dest_bank_var = ctk.StringVar()
         self.dest_bank_menu = ctk.CTkOptionMenu(frame, variable=self.dest_bank_var)
         self.dest_bank_menu.grid(row=2, column=1, padx=5, pady=10, sticky="ew")
-
-        button_frame = ctk.CTkFrame(self)
-        button_frame.pack(padx=20, pady=(0, 20), fill="x")
-        ctk.CTkButton(button_frame, text="Apply Clone", command=self.apply_clone).pack(side="left", expand=True, padx=5)
-        ctk.CTkButton(button_frame, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
-        
+        buttons = ctk.CTkFrame(self); buttons.pack(padx=20, pady=(0, 20), fill="x")
+        ctk.CTkButton(buttons, text="Apply Clone", command=self.apply_clone).pack(side="left", expand=True, padx=5)
+        ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
         self.update_bank_options("Pads")
+        modal(self, parent)
 
     def update_bank_options(self, control_type):
-        if control_type == "Pads":
-            self.banks = ["A", "B", "C", "D"]
-        else:
-            self.banks = ["A", "B", "C"]
-        
+        self.banks = ["A", "B", "C", "D"] if control_type == "Pads" else ["A", "B", "C"]
         self.source_bank_menu.configure(values=self.banks)
         self.source_bank_var.set(self.banks[0])
         self.update_dest_options(self.banks[0])
 
     def update_dest_options(self, selected_source):
-        dest_options = [b for b in self.banks if b != selected_source]
-        self.dest_bank_menu.configure(values=dest_options)
-        if dest_options:
-            self.dest_bank_var.set(dest_options[0])
-        else:
-            self.dest_bank_var.set("")
+        dest = [b for b in self.banks if b != selected_source]
+        self.dest_bank_menu.configure(values=dest)
+        self.dest_bank_var.set(dest[0] if dest else "")
 
     def apply_clone(self):
-        c_type = self.type_var.get()
-        source_bank = self.source_bank_var.get()
-        dest_bank = self.dest_bank_var.get()
-        if not source_bank or not dest_bank:
-            messagebox.showwarning("Warning", "Source and Destination banks must be selected.")
-            return
-        self.parent.apply_bank_clone(c_type, source_bank, dest_bank)
+        source, dest = self.source_bank_var.get(), self.dest_bank_var.get()
+        if not source or not dest:
+            messagebox.showwarning("Warning", "Source and Destination banks must be selected.", parent=self); return
+        self.parent.apply_bank_clone(self.type_var.get(), source, dest)
         self.destroy()
 
-# --- Channel Mapper Window ---
+
 class ChannelMapperWindow(ctk.CTkToplevel):
     def __init__(self, parent):
         super().__init__(parent)
-        self.transient(parent)
-        self.grab_set()
         self.parent = parent
         self.title("Bulk MIDI Channel Mapper")
-        self.geometry("350x250")
-
-        frame = ctk.CTkFrame(self)
-        frame.pack(padx=20, pady=20, fill="both", expand=True)
-
-        # Control Type Selection
+        frame = ctk.CTkFrame(self); frame.pack(padx=20, pady=20, fill="both", expand=True)
         ctk.CTkLabel(frame, text="Control Type:").grid(row=0, column=0, padx=5, pady=10, sticky="w")
         self.type_var = ctk.StringVar(value="Pads")
-        self.type_menu = ctk.CTkOptionMenu(frame, variable=self.type_var, values=["Pads", "Knobs", "Faders", "Switches"], command=self.update_bank_options)
-        self.type_menu.grid(row=0, column=1, padx=5, pady=10, sticky="ew")
-
-        # Bank Selection
+        ctk.CTkOptionMenu(frame, variable=self.type_var, values=["Pads", "Knobs", "Faders", "Switches"],
+                          command=self.update_bank_options).grid(row=0, column=1, padx=5, pady=10, sticky="ew")
         ctk.CTkLabel(frame, text="Target Bank:").grid(row=1, column=0, padx=5, pady=10, sticky="w")
         self.bank_var = ctk.StringVar(value="All")
         self.bank_menu = ctk.CTkOptionMenu(frame, variable=self.bank_var, values=["All", "A", "B", "C", "D"])
         self.bank_menu.grid(row=1, column=1, padx=5, pady=10, sticky="ew")
-
-        # Channel Selection
         ctk.CTkLabel(frame, text="New Channel:").grid(row=2, column=0, padx=5, pady=10, sticky="w")
         self.channel_var = ctk.StringVar(value="Common")
-        # Get channel names from the preset map
-        channel_names = list(channel_map.keys())
-        self.channel_menu = ctk.CTkOptionMenu(frame, variable=self.channel_var, values=channel_names)
-        self.channel_menu.grid(row=2, column=1, padx=5, pady=10, sticky="ew")
-
-        # Buttons
-        button_frame = ctk.CTkFrame(self)
-        button_frame.pack(padx=20, pady=(0, 20), fill="x")
-        ctk.CTkButton(button_frame, text="Apply", command=self.apply_change).pack(side="left", expand=True, padx=5)
-        ctk.CTkButton(button_frame, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
-        
-        # Initialize bank options based on default type
+        ctk.CTkOptionMenu(frame, variable=self.channel_var, values=list(channel_map.keys())).grid(
+            row=2, column=1, padx=5, pady=10, sticky="ew")
+        buttons = ctk.CTkFrame(self); buttons.pack(padx=20, pady=(0, 20), fill="x")
+        ctk.CTkButton(buttons, text="Apply", command=self.apply_change).pack(side="left", expand=True, padx=5)
+        ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
         self.update_bank_options("Pads")
+        modal(self, parent)
 
     def update_bank_options(self, control_type):
-        # Pads have banks A-D, others have A-C
-        if control_type == "Pads":
-            banks = ["All", "A", "B", "C", "D"]
-        else:
-            banks = ["All", "A", "B", "C"]
-        
+        banks = ["All", "A", "B", "C", "D"] if control_type == "Pads" else ["All", "A", "B", "C"]
         self.bank_menu.configure(values=banks)
-        # Reset selection to "All" to avoid invalid states
         self.bank_var.set("All")
 
     def apply_change(self):
-        c_type = self.type_var.get()
-        bank = self.bank_var.get()
-        channel = self.channel_var.get()
-        self.parent.apply_bulk_channel(c_type, bank, channel)
+        self.parent.apply_bulk_channel(self.type_var.get(), self.bank_var.get(), self.channel_var.get())
         self.destroy()
 
-# --- Pad Mapper Window ---
+
 class PadMapperWindow(ctk.CTkToplevel):
+    NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
     def __init__(self, parent):
         super().__init__(parent)
-        self.transient(parent)
-        self.grab_set()
         self.parent = parent
         self.title("Set Pad Notes in Bulk")
-
-        frame = ctk.CTkFrame(self)
-        frame.pack(padx=20, pady=20, fill="both", expand=True)
-
+        frame = ctk.CTkFrame(self); frame.pack(padx=20, pady=20, fill="both", expand=True)
         ctk.CTkLabel(frame, text="Target Pad Bank:").grid(row=0, column=0, padx=5, pady=5, sticky="w")
         self.bank_var = ctk.StringVar(value="A")
         ctk.CTkOptionMenu(frame, variable=self.bank_var, values=["A", "B", "C", "D"]).grid(row=0, column=1, padx=5, pady=5, sticky="ew")
-
         ctk.CTkLabel(frame, text="Starting Note:").grid(row=1, column=0, padx=5, pady=5, sticky="w")
-        note_frame = ctk.CTkFrame(frame, fg_color="transparent")
-        note_frame.grid(row=1, column=1, padx=0, pady=5, sticky="ew")
-        self.note_names = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"]
-        self.octaves = [str(i) for i in range(-1, 10)]
+        note_frame = ctk.CTkFrame(frame, fg_color="transparent"); note_frame.grid(row=1, column=1, padx=0, pady=5, sticky="ew")
         self.start_note_name = ctk.StringVar(value="C")
         self.start_note_octave = ctk.StringVar(value="3")
-        ctk.CTkOptionMenu(note_frame, variable=self.start_note_name, values=self.note_names).pack(side="left", expand=True, fill="x", padx=(0, 5))
-        ctk.CTkOptionMenu(note_frame, variable=self.start_note_octave, values=self.octaves).pack(side="left", expand=True, fill="x")
-
+        ctk.CTkOptionMenu(note_frame, variable=self.start_note_name, values=self.NOTE_NAMES, width=70).pack(side="left", expand=True, fill="x", padx=(0, 5))
+        ctk.CTkOptionMenu(note_frame, variable=self.start_note_octave, values=[str(i) for i in range(-1, 10)], width=70).pack(side="left", expand=True, fill="x")
         ctk.CTkLabel(frame, text="Mapping Type:").grid(row=2, column=0, padx=5, pady=5, sticky="w")
         self.map_type_var = ctk.StringVar(value="Chromatic (All Notes)")
-        ctk.CTkOptionMenu(frame, variable=self.map_type_var, values=["Chromatic (All Notes)", "Diatonic (White Notes Only)"]).grid(row=2, column=1, padx=5, pady=5, sticky="ew")
-
-        button_frame = ctk.CTkFrame(self)
-        button_frame.pack(padx=20, pady=(0, 20), fill="x")
-        ctk.CTkButton(button_frame, text="Apply", command=self.apply_mapping).pack(side="left", expand=True, padx=5)
-        ctk.CTkButton(button_frame, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
+        ctk.CTkOptionMenu(frame, variable=self.map_type_var, values=["Chromatic (All Notes)", "Diatonic (White Notes Only)"]).grid(
+            row=2, column=1, padx=5, pady=5, sticky="ew")
+        buttons = ctk.CTkFrame(self); buttons.pack(padx=20, pady=(0, 20), fill="x")
+        ctk.CTkButton(buttons, text="Apply", command=self.apply_mapping).pack(side="left", expand=True, padx=5)
+        ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
+        modal(self, parent)
 
     def apply_mapping(self):
-        bank = self.bank_var.get()
-        start_note = self.start_note_name.get() + self.start_note_octave.get()
         map_type = "Diatonic" if "Diatonic" in self.map_type_var.get() else "Chromatic"
-        self.parent.apply_pad_mapping(bank, start_note, map_type)
+        self.parent.apply_pad_mapping(self.bank_var.get(), self.start_note_name.get() + self.start_note_octave.get(), map_type)
         self.destroy()
 
-class ControlEditor(ctk.CTkToplevel):
-    def __init__(self, parent, control_type, absolute_index, name=""):
-        super().__init__(parent); self.transient(parent); self.grab_set(); self.parent = parent
-        self.control_type = control_type; self.absolute_index = absolute_index; self.name = name
-        self.title(f"Edit {control_type.capitalize()} {name or absolute_index}"); self.widgets = {}
-        self.note_names = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"]
-        self.octaves = [str(i) for i in range(-1, 10)]
-        self.create_widgets(); self.populate_data(); self.protocol("WM_DELETE_WINDOW", self.cancel)
 
-    def create_widgets(self):
+class PresetInfoWindow(ctk.CTkToplevel):
+    """Name and number (1-30, as on the keyboard display) in one dialog."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent = parent
+        self.title("Preset Info")
+        frame = ctk.CTkFrame(self); frame.pack(padx=20, pady=20, fill="both", expand=True)
+        ctk.CTkLabel(frame, text="Name (max 8 characters):").grid(row=0, column=0, padx=5, pady=8, sticky="w")
+        self.name_entry = ctk.CTkEntry(frame, width=140)
+        self.name_entry.insert(0, parent.preset.get_preset_name())
+        self.name_entry.grid(row=0, column=1, padx=5, pady=8, sticky="ew")
+        ctk.CTkLabel(frame, text="Preset number (1-30):").grid(row=1, column=0, padx=5, pady=8, sticky="w")
+        num = parent.preset.get_preset_number()
+        self.num_var = ctk.StringVar(value=str(num if 1 <= num <= 30 else 1))
+        ctk.CTkOptionMenu(frame, variable=self.num_var, values=[str(i) for i in range(1, 31)], width=140).grid(
+            row=1, column=1, padx=5, pady=8, sticky="ew")
+        ctk.CTkLabel(frame, text=f"Model: {parent.preset.get_model()}", text_color="gray").grid(
+            row=2, column=0, columnspan=2, padx=5, pady=(4, 0), sticky="w")
+        buttons = ctk.CTkFrame(self); buttons.pack(padx=20, pady=(0, 20), fill="x")
+        ctk.CTkButton(buttons, text="Save", command=self.save).pack(side="left", expand=True, padx=5)
+        ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
+        self.name_entry.bind("<Return>", lambda e: self.save())
+        modal(self, parent)
+
+    def save(self):
+        name = self.name_entry.get()
+        if not name.isascii():
+            messagebox.showerror("Error", "Use plain letters, numbers and symbols only (ASCII).", parent=self); return
+        self.parent.preset.set_preset_name(name)
+        self.parent.preset.set_preset_number(int(self.num_var.get()))
+        self.parent.update_preset_label()
+        self.destroy()
+
+
+class MidiPortsWindow(ctk.CTkToplevel):
+    """Shows what was detected and lets the user pick the ports by hand."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent = parent
+        self.title("MIDI Ports")
+        frame = ctk.CTkFrame(self); frame.pack(padx=20, pady=20, fill="both", expand=True)
+        ctk.CTkLabel(frame, text="The MPK2 keyboards exchange presets on their 4th port\n"
+                                 "(Windows: MIDIIN4 / MIDIOUT4, Mac: Remote).", justify="left").grid(
+            row=0, column=0, columnspan=2, padx=5, pady=(0, 10), sticky="w")
+        ctk.CTkLabel(frame, text="Input (from keyboard):").grid(row=1, column=0, padx=5, pady=8, sticky="w")
+        self.in_var = ctk.StringVar()
+        self.in_menu = ctk.CTkOptionMenu(frame, variable=self.in_var, values=["-"], width=280, dynamic_resizing=False)
+        self.in_menu.grid(row=1, column=1, padx=5, pady=8, sticky="ew")
+        ctk.CTkLabel(frame, text="Output (to keyboard):").grid(row=2, column=0, padx=5, pady=8, sticky="w")
+        self.out_var = ctk.StringVar()
+        self.out_menu = ctk.CTkOptionMenu(frame, variable=self.out_var, values=["-"], width=280, dynamic_resizing=False)
+        self.out_menu.grid(row=2, column=1, padx=5, pady=8, sticky="ew")
+        buttons = ctk.CTkFrame(self); buttons.pack(padx=20, pady=(0, 20), fill="x")
+        ctk.CTkButton(buttons, text="Auto-detect", command=self.auto).pack(side="left", expand=True, padx=5)
+        ctk.CTkButton(buttons, text="Use these ports", command=self.save).pack(side="left", expand=True, padx=5)
+        ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
+        self.fill(parent.midi_in_name, parent.midi_out_name)
+        modal(self, parent)
+
+    def fill(self, in_name, out_name):
+        ins, outs = self.parent.list_ports()
+        self.in_menu.configure(values=ins or ["(no input ports)"])
+        self.out_menu.configure(values=outs or ["(no output ports)"])
+        self.in_var.set(in_name if in_name in ins else (ins[0] if ins else "(no input ports)"))
+        self.out_var.set(out_name if out_name in outs else (outs[0] if outs else "(no output ports)"))
+
+    def auto(self):
+        ins, outs = self.parent.list_ports()
+        in_name, out_name, _ = find_mpk_ports(ins, outs)
+        if not (in_name or out_name):
+            messagebox.showwarning("MIDI", "No MPK2 keyboard found. Is it connected and switched on?", parent=self)
+        self.fill(in_name, out_name)
+
+    def save(self):
+        ins, outs = self.parent.list_ports()
+        in_name = self.in_var.get() if self.in_var.get() in ins else None
+        out_name = self.out_var.get() if self.out_var.get() in outs else None
+        self.parent.set_ports(in_name, out_name, manual=True)
+        self.destroy()
+
+
+class ControlEditor(ctk.CTkToplevel):
+    NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+    FIELDS = {
+        "knob": ["type", "channel", "cc", "min", "max", "midi_to_din", "msb", "lsb", "value"],
+        "fader": ["type", "channel", "cc", "min", "max", "midi_to_din"],
+        "pad": ["type", "channel", "mode", "aftertouch", "note", "program", "msb", "lsb", "off_color", "on_color", "midi_to_din"],
+        "switch": ["type", "channel", "mode", "midi_to_din", "cc", "invert", "note", "velocity", "program", "msb", "lsb", "key1", "key2"],
+    }
+    TYPES = {
+        "knob": ["MIDI_CC", "AFTERTOUCH", "INC_DEC1", "INC_DEC2"],
+        "fader": ["MIDI_CC", "AFTERTOUCH"],
+        "pad": ["Note", "ProgramChange", "ProgramBank"],
+        "switch": ["CC", "Note", "ProgChange", "ProgBank", "Keystroke"],
+    }
+
+    def __init__(self, parent, control_type, absolute_index, name=""):
+        super().__init__(parent)
+        self.parent = parent
+        self.control_type, self.absolute_index, self.name = control_type, absolute_index, name
+        self.kind = "switch" if control_type == "daw" else control_type
+        self.title(f"Edit {control_type.capitalize()} {name or absolute_index}")
+        self.widgets = {}
         frame = ctk.CTkFrame(self); frame.pack(padx=10, pady=10, fill="both", expand=True)
-        if self.control_type == "knob": fields = ["type", "channel", "cc", "min", "max", "midi_to_din", "msb", "lsb", "value"]
-        elif self.control_type == "fader": fields = ["type", "channel", "cc", "min", "max", "midi_to_din"]
-        elif self.control_type == "pad": fields = ["type", "channel", "mode", "aftertouch", "note", "program", "msb", "lsb", "off_color", "on_color", "midi_to_din"]
-        else: fields = ["type", "channel", "mode", "midi_to_din", "cc", "invert", "note", "velocity", "program", "msb", "lsb", "key1", "key2"]
-        self.build_fields(frame, fields); button_frame = ctk.CTkFrame(self); button_frame.pack(padx=10, pady=(0, 10), fill="x")
-        ctk.CTkButton(button_frame, text="Save", command=self.save_changes).pack(side="left", expand=True, padx=5)
-        ctk.CTkButton(button_frame, text="Cancel", command=self.cancel, fg_color="gray").pack(side="right", expand=True, padx=5)
+        self.build_fields(frame, self.FIELDS[self.kind])
+        buttons = ctk.CTkFrame(self); buttons.pack(padx=10, pady=(0, 10), fill="x")
+        ctk.CTkButton(buttons, text="Save", command=self.save_changes).pack(side="left", expand=True, padx=5)
+        ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
+        self.populate_data()
+        self.bind("<Escape>", lambda e: self.destroy())
+        modal(self, parent)
 
     def build_fields(self, parent, field_names):
         for i, field in enumerate(field_names):
-            label = ctk.CTkLabel(parent, text=f"{field.replace('_', ' ').capitalize()}:"); label.grid(row=i, column=0, padx=5, pady=5, sticky="w")
+            ctk.CTkLabel(parent, text=f"{field.replace('_', ' ').capitalize()}:").grid(row=i, column=0, padx=5, pady=4, sticky="w")
             if field == "note":
-                note_frame = ctk.CTkFrame(parent, fg_color="transparent")
-                note_frame.grid(row=i, column=1, padx=5, pady=5, sticky="ew")
-                name_widget = ctk.CTkOptionMenu(note_frame, values=self.note_names)
-                name_widget.pack(side="left", expand=True, fill="x", padx=(0, 5))
-                octave_widget = ctk.CTkOptionMenu(note_frame, values=self.octaves)
-                octave_widget.pack(side="left", expand=True, fill="x")
-                self.widgets['note_name'] = name_widget
-                self.widgets['note_octave'] = octave_widget
+                note_frame = ctk.CTkFrame(parent, fg_color="transparent"); note_frame.grid(row=i, column=1, padx=5, pady=4, sticky="ew")
+                self.widgets["note_name"] = ctk.CTkOptionMenu(note_frame, values=self.NOTE_NAMES, width=70)
+                self.widgets["note_name"].pack(side="left", expand=True, fill="x", padx=(0, 5))
+                self.widgets["note_octave"] = ctk.CTkOptionMenu(note_frame, values=[str(o) for o in range(-1, 10)], width=70)
+                self.widgets["note_octave"].pack(side="left", expand=True, fill="x")
                 continue
-            if field == "type":
-                if self.control_type == "knob": choices = ["MIDI_CC", "AFTERTOUCH", "INC_DEC1", "INC_DEC2"]
-                elif self.control_type == "fader": choices = ["MIDI_CC", "AFTERTOUCH"]
-                elif self.control_type == "pad": choices = ["Note", "ProgramChange", "ProgramBank"]
-                else: choices = ["CC", "Note", "ProgChange", "ProgBank", "Keystroke"]
-                widget = ctk.CTkOptionMenu(parent, values=choices)
+            if field == "type": widget = ctk.CTkOptionMenu(parent, values=self.TYPES[self.kind])
             elif field == "channel": widget = ctk.CTkOptionMenu(parent, values=list(channel_map.keys()))
-            elif field in ["mode", "midi_to_din", "invert"]: widget = ctk.CTkOptionMenu(parent, values=["Toggle", "Momentary"] if field == "mode" else ["On", "Off"])
+            elif field == "mode": widget = ctk.CTkOptionMenu(parent, values=["Toggle", "Momentary"])
+            elif field in ("midi_to_din", "invert"): widget = ctk.CTkOptionMenu(parent, values=["On", "Off"])
             elif field == "aftertouch": widget = ctk.CTkOptionMenu(parent, values=["Off", "Channel", "Poly"])
-            elif field in ["off_color", "on_color"]: widget = ctk.CTkOptionMenu(parent, values=list(color_map.values()))
+            elif field in ("off_color", "on_color"): widget = ctk.CTkOptionMenu(parent, values=list(color_map.values()))
             elif field == "key1": widget = ctk.CTkOptionMenu(parent, values=list(key1_map_rev.keys()))
             elif field == "key2": widget = ctk.CTkOptionMenu(parent, values=list(key2_map_rev.keys()))
             else: widget = ctk.CTkEntry(parent)
-            widget.grid(row=i, column=1, padx=5, pady=5, sticky="ew"); self.widgets[field] = widget
-            
+            widget.grid(row=i, column=1, padx=5, pady=4, sticky="ew")
+            self.widgets[field] = widget
+
     def populate_data(self):
         data = self.parent.get_control_data(self.control_type, self.absolute_index, self.name)
+        note = data.get("note")
+        if isinstance(note, str) and "note_name" in self.widgets:
+            m = re.match(r"([A-G]#?)(-?\d+)$", note)
+            if m:
+                self.widgets["note_name"].set(m.group(1)); self.widgets["note_octave"].set(m.group(2))
         for field, widget in self.widgets.items():
+            if field in ("note_name", "note_octave"): continue
             value = data.get(field)
-            if field == 'note_name' and 'note' in data and data['note']:
-                note_str = data['note']
-                match = re.match(r'([A-G]#?)(-?\d+)$', note_str)
-                if match:
-                    self.widgets['note_name'].set(match.group(1))
-                    self.widgets['note_octave'].set(match.group(2))
-                continue
-            if field == 'note_octave': continue
-            
-            if value is not None:
-                if isinstance(widget, ctk.CTkOptionMenu): widget.set(str(value))
-                else: widget.delete(0, 'end'); widget.insert(0, str(value))
-                
+            if value is None: continue
+            if isinstance(widget, ctk.CTkOptionMenu): widget.set(str(value))
+            else: widget.delete(0, "end"); widget.insert(0, str(value))
+
     def save_changes(self):
-        new_data = {};
-        if 'note_name' in self.widgets and 'note_octave' in self.widgets:
-            note_name = self.widgets['note_name'].get()
-            note_octave = self.widgets['note_octave'].get()
-            new_data['note'] = f"{note_name}{note_octave}"
-
+        new_data = {}
+        if "note_name" in self.widgets:
+            new_data["note"] = f"{self.widgets['note_name'].get()}{self.widgets['note_octave'].get()}"
         for field, widget in self.widgets.items():
-            if field in ['note_name', 'note_octave']: continue
+            if field in ("note_name", "note_octave"): continue
             value = widget.get()
-            if isinstance(widget, ctk.CTkEntry) and value:
-                try: new_data[field] = int(value)
-                except ValueError: pass
-            elif not isinstance(widget, ctk.CTkEntry): new_data[field] = value
-            
+            if isinstance(widget, ctk.CTkEntry):
+                if value == "": continue
+                try: number = int(value)
+                except ValueError:
+                    messagebox.showerror("Error", f"{field}: '{value}' is not a number.", parent=self); return
+                if not 0 <= number <= 127:
+                    messagebox.showerror("Error", f"{field}: use a value from 0 to 127.", parent=self); return
+                new_data[field] = number
+            else:
+                new_data[field] = value
         self.parent.set_control_data(self.control_type, self.absolute_index, new_data, self.name)
-        self.parent.update_hotspot_labels()
+        self.parent.refresh_view()
         self.destroy()
-        
-    def cancel(self): self.destroy()
 
+
+# ---------------------------------------------------------------------------
+# Keyboard view: picture and boxes on one canvas, one scale factor
+# ---------------------------------------------------------------------------
+class KeyboardView(tk.Canvas):
+    GROUPS = ["knobs", "faders", "switches", "pads", "pad_banks", "control_banks", "daw"]
+
+    def __init__(self, parent, image, layout, on_click, describe, on_status):
+        super().__init__(parent, highlightthickness=0, bg="#1e1e1e", bd=0)
+        self.layout = layout
+        vx, vy, vw, vh = layout.view
+        self.image = image.crop((vx, vy, vx + vw, vy + vh))
+        self.on_click, self.describe, self.on_status = on_click, describe, on_status
+        self.font_family = tkfont.nametofont("TkDefaultFont").actual("family")
+        self.scale_factor, self.off_x, self.off_y = 1.0, 0.0, 0.0
+        self._render_job, self._photo, self._photo_key = None, None, None
+        self.items = {}                 # canvas item id -> (group, key)
+        self.calibrating = False
+        self.selected_group = None
+        self._drag = None
+        self.bind("<Configure>", lambda e: self.schedule_render())
+        self.tag_bind("hs", "<ButtonPress-1>", self._press)
+        self.tag_bind("hs", "<B1-Motion>", self._motion)
+        self.tag_bind("hs", "<ButtonRelease-1>", self._release)
+        self.tag_bind("hs", "<Enter>", lambda e: self._hover(True))
+        self.tag_bind("hs", "<Leave>", lambda e: self._hover(False))
+
+    # --- coordinates -----------------------------------------------------
+    def to_screen(self, x, y):
+        vx, vy = self.layout.view[:2]
+        return self.off_x + (x - vx) * self.scale_factor, self.off_y + (y - vy) * self.scale_factor
+
+    def schedule_render(self):
+        if self._render_job: self.after_cancel(self._render_job)
+        self._render_job = self.after(40, self.render)
+
+    def render(self):
+        self._render_job = None
+        cw, ch = max(self.winfo_width(), 50), max(self.winfo_height(), 50)
+        iw, ih = self.layout.view[2:]
+        self.scale_factor, self.off_x, self.off_y = fit(iw, ih, cw, ch)
+        size = (max(1, round(iw * self.scale_factor)), max(1, round(ih * self.scale_factor)))
+        if self._photo_key != size:
+            self._photo = ImageTk.PhotoImage(self.image.resize(size, Image.Resampling.LANCZOS))
+            self._photo_key = size
+        self.delete("all"); self.items.clear()
+        self.create_image(round(self.off_x), round(self.off_y), image=self._photo, anchor="nw", tags=("bg",))
+        for group in self.GROUPS:
+            for key, x, y, w, h in self.layout.boxes(group):
+                self._draw_box(group, key, x, y, w, h)
+        if self.calibrating:
+            self._draw_calibration_help()
+        self.refresh()
+
+    def _font(self, px):
+        return (self.font_family, -max(7, round(px * self.scale_factor)))   # negative = pixels, same on every OS
+
+    def _draw_box(self, group, key, x, y, w, h):
+        x1, y1 = self.to_screen(x, y); x2, y2 = self.to_screen(x + w, y + h)
+        tags = ("hs", f"g:{group}", f"k:{group}:{key}")
+        rect = self.create_rectangle(x1, y1, x2, y2, fill=BOX_FILL, outline=BOX_OUTLINE, width=1, tags=tags + ("box",))
+        self.items[rect] = (group, key)
+        if group == "faders":
+            fs = self._font(9)
+            t1 = self.create_text((x1 + x2) / 2, y1 + 8 * self.scale_factor, text="", fill="white", font=fs, tags=tags + ("top",))
+            t2 = self.create_text((x1 + x2) / 2, y2 - 8 * self.scale_factor, text="", fill="white", font=fs, tags=tags + ("bottom",))
+            self.items[t1] = self.items[t2] = (group, key)
+        else:
+            px = {"pads": 10, "knobs": 10, "daw": 7.5, "switches": 9, "pad_banks": 10, "control_banks": 10}.get(group, 9)
+            t = self.create_text((x1 + x2) / 2, (y1 + y2) / 2, text="", fill="white", font=self._font(px), tags=tags + ("label",))
+            self.items[t] = (group, key)
+
+    def refresh(self):
+        """Update texts and colours from the preset without moving anything."""
+        for item, (group, key) in list(self.items.items()):
+            info = self.describe(group, key)
+            kind = self.type(item)
+            if kind == "rectangle":
+                if self.calibrating:
+                    self.itemconfigure(item, fill=info.get("fill", BOX_FILL), outline=CALIB_OUTLINE,
+                                       width=3 if group == self.selected_group else 1)
+                else:
+                    self.itemconfigure(item, fill=info.get("fill", BOX_FILL), outline=info.get("outline", BOX_OUTLINE),
+                                       width=info.get("width", 1))
+            elif kind == "text":
+                tags = self.gettags(item)
+                text = info.get("top", "") if "top" in tags else info.get("bottom", "") if "bottom" in tags else info.get("text", "")
+                self.itemconfigure(item, text=text, fill=info.get("text_color", "white"))
+
+    def _draw_calibration_help(self):
+        msg = ("ALIGN BOXES   drag = move group   Shift+drag = spacing   arrows = nudge   + / - = box size   "
+               "S = save   R = reset   Esc = done")
+        t = self.create_text(10, 10, text=msg, anchor="nw", fill="black", font=(self.font_family, -12), tags=("help",))
+        bbox = self.bbox(t)
+        if bbox:
+            r = self.create_rectangle(bbox[0] - 6, bbox[1] - 4, bbox[2] + 6, bbox[3] + 4, fill=CALIB_OUTLINE, outline="", tags=("help",))
+            self.tag_lower(r, t)
+
+    # --- mouse -----------------------------------------------------------
+    def _current(self):
+        cur = self.find_withtag("current")
+        return self.items.get(cur[0]) if cur else None
+
+    def _hover(self, inside):
+        if self.calibrating: return
+        cur = self._current()
+        if not cur: return
+        group, key = cur
+        for item in self.find_withtag(f"k:{group}:{key}"):
+            if self.type(item) == "rectangle":
+                info = self.describe(group, key)
+                self.itemconfigure(item, fill=BOX_HOVER if inside and "fill" not in info else info.get("fill", BOX_FILL),
+                                   width=2 if inside else info.get("width", 1))
+        self.configure(cursor="hand2" if inside else "")
+
+    def _press(self, event):
+        cur = self._current()
+        if not cur: return
+        if not self.calibrating:
+            self.on_click(*cur); return
+        self.selected_group = cur[0]
+        self._drag = (event.x, event.y, bool(event.state & 0x0001))
+        self.on_status(self._group_status(cur[0]))
+        self.refresh()
+
+    def _motion(self, event):
+        if not (self.calibrating and self._drag and self.selected_group): return
+        x0, y0, shift = self._drag
+        dx, dy = (event.x - x0) / self.scale_factor, (event.y - y0) / self.scale_factor
+        g = self.selected_group
+        if shift:
+            spans = {"pads": 3, "daw": 2}
+            n = spans.get(g, max(1, self.layout.groups[g].get("count", 2) - 1))
+            self.layout.change_spacing(g, dx / n, dy / n)
+        else:
+            self.layout.move_group(g, dx, dy)
+        self._drag = (event.x, event.y, shift)
+        self.render()
+        self.on_status(self._group_status(g))
+
+    def _release(self, event):
+        self._drag = None
+
+    def _group_status(self, g):
+        d = self.layout.groups[g]
+        return (f"{g}: x={d['x']:.1f} y={d['y']:.1f} size={d['w']:.0f}x{d['h']:.0f} "
+                f"spacing={d.get('dx', 0):.1f}/{d.get('dy', 0):.1f}")
+
+    # --- calibration keys ----------------------------------------------------
+    def set_calibrating(self, on):
+        self.calibrating = on
+        if not on: self.selected_group = None
+        self.render()
+
+    def key(self, keysym, shift=False):
+        g = self.selected_group
+        if not g: return False
+        step = 10 if shift else 1
+        moves = {"Left": (-step, 0), "Right": (step, 0), "Up": (0, -step), "Down": (0, step)}
+        if keysym in moves:
+            self.layout.move_group(g, *moves[keysym])
+        elif keysym in ("plus", "equal", "KP_Add"):
+            self.layout.resize_group(g, 1, 1)
+        elif keysym in ("minus", "underscore", "KP_Subtract"):
+            self.layout.resize_group(g, -1, -1)
+        else:
+            return False
+        self.render(); self.on_status(self._group_status(g))
+        return True
+
+
+# ---------------------------------------------------------------------------
+# Main window
+# ---------------------------------------------------------------------------
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("AKAI MPK249 Visual Preset Editor")
+        self.title(APP_TITLE)
         self.preset = MPK2Preset()
         self.current_control_bank = 0
         self.current_pad_bank = 0
-        self.is_listening = False
-        
-        # --- WIDGET STORAGE ---
-        self.knob_buttons = []
-        self.fader_widgets = [] 
-        self.switch_buttons = []
-        self.pad_buttons = {} 
-        self.daw_buttons = {} 
-        
-        # --- LAYOUT SETTINGS ---
-        # Window size is derived from the real image size (see load_keyboard_image)
-        self.WINDOW_WIDTH = 1265
-        self.TOP_AREA_HEIGHT = 130  # space taken by the two button bars + padding
+        self.config_dir = user_config_dir()
+        self.settings = load_json(os.path.join(self.config_dir, SETTINGS_FILE), {}) or {}
+        self.midi_in_name = self.midi_out_name = None
+        self.listen_port = None
+        self.assembler = SysexAssembler()
+        self._poll_job = self._rescan_job = None
+        self.view = None
 
-        # --- BANK BUTTON SETTINGS ---
-        self.control_bank_buttons = {}; self.pad_bank_buttons = {}
-        self.ACTIVE_COLOR = "#337AB7"; self.INACTIVE_COLOR = "gray40"
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(2, weight=1)
+
+        top = ctk.CTkFrame(self); top.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 4))
+        for text, cmd in [("Load from File...", self.load_preset_from_file), ("Save to File...", self.save_preset_to_file),
+                          ("Preset Info", self.edit_preset_info), ("Set Pads", self.open_pad_mapper),
+                          ("Set MIDI Chn", self.open_channel_mapper), ("Clone Bank", self.open_bank_cloner)]:
+            ctk.CTkButton(top, text=text, command=cmd, width=110).pack(side="left", padx=4, pady=6)
+        self.preset_label = ctk.CTkLabel(top, text="No preset loaded", font=ctk.CTkFont(size=14, weight="bold"))
+        self.preset_label.pack(side="left", padx=16, pady=6)
+
+        midi = ctk.CTkFrame(self); midi.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
+        self.get_button = ctk.CTkButton(midi, text="Get from Keyboard", command=self.get_preset_from_keyboard, width=140)
+        self.get_button.pack(side="left", padx=4, pady=6)
+        self.send_button = ctk.CTkButton(midi, text="Send to Keyboard", command=self.send_preset_to_keyboard, width=140)
+        self.send_button.pack(side="left", padx=4, pady=6)
+        self.cancel_button = ctk.CTkButton(midi, text="Cancel", command=self.stop_listening, fg_color="gray", width=80)
+        self.calib_button = ctk.CTkButton(midi, text="Align boxes", command=self.toggle_calibration, width=100, fg_color="gray30")
+        self.calib_button.pack(side="right", padx=4, pady=6)
+        ctk.CTkButton(midi, text="MIDI Ports...", command=lambda: MidiPortsWindow(self), width=100).pack(side="right", padx=4, pady=6)
+        self.status_label = ctk.CTkLabel(midi, text="Looking for the keyboard...", text_color="gray", anchor="w")
+        self.status_label.pack(side="left", padx=10, pady=6, fill="x", expand=True)
 
         try:
-            self.original_image, self.IMAGE_WIDTH, self.IMAGE_HEIGHT, self.GROUP_COORDINATES = load_keyboard_image()
-        except FileNotFoundError:
-            self.original_image = None; self.IMAGE_WIDTH, self.IMAGE_HEIGHT = 1058, 635
-            self.GROUP_COORDINATES = HOTSPOT_LAYOUTS["crop"]
-        self.WINDOW_HEIGHT = self.IMAGE_HEIGHT + self.TOP_AREA_HEIGHT
-        self.geometry(f"{self.WINDOW_WIDTH}x{self.WINDOW_HEIGHT}"); self.resizable(False, False)
+            image = Image.open(resource_path("keyboard.jpg")).convert("RGB")
+            self.layout, self.layout_is_custom = Layout.load(self.config_dir)
+            if image.size != tuple(self.layout.image_size):
+                # A different picture: stretch-free resize to the size the layout was made for.
+                image = image.resize(tuple(self.layout.image_size), Image.Resampling.LANCZOS)
+            self.view = KeyboardView(self, image, self.layout, self.on_hotspot, self.describe, self.show_status)
+            self.view.grid(row=2, column=0, sticky="nsew", padx=10, pady=(4, 10))
+        except (FileNotFoundError, OSError, ValueError, KeyError, TypeError) as e:
+            ctk.CTkLabel(self, text=f"Cannot load keyboard.jpg / layout.json: {e}", text_color="orange",
+                         font=ctk.CTkFont(size=16)).grid(row=2, column=0, sticky="nsew")
 
-        # --- WINDOW LAYOUT ---
-        self.grid_columnconfigure(0, weight=1); self.grid_rowconfigure(2, weight=1)
-        
-        top_frame = ctk.CTkFrame(self, height=50); top_frame.grid(row=0, column=0, padx=10, pady=(10,5), sticky="ew")
-        ctk.CTkButton(top_frame, text="Load from File...", command=self.load_preset_from_file).pack(side="left", padx=5, pady=5)
-        ctk.CTkButton(top_frame, text="Save to File...", command=self.save_preset_to_file).pack(side="left", padx=5, pady=5)
-        self.preset_label = ctk.CTkLabel(top_frame, text="No Preset Loaded", font=("Arial", 16)); self.preset_label.pack(side="left", padx=20, pady=5)
-        ctk.CTkButton(top_frame, text="Preset Info", command=self.edit_preset_info).pack(side="left", padx=5, pady=5)
-        ctk.CTkButton(top_frame, text="Set Pads", command=self.open_pad_mapper).pack(side="left", padx=5, pady=5)
-        ctk.CTkButton(top_frame, text="Set MIDI Chn", command=self.open_channel_mapper).pack(side="left", padx=5, pady=5) 
-        ctk.CTkButton(top_frame, text="Clone Bank", command=self.open_bank_cloner).pack(side="left", padx=5, pady=5)
-        midi_frame = ctk.CTkFrame(self, height=50); midi_frame.grid(row=1, column=0, padx=10, pady=5, sticky="ew")
-        try:
-            midi_out_temp = rtmidi.MidiOut(); midi_in_temp = rtmidi.MidiIn()
-            self.out_ports = midi_out_temp.get_ports(); self.in_ports = midi_in_temp.get_ports()
-            self.MIDI_IN_GET_NAME = "MIDIIN4 (MPK249)"; self.MIDI_OUT_GET_NAME = "" 
-            self.MIDI_OUT_SEND_NAME = "MIDIOUT4 (MPK249)"; self.MIDI_IN_SEND_NAME = ""
-            self.get_button = ctk.CTkButton(midi_frame, text="Get from Keyboard", command=self.get_preset_from_keyboard); self.get_button.pack(side="left", padx=5)
-            self.send_button = ctk.CTkButton(midi_frame, text="Send to Keyboard", command=self.send_preset_to_keyboard); self.send_button.pack(side="left", padx=5)
-            self.cancel_button = ctk.CTkButton(midi_frame, text="Cancel Listen", command=self.stop_midi_listener, fg_color="gray")
-        except Exception as e:
-            ctk.CTkLabel(midi_frame, text=f"Could not initialize MIDI: {e}", text_color="orange").pack(side="left", padx=5)
-        
-        self.main_frame = ctk.CTkFrame(self, fg_color="transparent"); self.main_frame.grid(row=2, column=0, padx=10, pady=(0, 10), sticky="nsew")
-        
-        if self.original_image is not None:
-            self.place_background_image(); self.place_static_hotspots()
-        else:
-            ctk.CTkLabel(self.main_frame, text="Error: keyboard.jpg not found.", font=("Arial", 20)).pack(fill="both", expand=True)
-            
+        self._initial_geometry()
+        self.bind_all("<KeyPress>", self._on_key, add="+")
+        self.bind("<F12>", lambda e: self.toggle_calibration())
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
+        self.after(100, self.detect_ports)
 
-    def place_background_image(self):
-        self.offset_x = (self.WINDOW_WIDTH - self.IMAGE_WIDTH) / 2
-        self.offset_y = 0
-        # The image is already scaled with its own aspect ratio: never stretch it here
-        self.bg_image_ctk = ctk.CTkImage(light_image=self.original_image, size=(self.IMAGE_WIDTH, self.IMAGE_HEIGHT))
-        self.bg_label = ctk.CTkLabel(self.main_frame, text="", image=self.bg_image_ctk)
-        self.bg_label.place(x=self.offset_x, y=self.offset_y)
+    def _initial_geometry(self):
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        w = min(int(sw * 0.9), 1400)
+        h = min(int(sh * 0.85), int((w - 20) * 452 / 1012) + 150)
+        self.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}")
+        self.minsize(900, 520)
 
-    def place_static_hotspots(self):
-        def create_hotspot(group_name, rel_x, rel_y, w, h, command):
-            group_coords = self.GROUP_COORDINATES[group_name]
-            base_x = group_coords['rx'] * self.IMAGE_WIDTH + self.offset_x
-            base_y = group_coords['ry'] * self.IMAGE_HEIGHT + self.offset_y
-            button = ctk.CTkButton(self.main_frame, text="", width=w, height=h, fg_color="gray30",
-                                   hover_color="gray50", command=command, border_width=1, font=ctk.CTkFont(size=9))
-            button.place(x=base_x + rel_x, y=base_y + rel_y); return button
+    # --- status ----------------------------------------------------------
+    def show_status(self, text, color="gray"):
+        self.status_label.configure(text=text, text_color=color)
 
-        for i in range(8): self.knob_buttons.append(create_hotspot("knobs", i * 39, 0, 28, 28, lambda i=i: self.open_editor("knob", i)))
-        for i in range(8): self.switch_buttons.append(create_hotspot("switches", i * 38.5, 0, 28, 18, lambda i=i: self.open_editor("switch", i)))
-        
-        for r in range(4):
-            for c in range(4):
-                p_index = (3 - r) * 4 + c
-                self.pad_buttons[p_index] = create_hotspot("pads", c * 41, r * 41, 35, 35, lambda p=p_index: self.open_editor("pad", p))
-        
-        group_coords_faders = self.GROUP_COORDINATES['faders']
-        base_x = group_coords_faders['rx'] * self.IMAGE_WIDTH + self.offset_x; base_y = group_coords_faders['ry'] * self.IMAGE_HEIGHT + self.offset_y
-        for i in range(8):
-            x_pos = base_x + i * 38.7
-            btn = ctk.CTkButton(self.main_frame, text="", width=16, height=78, fg_color="gray30", hover_color="gray50", border_width=1, command=lambda i=i: self.open_editor("fader", i))
-            btn.place(x=x_pos, y=base_y)
-            top_label = ctk.CTkLabel(self.main_frame, text="", width=16, height=15, font=ctk.CTkFont(size=9), fg_color="transparent")
-            top_label.place(x=x_pos, y=base_y + 2)
-            bottom_label = ctk.CTkLabel(self.main_frame, text="", width=16, height=15, font=ctk.CTkFont(size=9), fg_color="transparent")
-            bottom_label.place(x=x_pos, y=base_y + 78 - 15 - 2)
-            self.fader_widgets.append({'button': btn, 'top_label': top_label, 'bottom_label': bottom_label})
-
-        group_coords_pad = self.GROUP_COORDINATES['pad_banks']
-        for i, label in enumerate(["A", "B", "C", "D"]):
-            btn = ctk.CTkButton(self.main_frame, text=label, width=25, height=20, fg_color=self.INACTIVE_COLOR, command=lambda v=label: self.set_pad_bank(v))
-            btn.place(x=group_coords_pad['rx'] * self.IMAGE_WIDTH + self.offset_x, y=group_coords_pad['ry'] * self.IMAGE_HEIGHT + self.offset_y + i * 23)
-            self.pad_bank_buttons[label] = btn
-
-        group_coords_ctrl = self.GROUP_COORDINATES['control_bank']
-        base_x_ctrl = group_coords_ctrl['rx'] * self.IMAGE_WIDTH + self.offset_x; base_y_ctrl = group_coords_ctrl['ry'] * self.IMAGE_HEIGHT + self.offset_y
-        for i, label in enumerate(["A", "B", "C"]):
-            btn = ctk.CTkButton(self.main_frame, text=label, width=25, height=18, fg_color=self.INACTIVE_COLOR, command=lambda v=label: self.set_control_bank(v))
-            btn.place(x=base_x_ctrl + (i * 28), y=base_y_ctrl); self.control_bank_buttons[label] = btn
-        
-        daw_controls = [{'name': 'Up', 'rel_x': 25, 'rel_y': 0}, {'name': 'Left', 'rel_x': 0, 'rel_y': 22}, {'name': 'Enter', 'rel_x': 25, 'rel_y': 22}, {'name': 'Right', 'rel_x': 50, 'rel_y': 22}, {'name': 'Down', 'rel_x': 25, 'rel_y': 44}]
-        for ctrl in daw_controls: self.daw_buttons[ctrl['name']] = create_hotspot("daw", ctrl['rel_x'], ctrl['rel_y'], 22, 18, lambda name=ctrl['name']: self.open_editor("daw", name=name))
-        
-        self.set_control_bank("A"); self.set_pad_bank("A"); self.update_hotspot_labels()
-
-    def update_hotspot_labels(self):
-        if not self.preset or not self.preset.sysex_data: return
-        LEGEND = {"ProgramBank": "PGB", "AFTERTOUCH": "AFT", "INC_DEC1": "ID1", "Keystroke": "KEY"}
+    # --- MIDI ports --------------------------------------------------------
+    def list_ports(self):
+        if rtmidi is None: return [], []
         try:
-            control_offset = self.current_control_bank * 8
-            for i in range(8):
-                abs_idx = control_offset + i + 1
-                knob_data = self.preset.get_knob(abs_idx); k_type = knob_data.get("type", "")
-                self.knob_buttons[i].configure(text=str(knob_data.get("cc", "")) if k_type in ["MIDI_CC", "INC_DEC2"] else LEGEND.get(k_type, ""))
-                fader_data = self.preset.get_fader(abs_idx); f_type = fader_data.get("type")
-                self.fader_widgets[i]['button'].configure(text="")
-                self.fader_widgets[i]['top_label'].configure(text=str(fader_data.get("cc", "")) if f_type == "MIDI_CC" else str(fader_data.get("max", "")))
-                self.fader_widgets[i]['bottom_label'].configure(text="" if f_type == "MIDI_CC" else str(fader_data.get("min", "")))
-                switch_data = self.preset.get_switch(abs_idx); s_type = switch_data.get("type", ""); text = ""
-                if s_type == "CC": text = str(switch_data.get("cc", ""))
-                elif s_type == "Note": text = str(switch_data.get("note", ""))
-                elif s_type == "ProgChange": text = f"P{switch_data.get('program', '')}"
-                else: text = LEGEND.get(s_type, s_type)
-                self.switch_buttons[i].configure(text=text)
+            mi, mo = rtmidi.MidiIn(), rtmidi.MidiOut()
+            ins, outs = mi.get_ports(), mo.get_ports()
+            del mi, mo
+            return ins, outs
+        except Exception:
+            return [], []
 
-            pad_offset = self.current_pad_bank * 16
-            for i in range(16):
-                pad_data = self.preset.get_pad(pad_offset + i + 1); p_type = pad_data.get("type", ""); text = ""
-                if p_type == "Note": text = str(pad_data.get("note", ""))
-                elif p_type == "ProgramChange": text = f"P{pad_data.get('program', '')}"
-                else: text = LEGEND.get(p_type, p_type)
-                self.pad_buttons[i].configure(text=text)
+    def detect_ports(self):
+        self._rescan_job = None
+        if self.listen_port is not None: return
+        if rtmidi is None:
+            self.show_status("python-rtmidi is not installed: MIDI disabled (files still work).", "orange"); return
+        ins, outs = self.list_ports()
+        saved_in, saved_out = self.settings.get("midi_in"), self.settings.get("midi_out")
+        if saved_in in ins and saved_out in outs:
+            self.set_ports(saved_in, saved_out)
+        else:
+            in_name, out_name, _ = find_mpk_ports(ins, outs)
+            self.set_ports(in_name, out_name)
+        if not (self.midi_in_name and self.midi_out_name):
+            self._rescan_job = self.after(3000, self.detect_ports)   # keep looking: plug-in is picked up
 
-            for name, button in self.daw_buttons.items():
-                daw_data = self.preset.get_daw(name); d_type = daw_data.get("type", ""); text = ""
-                if d_type == "CC": text = str(daw_data.get("cc", ""))
-                elif d_type == "Note": text = str(daw_data.get("note", ""))
-                elif d_type == "ProgChange": text = f"P{daw_data.get('program', '')}"
-                else: text = LEGEND.get(d_type, d_type)
-                button.configure(text=text)
-        except Exception as e: print(f"Error updating labels: {e}")
+    def set_ports(self, in_name, out_name, manual=False):
+        self.midi_in_name, self.midi_out_name = in_name, out_name
+        if manual:
+            self.settings.update(midi_in=in_name, midi_out=out_name)
+            try: save_json(os.path.join(self.config_dir, SETTINGS_FILE), self.settings)
+            except OSError: pass
+        if in_name and out_name:
+            self.show_status(f"Keyboard ready  -  in: {in_name}   out: {out_name}", "#3fbf3f")
+        elif in_name or out_name:
+            self.show_status(f"Only one MPK port found (in: {in_name or '-'}, out: {out_name or '-'}). Use MIDI Ports...", "orange")
+        else:
+            self.show_status("MPK keyboard not found. Connect it (USB) or choose the ports in MIDI Ports...", "orange")
 
-    def set_control_bank(self, value):
-        self.current_control_bank = ["A", "B", "C"].index(value)
-        for label, button in self.control_bank_buttons.items():
-            button.configure(fg_color=self.ACTIVE_COLOR if label == value else self.INACTIVE_COLOR)
-        self.update_hotspot_labels()
+    def _open_error(self, port, e):
+        hint = ("\n\nOn Windows a MIDI port can be used by one program at a time: close Ableton or other "
+                "MIDI software, or disable this port in its MIDI preferences, then try again.") if sys.platform == "win32" else ""
+        messagebox.showerror("MIDI Error", f"Cannot open '{port}': {e}{hint}")
 
-    def set_pad_bank(self, value):
-        self.current_pad_bank = ["A", "B", "C", "D"].index(value)
-        for label, button in self.pad_bank_buttons.items():
-            button.configure(fg_color=self.ACTIVE_COLOR if label == value else self.INACTIVE_COLOR)
-        self.update_hotspot_labels()
-            
-    def open_editor(self, control_type, relative_index=0, name=""):
-        if not self.preset.sysex_data: messagebox.showerror("Error", "Please load a preset file first."); return
-        if control_type in ["knob", "fader", "switch"]: absolute_index = self.current_control_bank * 8 + relative_index + 1; name = f"{['A','B','C'][self.current_control_bank]}{relative_index + 1}"
-        elif control_type == "pad": absolute_index = self.current_pad_bank * 16 + relative_index + 1; name = f"{['A','B','C','D'][self.current_pad_bank]}{relative_index + 1}"
-        elif control_type == "daw": absolute_index = daw_names.index(name) + 1
-        ControlEditor(self, control_type, absolute_index, name)
-
-    def open_pad_mapper(self):
-        if not self.preset.sysex_data: messagebox.showerror("Error", "Please load a preset file first."); return
-        PadMapperWindow(self)
-
-    def apply_pad_mapping(self, bank, start_note, map_type):
+    # --- receive -----------------------------------------------------------
+    def get_preset_from_keyboard(self):
+        if self.listen_port is not None: return
+        if not self.midi_in_name: self.detect_ports()
+        if not self.midi_in_name:
+            messagebox.showerror("MIDI Error", "MPK keyboard input port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
+        ins, _ = self.list_ports()
+        if self.midi_in_name not in ins:
+            self.detect_ports()
+            if self.midi_in_name not in ins:
+                messagebox.showerror("MIDI Error", "The MIDI ports changed. Check the connection and try again."); return
         try:
-            start_midi_note = note_map.get(start_note)
-            if start_midi_note is None: messagebox.showerror("Error", f"Invalid starting note: {start_note}"); return
-
-            bank_index = ["A", "B", "C", "D"].index(bank)
-            start_pad_index = bank_index * 16 + 1
-            current_midi_note = start_midi_note
-
-            if map_type == "Chromatic":
-                for i in range(16):
-                    target_midi_note = current_midi_note + i
-                    if 0 <= target_midi_note <= 127:
-                        note_name = note_map_rev.get(target_midi_note)
-                        self.preset.set_pad(start_pad_index + i, type="Note", note=note_name)
-            elif map_type == "Diatonic":
-                white_key_remainders = {0, 2, 4, 5, 7, 9, 11}
-                for i in range(16):
-                    if i == 0:
-                        while (current_midi_note % 12) not in white_key_remainders: current_midi_note += 1
-                    else:
-                        current_midi_note += 1
-                        while (current_midi_note % 12) not in white_key_remainders: current_midi_note += 1
-                    if 0 <= current_midi_note <= 127:
-                        note_name = note_map_rev.get(current_midi_note)
-                        self.preset.set_pad(start_pad_index + i, type="Note", note=note_name)
-
-            self.update_hotspot_labels()
-            messagebox.showinfo("Success", f"Pad Bank {bank} has been mapped.")
-        except Exception as e: messagebox.showerror("Error", f"An error occurred during mapping: {e}")
-
-    def open_channel_mapper(self):
-        if not self.preset.sysex_data: messagebox.showerror("Error", "Please load a preset file first."); return
-        ChannelMapperWindow(self)
-
-    def apply_bulk_channel(self, c_type, bank, new_channel):
-        try:
-            # Determine parameters based on control type
-            if c_type == "Pads":
-                items_per_bank = 16
-                banks = ["A", "B", "C", "D"]
-                set_func = self.preset.set_pad
-                total_items = 64
-            else: # Knobs, Faders, Switches
-                items_per_bank = 8
-                banks = ["A", "B", "C"]
-                total_items = 24
-                if c_type == "Knobs": set_func = self.preset.set_knob
-                elif c_type == "Faders": set_func = self.preset.set_fader
-                elif c_type == "Switches": set_func = self.preset.set_switch
-
-            # Calculate range of indices
-            if bank == "All":
-                start_idx = 1
-                end_idx = total_items + 1
-            else:
-                bank_idx = banks.index(bank)
-                start_idx = (bank_idx * items_per_bank) + 1
-                end_idx = start_idx + items_per_bank
-
-            # Apply changes
-            for i in range(start_idx, end_idx):
-                set_func(i, channel=new_channel)
-
-            # Update GUI and notify
-            self.update_hotspot_labels() # In case channel affects display
-            target_str = f"All {c_type}" if bank == "All" else f"{c_type} Bank {bank}"
-            messagebox.showinfo("Success", f"Channel for {target_str} set to {new_channel}.")
-
+            port = rtmidi.MidiIn()
+            port.ignore_types(sysex=False, timing=True, active_sense=True)
+            port.open_port(ins.index(self.midi_in_name))
         except Exception as e:
-            messagebox.showerror("Error", f"An error occurred during bulk update: {e}")
-    def open_bank_cloner(self):
-        if not self.preset.sysex_data:
-            messagebox.showerror("Error", "Please load a preset file first.")
-            return
-        BankClonerWindow(self)
+            self._open_error(self.midi_in_name, e); return
+        # Nothing is sent to the keyboard: the preset dump is started from the keyboard itself.
+        self.listen_port = port
+        self.assembler.reset()
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled")
+        self.cancel_button.pack(side="left", padx=4, pady=6, after=self.send_button)
+        self.show_status("Waiting... On the keyboard: GLOBAL > SysEx > Send Program, pick ONE preset (not All), push the encoder.", "#4aa8ff")
+        self._poll_job = self.after(10, self._poll_midi)
 
-    def apply_bank_clone(self, control_type, source_bank, dest_bank):
+    def _poll_midi(self):
+        self._poll_job = None
+        port = self.listen_port
+        if port is None: return
         try:
-            # Determine parameters based on control type
-            if control_type == "Pads":
-                items_per_bank = 16
-                banks = ["A", "B", "C", "D"]
-                get_func = self.preset.get_pad
-                set_func = self.preset.set_pad
-            else: # Knobs, Faders, Switches
-                items_per_bank = 8
-                banks = ["A", "B", "C"]
-                if control_type == "Knobs":
-                    get_func = self.preset.get_knob
-                    set_func = self.preset.set_knob
-                elif control_type == "Faders":
-                    get_func = self.preset.get_fader
-                    set_func = self.preset.set_fader
-                elif control_type == "Switches":
-                    get_func = self.preset.get_switch
-                    set_func = self.preset.set_switch
-            
-            # Calculate start indices for source and destination banks
-            source_bank_idx = banks.index(source_bank)
-            dest_bank_idx = banks.index(dest_bank)
-            
-            source_start_idx = (source_bank_idx * items_per_bank) + 1
-            dest_start_idx = (dest_bank_idx * items_per_bank) + 1
-
-            # Perform the clone operation
-            for i in range(items_per_bank):
-                # Get all parameters from the source control
-                source_data = get_func(source_start_idx + i)
-                
-                # Apply all those parameters to the destination control
-                set_func(dest_start_idx + i, **source_data)
-            
-            # Update GUI and notify the user
-            self.update_hotspot_labels()
-            messagebox.showinfo("Success", f"{control_type} Bank {source_bank} has been cloned to Bank {dest_bank}.")
+            while True:
+                msg = port.get_message()
+                if not msg: break
+                for sysex in self.assembler.feed(msg[0]):
+                    if is_preset_dump(sysex):
+                        self.stop_listening()
+                        self.load_preset_from_data(sysex)
+                        return
         except Exception as e:
-            messagebox.showerror("Error", f"An error occurred while cloning: {e}")       
+            self.stop_listening(); messagebox.showerror("MIDI Error", f"Receive error: {e}"); return
+        self._poll_job = self.after(10, self._poll_midi)
 
-    def get_control_data(self, control_type, index, name=""):
-        if control_type == "knob": return self.preset.get_knob(index)
-        if control_type == "fader": return self.preset.get_fader(index)
-        if control_type == "pad": return self.preset.get_pad(index)
-        if control_type == "switch": return self.preset.get_switch(index)
-        if control_type == "daw": return self.preset.get_daw(name)
-        
-    def set_control_data(self, control_type, index, data, name=""):
-        if control_type == "knob": self.preset.set_knob(index, **data)
-        if control_type == "fader": self.preset.set_fader(index, **data)
-        if control_type == "pad": self.preset.set_pad(index, **data)
-        if control_type == "switch": self.preset.set_switch(index, **data)
-        if control_type == "daw": self.preset.set_daw(name, **data)
-        
-    def load_preset_from_file(self):
-        filepath = filedialog.askopenfilename(filetypes=[("SysEx files", "*.syx")]);
-        if filepath:
-            self.preset.load_from_file(filepath)
-            if self.preset.sysex_data: self.update_preset_label(); self.update_hotspot_labels(); messagebox.showinfo("Success", "Preset loaded.")
-            
-    def save_preset_to_file(self):
-        if not self.preset or not self.preset.sysex_data: messagebox.showerror("Error", "No data to save."); return
-        filepath = filedialog.asksaveasfilename(defaultextension=".syx", filetypes=[("SysEx files", "*.syx")])
-        if filepath: self.preset.save_to_file(filepath)
-        
-    def update_preset_label(self):
-        name = self.preset.get_preset_name(); num = self.preset.get_preset_number(); model = self.preset.get_model()
-        self.preset_label.configure(text=f"Loaded: '{name}' (#{num}) on {model}")
-        
-    def edit_preset_info(self):
-        if not self.preset or not self.preset.sysex_data: messagebox.showerror("Error", "Load a preset first."); return
-        new_name = ctk.CTkInputDialog(text="New name:", title="Edit Preset Name").get_input()
-        if new_name is not None: self.preset.set_preset_name(new_name)
-        new_num_str = ctk.CTkInputDialog(text="New number (1-30):", title="Edit Preset Number").get_input()
-        try:
-            if new_num_str:
-                new_num = int(new_num_str)
-                if 1 <= new_num <= 30: self.preset.set_preset_number(new_num)
-                else: messagebox.showerror("Error", "The number must be between 1 and 30.")
-        except ValueError: pass
-        self.update_preset_label()
-
-    def midi_listener_thread(self, midi_in):
-        sysex_buffer = bytearray(); is_assembling = False
-        while self.is_listening:
-            msg = midi_in.get_message()
-            if msg:
-                chunk, _ = msg
-                if chunk and chunk[0] == 0xF0: sysex_buffer = bytearray(chunk); is_assembling = True
-                elif is_assembling: sysex_buffer.extend(chunk)
-                if is_assembling and sysex_buffer and sysex_buffer[-1] == 0xF7:
-                    self.is_listening = False; self.after(0, self.load_preset_from_data, bytes(sysex_buffer))
-            time.sleep(0.001)
-        midi_in.close_port(); self.after(0, self.reset_get_button)
+    def stop_listening(self):
+        if self._poll_job: self.after_cancel(self._poll_job); self._poll_job = None
+        port, self.listen_port = self.listen_port, None
+        if port is not None:
+            try: port.close_port()
+            except Exception: pass
+            del port
+        self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
+        self.cancel_button.pack_forget()
+        self.set_ports(self.midi_in_name, self.midi_out_name)
 
     def load_preset_from_data(self, sysex_bytes):
         self.preset = MPK2Preset(data=sysex_bytes)
-        self.update_preset_label(); self.update_hotspot_labels(); messagebox.showinfo("Success", f"Preset received ({len(sysex_bytes)} bytes).")
+        self.update_preset_label(); self.refresh_view()
+        self.show_status(f"Preset received ({len(sysex_bytes)} bytes).", "#3fbf3f")
 
-    def get_preset_from_keyboard(self):
-        if self.is_listening: return
-        try:
-            out_idx = next((i for i, p in enumerate(self.out_ports) if self.MIDI_OUT_GET_NAME in p), None)
-            in_idx = next((i for i, p in enumerate(self.in_ports) if self.MIDI_IN_GET_NAME in p), None)
-            if out_idx is None or in_idx is None: messagebox.showerror("MIDI Error", "'Get' ports not found."); return
-            
-            midi_in = rtmidi.MidiIn(); midi_in.open_port(in_idx); midi_in.ignore_types(sysex=False)
-            self.is_listening = True
-            threading.Thread(target=self.midi_listener_thread, args=(midi_in,), daemon=True).start()
-            
-            midi_out = rtmidi.MidiOut(); midi_out.open_port(out_idx)
-            midi_out.send_message([0xF0, 0x47, 0x00, 0x24, 0x31, 0x00, 0x01, 0x00, 0xF7])
-            midi_out.close_port(); del midi_out
-            
-            self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled")
-            self.cancel_button.pack(side="left", padx=5)
-        except Exception as e:
-            messagebox.showerror("MIDI Error", f"Error: {e}"); self.reset_get_button()
-
-    def stop_midi_listener(self):
-        if self.is_listening: self.is_listening = False
-
-    def reset_get_button(self):
-        self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
-        self.cancel_button.pack_forget()
-
+    # --- send --------------------------------------------------------------
     def send_preset_to_keyboard(self):
-        if not self.preset or not self.preset.sysex_data: messagebox.showerror("Error", "No preset to send."); return
+        if not self.preset.sysex_data:
+            messagebox.showerror("Error", "No preset to send."); return
+        data = bytes(self.preset.sysex_data)
+        if not is_preset_dump(data):
+            messagebox.showerror("Error", "This is not a valid single-preset dump, it will not be sent."); return
+        if not self.midi_out_name: self.detect_ports()
+        _, outs = self.list_ports()
+        if self.midi_out_name not in outs:
+            messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
+        num, name = self.preset.get_preset_number(), self.preset.get_preset_name()
+        if not messagebox.askokcancel("Send to Keyboard", f"Write preset '{name}' into slot #{num} of the keyboard?\n"
+                                                          f"The preset now in slot #{num} will be replaced."):
+            return
         try:
-            out_idx = next((i for i, p in enumerate(self.out_ports) if self.MIDI_OUT_SEND_NAME in p), None)
-            if out_idx is None: messagebox.showerror("MIDI Error", f"Port '{self.MIDI_OUT_SEND_NAME}' not found."); return
-            midi_out = rtmidi.MidiOut(); midi_out.open_port(out_idx)
-            midi_out.send_message(list(self.preset.sysex_data))
-            midi_out.close_port(); del midi_out
-            messagebox.showinfo("Success", f"Preset sent to {self.out_ports[out_idx]}")
-        except Exception as e: messagebox.showerror("MIDI Error", f"Send error: {e}")
+            port = rtmidi.MidiOut(); port.open_port(outs.index(self.midi_out_name))
+        except Exception as e:
+            self._open_error(self.midi_out_name, e); return
+        try:
+            port.send_message(list(data))
+            self.show_status(f"Preset '{name}' sent to slot #{num} on {self.midi_out_name}.", "#3fbf3f")
+        except Exception as e:
+            messagebox.showerror("MIDI Error", f"Send error: {e}")
+        finally:
+            port.close_port(); del port
+
+    # --- calibration -----------------------------------------------------------
+    def toggle_calibration(self):
+        if not self.view: return
+        on = not self.view.calibrating
+        self.view.set_calibrating(on)
+        self.calib_button.configure(text="Done aligning" if on else "Align boxes", fg_color=CALIB_OUTLINE if on else "gray30",
+                                    text_color="black" if on else "white")
+        if on: self.show_status("Click a box to select its group, then drag it. Shift+drag changes the spacing.", CALIB_OUTLINE)
+        else: self.set_ports(self.midi_in_name, self.midi_out_name)
+
+    def _on_key(self, event):
+        if not (self.view and self.view.calibrating): return
+        if isinstance(event.widget, tk.Entry) or event.widget.winfo_toplevel() is not self: return
+        k = event.keysym
+        if k in ("Escape",):
+            self.toggle_calibration()
+        elif k in ("s", "S"):
+            path = self.layout.save_user(self.config_dir)
+            self.show_status(f"Layout saved to {path}", "#3fbf3f")
+        elif k in ("r", "R"):
+            if messagebox.askyesno("Reset layout", "Go back to the original box positions?"):
+                Layout.reset_user(self.config_dir)
+                self.layout = Layout.load_default(); self.view.layout = self.layout; self.view.render()
+                self.show_status("Original layout restored.", "#3fbf3f")
+        else:
+            self.view.key(k, bool(event.state & 0x0001))
+
+    # --- view -------------------------------------------------------------------
+    def refresh_view(self):
+        if self.view: self.view.refresh()
+
+    def describe(self, group, key):
+        """Text and colours of one box, read from the preset."""
+        if group == "pad_banks":
+            active = key == self.current_pad_bank
+            return {"text": "ABCD"[key], "fill": BANK_ACTIVE if active else BANK_INACTIVE}
+        if group == "control_banks":
+            active = key == self.current_control_bank
+            return {"text": "ABC"[key], "fill": BANK_ACTIVE if active else BANK_INACTIVE}
+        if not self.preset.sysex_data:
+            return {}
+        try:
+            if group == "knobs":
+                d = self.preset.get_knob(self.current_control_bank * 8 + key + 1); t = d.get("type", "")
+                return {"text": str(d.get("cc", "")) if t in ("MIDI_CC", "INC_DEC2") else LEGEND.get(t, "")}
+            if group == "faders":
+                d = self.preset.get_fader(self.current_control_bank * 8 + key + 1)
+                if d.get("type") == "MIDI_CC": return {"top": str(d.get("cc", "")), "bottom": ""}
+                return {"top": str(d.get("max", "")), "bottom": str(d.get("min", ""))}
+            if group in ("switches", "daw"):
+                d = self.preset.get_switch(self.current_control_bank * 8 + key + 1) if group == "switches" else self.preset.get_daw(key)
+                t = d.get("type", "")
+                if t == "CC": return {"text": str(d.get("cc", ""))}
+                if t == "Note": return {"text": str(d.get("note", ""))}
+                if t == "ProgChange": return {"text": f"P{d.get('program', '')}"}
+                return {"text": LEGEND.get(t, t)}
+            if group == "pads":
+                d = self.preset.get_pad(self.current_pad_bank * 16 + key + 1); t = d.get("type", "")
+                text = str(d.get("note", "")) if t == "Note" else f"P{d.get('program', '')}" if t == "ProgramChange" else LEGEND.get(t, t)
+                off = PAD_COLOR_HEX.get(d.get("off_color"), BOX_FILL)
+                on = PAD_COLOR_HEX.get(d.get("on_color"), BOX_OUTLINE)
+                return {"text": text, "fill": off, "outline": on, "width": 3, "text_color": text_color_for(off)}
+        except (IndexError, KeyError, ValueError):
+            return {}
+        return {}
+
+    def on_hotspot(self, group, key):
+        if group == "pad_banks": self.current_pad_bank = key; self.refresh_view(); return
+        if group == "control_banks": self.current_control_bank = key; self.refresh_view(); return
+        if group == "daw": self.open_editor("daw", name=key); return
+        self.open_editor({"knobs": "knob", "faders": "fader", "switches": "switch", "pads": "pad"}[group], key)
+
+    def require_preset(self):
+        if not self.preset.sysex_data:
+            messagebox.showerror("Error", "Load a preset first (from the keyboard or from a file)."); return False
+        return True
+
+    def open_editor(self, control_type, relative_index=0, name=""):
+        if not self.require_preset(): return
+        if control_type in ("knob", "fader", "switch"):
+            absolute_index = self.current_control_bank * 8 + relative_index + 1
+            name = f"{'ABC'[self.current_control_bank]}{relative_index + 1}"
+        elif control_type == "pad":
+            absolute_index = self.current_pad_bank * 16 + relative_index + 1
+            name = f"{'ABCD'[self.current_pad_bank]}{relative_index + 1}"
+        else:
+            absolute_index = daw_names.index(name) + 1
+        ControlEditor(self, control_type, absolute_index, name)
+
+    # --- bulk tools -------------------------------------------------------------
+    def open_pad_mapper(self):
+        if self.require_preset(): PadMapperWindow(self)
+
+    def open_channel_mapper(self):
+        if self.require_preset(): ChannelMapperWindow(self)
+
+    def open_bank_cloner(self):
+        if self.require_preset(): BankClonerWindow(self)
+
+    def apply_pad_mapping(self, bank, start_note, map_type):
+        start = note_map.get(start_note)
+        if start is None: messagebox.showerror("Error", f"Invalid starting note: {start_note}"); return
+        first_pad = "ABCD".index(bank) * 16 + 1
+        notes, n = [], start
+        white = {0, 2, 4, 5, 7, 9, 11}
+        for i in range(16):
+            if map_type == "Diatonic":
+                if i: n += 1
+                while n % 12 not in white: n += 1
+            else:
+                n = start + i
+            notes.append(n)
+        for i, n in enumerate(notes):
+            if 0 <= n <= 127: self.preset.set_pad(first_pad + i, type="Note", note=note_map_rev[n])
+        self.refresh_view()
+        self.show_status(f"Pad bank {bank} mapped ({map_type.lower()} from {start_note}).", "#3fbf3f")
+
+    def _bank_funcs(self, c_type):
+        if c_type == "Pads": return 16, "ABCD", 64, self.preset.get_pad, self.preset.set_pad
+        funcs = {"Knobs": (self.preset.get_knob, self.preset.set_knob), "Faders": (self.preset.get_fader, self.preset.set_fader),
+                 "Switches": (self.preset.get_switch, self.preset.set_switch)}[c_type]
+        return (8, "ABC", 24) + funcs
+
+    def apply_bulk_channel(self, c_type, bank, new_channel):
+        per_bank, banks, total, _, set_func = self._bank_funcs(c_type)
+        if bank == "All": start, end = 1, total + 1
+        else: start = banks.index(bank) * per_bank + 1; end = start + per_bank
+        for i in range(start, end): set_func(i, channel=new_channel)
+        self.refresh_view()
+        self.show_status(f"Channel of {'all ' + c_type if bank == 'All' else c_type + ' bank ' + bank} set to {new_channel}.", "#3fbf3f")
+
+    def apply_bank_clone(self, c_type, source_bank, dest_bank):
+        per_bank, banks, _, get_func, set_func = self._bank_funcs(c_type)
+        src, dst = banks.index(source_bank) * per_bank + 1, banks.index(dest_bank) * per_bank + 1
+        for i in range(per_bank): set_func(dst + i, **get_func(src + i))
+        self.refresh_view()
+        self.show_status(f"{c_type} bank {source_bank} cloned to bank {dest_bank}.", "#3fbf3f")
+
+    def get_control_data(self, control_type, index, name=""):
+        return {"knob": lambda: self.preset.get_knob(index), "fader": lambda: self.preset.get_fader(index),
+                "pad": lambda: self.preset.get_pad(index), "switch": lambda: self.preset.get_switch(index),
+                "daw": lambda: self.preset.get_daw(name)}[control_type]()
+
+    def set_control_data(self, control_type, index, data, name=""):
+        if control_type == "knob": self.preset.set_knob(index, **data)
+        elif control_type == "fader": self.preset.set_fader(index, **data)
+        elif control_type == "pad": self.preset.set_pad(index, **data)
+        elif control_type == "switch": self.preset.set_switch(index, **data)
+        elif control_type == "daw": self.preset.set_daw(name, **data)
+
+    # --- files ------------------------------------------------------------------
+    def load_preset_from_file(self):
+        path = filedialog.askopenfilename(filetypes=[("SysEx files", "*.syx"), ("All files", "*.*")])
+        if not path: return
+        try:
+            with open(path, "rb") as fh: data = fh.read()
+        except OSError as e:
+            messagebox.showerror("Error", f"Cannot read the file: {e}"); return
+        if not is_preset_dump(data):
+            messagebox.showerror("Error", "This file is not a single-preset dump of an MPK2 keyboard.\n"
+                                          "(Dumps made with the 'All' option are not supported.)"); return
+        self.preset = MPK2Preset(data=data)
+        self.update_preset_label(); self.refresh_view()
+        self.show_status(f"Loaded {os.path.basename(path)}", "#3fbf3f")
+
+    def save_preset_to_file(self):
+        if not self.preset.sysex_data: messagebox.showerror("Error", "No data to save."); return
+        default = (self.preset.get_preset_name().strip() or "preset") + ".syx"
+        path = filedialog.asksaveasfilename(defaultextension=".syx", initialfile=default, filetypes=[("SysEx files", "*.syx")])
+        if not path: return
+        try:
+            with open(path, "wb") as fh: fh.write(self.preset.sysex_data)
+            self.show_status(f"Saved {os.path.basename(path)}", "#3fbf3f")
+        except OSError as e:
+            messagebox.showerror("Error", f"Cannot save the file: {e}")
+
+    def update_preset_label(self):
+        p = self.preset
+        self.preset_label.configure(text=f"'{p.get_preset_name()}'  #{p.get_preset_number()}  ({p.get_model()})")
+
+    def edit_preset_info(self):
+        if self.require_preset(): PresetInfoWindow(self)
 
     def on_closing(self):
-        self.is_listening = False; time.sleep(0.05); self.destroy()
+        if self.listen_port is not None: self.stop_listening()
+        self.destroy()
+
+
+def main():
+    ctk.set_appearance_mode("dark")
+    ctk.set_default_color_theme("blue")
+    App().mainloop()
+
 
 if __name__ == "__main__":
-    app = App()
-    app.mainloop()
+    main()

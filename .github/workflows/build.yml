@@ -1,37 +1,77 @@
-name: Build macOS app
+name: Build Windows and macOS apps
 
-# Builds two dmg files (Apple Silicon and Intel) that run on macOS 12 Monterey
-# and newer. Download them from the run's "Artifacts" section.
+# Builds the Windows exe and two Mac dmg files (Apple Silicon and Intel, macOS 12
+# Monterey and newer) from the same source. Download them from the run's
+# "Artifacts" section, or publish a GitHub release to get them attached to it.
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional: tag of an existing GitHub release to attach the two dmg files to'
+        description: 'Optional: tag of an existing GitHub release to attach the exe and dmg files to'
         required: false
         default: ''
   release:
     types: [published]
   pull_request:
     paths:
-      - 'mpk249_gui_mac.py'
-      - 'mpk2_preset.py'
+      - '*.py'
+      - 'layout.json'
       - 'keyboard.jpg'
+      - 'requirements*.txt'
+      - 'packaging/**'
       - 'macos/**'
-      - '.github/workflows/build-mac.yml'
+      - 'tests/**'
+      - '.github/workflows/build.yml'
   push:
     branches: [main]
     paths:
-      - 'mpk249_gui_mac.py'
-      - 'mpk2_preset.py'
+      - '*.py'
+      - 'layout.json'
       - 'keyboard.jpg'
+      - 'requirements*.txt'
+      - 'packaging/**'
       - 'macos/**'
-      - '.github/workflows/build-mac.yml'
+      - 'tests/**'
+      - '.github/workflows/build.yml'
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit tests (preset model, MIDI port detection, layout)
+        run: |
+          python -m pip install pillow==11.3.0 pytest==8.4.2
+          python -m pytest -q tests
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+      - name: Build exe
+        run: python -m PyInstaller --noconfirm --clean packaging/mpk249_gui.spec
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MPK249_Visual_Editor_Windows
+          path: dist/MPK249_Visual_Editor.exe
+          if-no-files-found: error
+
+  mac:
+    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -71,9 +111,9 @@ jobs:
           if-no-files-found: error
 
   release:
-    # Attach the dmg files to the release (when a release is published, or
-    # when the workflow is run by hand with a release tag).
-    needs: build
+    # Attach the exe and dmg files to the release (when a release is published,
+    # or when the workflow is run by hand with a release tag).
+    needs: [windows, mac]
     if: github.event_name == 'release' || inputs.release_tag != ''
     runs-on: ubuntu-latest
     permissions:
@@ -81,10 +121,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          path: dmg
+          path: files
           merge-multiple: true
-      - name: Upload dmg files to the release
+      - name: Upload files to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
-        run: gh release upload "$TAG" dmg/*.dmg --clobber --repo "${{ github.repository }}"
+        run: gh release upload "$TAG" files/* --clobber --repo "${{ github.repository }}"
