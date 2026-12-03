@@ -66,6 +66,17 @@ def find_mpk_ports(in_names, out_names):
     return None, None, None
 
 
+def select_preset_message(number, model_id=0x24):
+    """SysEx that makes preset `number` (1-30) the active one, like turning the encoder.
+
+    Writes the active preset index into the keyboard's global RAM (cmd 0x30,
+    address 0x0001): nothing is saved. Tested on an MPK249, Dec 2026.
+    """
+    if not 1 <= number <= 30:
+        raise ValueError("preset number must be 1-30")
+    return [0xF0, AKAI_ID, 0x00, model_id, 0x30, 0x00, 0x04, 0x01, 0x00, 0x01, number - 1, 0xF7]
+
+
 def is_preset_dump(data):
     """True when data looks like a single-preset dump from an MPK2 keyboard."""
     return (len(data) > MIN_PRESET_DUMP and data[0] == 0xF0 and data[-1] == 0xF7
