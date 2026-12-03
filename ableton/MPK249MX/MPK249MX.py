@@ -180,23 +180,38 @@ class MPK249MX(ControlSurface):
     # When a track is selected, look for the MPK249 Layouts plugin on it and press its
     # "Send now" parameter: the plugin sends that track's layout to the keyboard (port 4).
     # Tracks without the plugin leave the keyboard as it is.
+    def _all_devices(self, devices):
+        # Also look inside Instrument/MIDI racks.
+        for device in devices:
+            yield device
+            if getattr(device, 'can_have_chains', False):
+                for chain in device.chains:
+                    for inner in self._all_devices(chain.devices):
+                        yield inner
+
     def _layouts_send_parameter(self, track):
-        for device in track.devices:
-            if device.class_name not in ('PluginDevice', 'AuPluginDevice'):
-                continue
-            if 'MPK249 LAYOUTS' not in (device.class_display_name + ' ' + device.name).upper():
+        for device in self._all_devices(track.devices):
+            label = (device.class_name + ' ' + device.class_display_name + ' ' + device.name).upper()
+            if 'MPK249' not in label or 'LAYOUT' not in label:
                 continue
             for parameter in device.parameters:
-                if parameter.name == 'Send now':
+                if parameter.name.strip().upper() == 'SEND NOW':
                     return parameter
+            self.show_message('MPK249MX: plugin found but no "Send now" parameter (%s)' % ', '.join(p.name for p in device.parameters))
+            return False
         return None
 
     def _on_selected_track_changed(self):
         track = self.song().view.selected_track
-        parameter = self._layouts_send_parameter(track) if track else None
+        if track is None:
+            return
+        parameter = self._layouts_send_parameter(track)
+        if parameter is False:
+            return
         if parameter is None:
-            names = ', '.join('%s/%s' % (d.class_name, d.name) for d in track.devices) if track else ''
-            self.log_message('MPK249MX layout follow: no MPK249 Layouts on %s [%s]' % (track.name if track else '-', names))
+            names = ', '.join('%s/%s/%s' % (d.class_name, d.class_display_name, d.name) for d in track.devices)
+            self.show_message('MPK249MX: track %s, no MPK249 Layouts [%s]' % (track.name, names))
+            self.log_message('MPK249MX layout follow: no MPK249 Layouts on %s [%s]' % (track.name, names))
             return
         self.show_message('MPK249MX: sending layout of track %s' % track.name)
         # Live does not allow changes from inside a listener: do it on the next tick.
