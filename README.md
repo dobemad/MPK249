@@ -49,6 +49,8 @@ Fixed: the preset number you type in the Preset Info dialog (1-30) is now the sa
 
 ## GUI Usage
 
+**Help**: the Help button (or F1) opens a guide to every button and parameter, and resting the mouse on a button or on a field name shows what it does. The same guide is in [docs/HELP.md](docs/HELP.md).
+
 Plug your keyboard and open the app. The status bar says "Keyboard ready" when the MIDI ports are found.
 
 To load a preset from the keyboard:
@@ -125,7 +127,7 @@ pip install -r requirements.txt
 python mpk249_gui.py
 ```
 
-These files must stay in the same folder: `mpk249_gui.py`, `mpk2_preset.py`, `mpk2_midi.py`, `mpk2_layout.py`, `layout.json`, `keyboard.jpg`.
+These files must stay in the same folder: `mpk249_gui.py`, `mpk2_preset.py`, `mpk2_midi.py`, `mpk2_layout.py`, `mpk2_rammap.py`, `mpk2_vector.py`, `mpk2_help.py`, `layout.json`, `keyboard.jpg`.
 
 Tests: `pip install -r requirements-build.txt` and then `python -m pytest tests`.
 
