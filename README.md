@@ -215,3 +215,8 @@ Python mpk2_switch_daw_editor.py --import PRESET_FILE.syx --set-switch 1 --type 
 ### Other scripts
 see command line help
 
+
+## License
+
+This project is released under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)).
+The MPK249 Layouts plugin is built with [JUCE](https://juce.com), which may be used in open-source projects under the AGPLv3.

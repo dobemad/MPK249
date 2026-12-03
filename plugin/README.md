@@ -98,3 +98,7 @@ JUCE and is checked against the Python editor by `tests/core_test.cpp`.
 - The keyboard-wide part of a preset (keyboard zones, arpeggiator, transport) is not
   changed by a live layout.
 - Live layouts have been measured on the MPK249 only.
+
+## License
+
+AGPLv3, like the rest of the repository (see [../LICENSE](../LICENSE)). JUCE is used under its AGPLv3 open-source option.
