@@ -814,7 +814,16 @@ class App(ctk.CTk):
         finally:
             self.input_closed.set()
 
+    def save_debug_copy(self, name, data):
+        """Keep the last received / sent dump next to the log, to compare them byte by byte."""
+        try:
+            with open(os.path.join(os.path.dirname(LOG_FILE), name), "wb") as fh: fh.write(bytes(data))
+        except OSError:
+            log.exception("cannot save %s", name)
+
     def load_preset_from_data(self, sysex_bytes):
+        self.received_data = bytes(sysex_bytes)
+        self.save_debug_copy("last_received.syx", sysex_bytes)
         self.preset = MPK2Preset(data=sysex_bytes)
         self.update_preset_label(); self.refresh_view()
         self.after(1000, lambda: log.info("GUI alive 1 s after the preset was shown"))
@@ -839,6 +848,12 @@ class App(ctk.CTk):
                                                           f"The preset now in slot #{num} will be replaced.", parent=self):
             log.info("Send: cancelled"); return
         log.info("Send: %d bytes, preset '%s' #%d, model byte %02X, to '%s'", len(data), name, num, data[3], self.midi_out_name)
+        self.save_debug_copy("last_sent.syx", data)
+        ref = getattr(self, "received_data", None)
+        if ref is not None and len(ref) == len(data):
+            diff = [i for i in range(len(data)) if data[i] != ref[i]]
+            log.info("Send: %d bytes differ from the last Get%s", len(diff),
+                     ": " + ", ".join(f"0x{i:03X} {ref[i]:02X}->{data[i]:02X}" for i in diff[:40]) if diff else " (nothing was edited)")
         # Everything that touches the MIDI driver runs in a worker thread, so the
         # window never freezes, whatever the driver does.
         self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic()}
@@ -1034,6 +1049,7 @@ class App(ctk.CTk):
                 "daw": lambda: self.preset.get_daw(name)}[control_type]()
 
     def set_control_data(self, control_type, index, data, name=""):
+        log.info("Edit %s %s: %s", control_type, name or index, data)
         if control_type == "knob": self.preset.set_knob(index, **data)
         elif control_type == "fader": self.preset.set_fader(index, **data)
         elif control_type == "pad": self.preset.set_pad(index, **data)
