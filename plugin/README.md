@@ -11,6 +11,10 @@ colours and the name on the screen. No extra app and no virtual MIDI port needed
     a mapped knob, Push...);
   - a **Program Change N** reaches the plugin (where the DAW passes it to plugins);
   - optionally a chosen **CC** has value N.
+
+  The VST3 version receives no CC or Program Change (VST3 delivers them only as hidden
+  parameters, and those would hide the plugin's own parameters from Ableton's Remote
+  Scripts): use the Layout parameter there. The AU and Standalone versions get both.
 - Two kinds of layout:
   - **live**: a preset file (.syx, one preset, as saved by the editor or by the keyboard's
     *Send Program*) is written into the RAM of the keyboard's active preset. Instant,
