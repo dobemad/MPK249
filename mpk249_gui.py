@@ -925,7 +925,7 @@ class App(ctk.CTk):
         template, note = self.slot_template(slot), ""
         if template is None:
             template = default_template()
-            note = " (channel, octave and arpeggiator settings are defaults: a normal Get of this slot brings the real ones)"
+            note = " (a few preset-wide settings could not be read and are defaults: a normal Get of this slot brings them)"
         dump = ram_to_dump(job["ram"], template, slot)
         self.load_preset_from_data(dump, remember=False)
         log.info("Get live: preset #%d shown", slot)

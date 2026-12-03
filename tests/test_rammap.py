@@ -56,3 +56,13 @@ def test_default_template_rebuilds_real_preset():
     t = default_template()
     assert len(t) == 1555 and is_preset_dump(t)
     assert ram_to_dump(load("preset30_ram.bin"), t, 30) == load("preset30.syx")
+
+
+def test_preset_wide_settings_from_ram():
+    # preset 1 differs from the default template in several preset-wide settings
+    from mpk2_rammap import HEADER_MAP, default_template, ram_to_dump
+    dump, ram = load("preset01.syx"), load("preset01_ram.bin")
+    rebuilt = ram_to_dump(ram, default_template(), 1)
+    for offsets in HEADER_MAP.values():
+        for p in offsets:
+            assert rebuilt[p] == dump[p]

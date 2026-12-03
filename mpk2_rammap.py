@@ -60,6 +60,20 @@ def live_messages(dump, model_id=0x24, chunk=64):
     return msgs
 
 
+# Preset-wide settings: RAM address -> dump offset(s). Found by reading the RAM of all 30
+# presets of an MPK249 and comparing it with their dumps (3 Dec 2026). Only bytes that
+# differ between presets could be placed; the two groups in brackets always had equal
+# values, so their order is the probable one (same order in RAM and dump).
+# Used only to read (Get live); Send live does not write these.
+HEADER_MAP = {
+    0x008: (0x11,), 0x009: (0x12,), 0x00D: (0x14,), 0x00F: (0x16, 0x5E1), 0x010: (0x17, 0x5E2),
+    0x012: (0x5DE,), 0x013: (0x5E0,), 0x016: (0x1D,), 0x017: (0x1E,), 0x01B: (0x23,), 0x01D: (0x5F7,),
+    # [probable order]
+    0x01A: (0x21,), 0x02E: (0x28,), 0x036: (0x2A,), 0x03E: (0x30,), 0x049: (0x36,), 0x04A: (0x3C,),
+    0x028: (0x24,), 0x030: (0x29,), 0x038: (0x2C,), 0x041: (0x32,), 0x042: (0x38,),
+}
+
+
 def ram_to_dump(ram, template, slot=None):
     """Rebuild a preset dump from the active preset's RAM (bytes 0x000-0x5FF).
 
@@ -69,6 +83,9 @@ def ram_to_dump(ram, template, slot=None):
     dump = bytearray(template)
     for a, p in RAM_MAP.items():
         dump[p] = ram[a]
+    for a, offsets in HEADER_MAP.items():
+        for p in offsets:
+            dump[p] = ram[a]
     if slot is not None:
         dump[7] = slot
     return bytes(dump)
