@@ -1,0 +1,38 @@
+// Sends layouts to the keyboard on a background thread, one at a time.
+// The keyboard's 4th output port is opened only while sending and closed right after:
+// on Windows a MIDI port can be used by one program at a time, so the plugin must not
+// keep it from the editor app or from other instances of itself.
+#pragma once
+#include <juce_audio_devices/juce_audio_devices.h>
+#include "MpkCore.h"
+
+class LayoutSender : private juce::Thread
+{
+public:
+    struct Job { juce::String label; std::vector<mpk::Bytes> messages; };
+    using Provider = std::function<bool (int index, Job& job)>;   // builds the job for layout `index`
+
+    explicit LayoutSender (Provider provider);
+    ~LayoutSender() override;
+
+    // Ask for layout `index` (1-based). If a send is running, only the last request is kept.
+    void request (int index);
+    void setPortName (const juce::String& name);   // empty = find the keyboard by itself
+    juce::String getPortName() const;
+
+    juce::String getStatus() const;
+    int getLastApplied() const noexcept { return lastApplied.load(); }
+
+    // The keyboard's SysEx output: the saved name if present, else the best MPK2 port 4.
+    static juce::MidiDeviceInfo findPort (const juce::String& preferred);
+
+private:
+    void run() override;
+    void setStatus (const juce::String& s);
+
+    Provider provider;
+    std::atomic<int> pending { 0 }, lastApplied { 0 };
+    juce::WaitableEvent wake;
+    mutable juce::CriticalSection lock;
+    juce::String portName, status { "Ready" };
+};

@@ -1,0 +1,82 @@
+# MPK249 Layouts (VST3 / AU plugin)
+
+A plugin that keeps a list of Akai MPK249 layouts **inside your DAW project** and puts
+them on the keyboard when the song asks for it: knobs, faders, switches, pads, pad
+colours and the name on the screen. Same idea as the editor's Setlist mode, without an
+extra app and without a virtual MIDI port.
+
+## What it does
+
+- **Layout N** goes on the keyboard when:
+  - the plugin's **Layout** parameter becomes N (automation, Session clip envelopes,
+    a mapped knob, Push...);
+  - a **Program Change N** reaches the plugin (where the DAW passes it to plugins);
+  - optionally a chosen **CC** has value N.
+- Two kinds of layout:
+  - **live**: a preset file (.syx, one preset, as saved by the editor or by the keyboard's
+    *Send Program*) is written into the RAM of the keyboard's active preset. Instant,
+    nothing saved on the keyboard. You can give it its own 8-character screen name.
+  - **stored preset**: one of the keyboard's 30 presets becomes the active one.
+- The preset files are stored in the project: send the project to a friend and the
+  layouts travel with it.
+- **Send the layout when the project opens**: open the set and the keyboard is ready.
+
+## Install
+
+Download the zip for your system from the latest run of the *Build the MPK249 Layouts
+plugin* workflow (Actions tab) and copy:
+
+| | Windows | macOS |
+| --- | --- | --- |
+| VST3 | `MPK249 Layouts.vst3` to `C:\Program Files\Common Files\VST3` | to `~/Library/Audio/Plug-Ins/VST3` |
+| AU (Logic, MainStage, GarageBand) | - | `MPK249 Layouts.component` to `~/Library/Audio/Plug-Ins/Components` |
+
+The plugin is not signed. On macOS, if the DAW refuses it, run once in Terminal:
+`xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"MPK249 Layouts.vst3"`
+(and the same for the `.component`).
+
+## Important: the keyboard's 4th port
+
+The plugin talks to the keyboard on its SysEx port (Windows `MIDIOUT4 (MPK249)`, macOS
+`MPK249 Remote`). It opens it only for the fraction of a second it needs, then closes it.
+
+**On Windows a MIDI port can be used by one program at a time**: in your DAW's MIDI
+preferences turn the MPK249's `MIDIIN4` / `MIDIOUT4` ports **off** (the keys, knobs and
+pads use ports 1-3, which stay on). Close the editor app's Setlist too, or the plugin
+cannot open the port. On macOS ports are shared, nothing to do.
+
+## Ableton Live
+
+1. Put **MPK249 Layouts** on a MIDI track (it is an instrument that makes no sound).
+2. Open it, add the layouts (*Add preset files...* / *Add stored preset...*), give them
+   names. The number on the left is the layout number.
+3. Change layout per scene: in each scene put a clip on that track and, in the clip's
+   *Envelopes*, choose *MPK249 Layouts > Layout* and draw the value (for example 3).
+   In Arrangement view, automate the **Layout** parameter.
+4. Or map the Layout parameter to a control of your choice (Configure, then MIDI Map).
+
+## Other hosts
+
+- **Bitwig, Reaper, Cubase, Logic, Studio One**: automate the Layout parameter, or send
+  a Program Change to the track.
+- **MainStage**: put the plugin in each patch with its layout; or one instance at concert
+  level and set its Layout parameter from each patch.
+- **Gig Performer**: one instance in the global rackspace, set its Layout parameter
+  from each rackspace (or send it a Program Change).
+
+## Build from source
+
+```
+cmake -S plugin -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+JUCE 8 is downloaded by CMake. The protocol code (`Source/MpkCore.*`) does not need
+JUCE and is checked against the Python editor by `tests/core_test.cpp`.
+
+## Not yet
+
+- Following the selected track in Ableton (needs a Control Surface script).
+- The keyboard-wide part of a preset (keyboard zones, arpeggiator, transport) is not
+  changed by a live layout.
+- Live layouts have been measured on the MPK249 only.

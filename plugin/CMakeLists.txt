@@ -1,0 +1,53 @@
+# MPK249 Layouts: VST3 / AU / Standalone plugin that puts layouts on an Akai MPK249 from the DAW.
+# Build:  cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release
+cmake_minimum_required(VERSION 3.22)
+project(MPK249Layouts VERSION 0.1.0)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
+
+include(FetchContent)
+if(DEFINED JUCE_DIR)
+    add_subdirectory(${JUCE_DIR} juce)
+else()
+    FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.4 GIT_SHALLOW ON)
+    FetchContent_MakeAvailable(juce)
+endif()
+
+# Core protocol + its test: no JUCE needed.
+add_library(mpk_core STATIC Source/MpkCore.cpp)
+target_include_directories(mpk_core PUBLIC Source)
+set_target_properties(mpk_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_executable(mpk_core_test tests/core_test.cpp)
+target_link_libraries(mpk_core_test PRIVATE mpk_core)
+enable_testing()
+add_test(NAME core COMMAND mpk_core_test ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+set(FORMATS VST3 Standalone)
+if(APPLE)
+    list(APPEND FORMATS AU)
+endif()
+
+juce_add_plugin(MPK249Layouts
+    COMPANY_NAME "dobemad"
+    PRODUCT_NAME "MPK249 Layouts"
+    PLUGIN_MANUFACTURER_CODE Dbmd
+    PLUGIN_CODE Mk49
+    FORMATS ${FORMATS}
+    IS_SYNTH TRUE                       # an instrument slot: every DAW feeds it MIDI (Ableton has no VST3 MIDI effects)
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    VST3_CATEGORIES Instrument Tools
+    AU_MAIN_TYPE kAudioUnitType_MusicDevice
+    BUNDLE_ID com.dobemad.mpk249layouts)
+
+target_sources(MPK249Layouts PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LayoutSender.cpp)
+target_compile_definitions(MPK249Layouts PUBLIC
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+target_link_libraries(MPK249Layouts
+    PRIVATE mpk_core juce::juce_audio_utils
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)

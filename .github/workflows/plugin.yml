@@ -1,0 +1,68 @@
+name: Build the MPK249 Layouts plugin
+
+# VST3 + Standalone for Windows, VST3 + AU + Standalone for macOS (Apple Silicon and
+# Intel in one universal build). Download them from the run's "Artifacts" section.
+# The plugin is not signed: see plugin/README.md for how to install it.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['plugin/**', 'tests/data/**', '.github/workflows/plugin.yml']
+  push:
+    branches: [main]
+    paths: ['plugin/**', 'tests/data/**', '.github/workflows/plugin.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  core-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core protocol test (same bytes as the Python editor)
+        run: |
+          g++ -std=c++17 -Wall -Werror -Iplugin/Source plugin/tests/core_test.cpp plugin/Source/MpkCore.cpp -o core_test
+          ./core_test .
+
+  build:
+    needs: core-test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-14
+            name: macOS
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then EXTRA='-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'; fi
+          cmake -S plugin -B build -DCMAKE_BUILD_TYPE=Release "$EXTRA"
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p out
+          ART=build/MPK249Layouts_artefacts/Release
+          cp -R "$ART/VST3/MPK249 Layouts.vst3" out/
+          if [ -d "$ART/AU" ]; then cp -R "$ART/AU/MPK249 Layouts.component" out/; fi
+          if [ -d "$ART/Standalone/MPK249 Layouts.app" ]; then cp -R "$ART/Standalone/MPK249 Layouts.app" out/; fi
+          if [ -f "$ART/Standalone/MPK249 Layouts.exe" ]; then cp "$ART/Standalone/MPK249 Layouts.exe" out/; fi
+          cp plugin/README.md out/
+          ls -la out
+      - name: Validate the AU (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "out/MPK249 Layouts.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu Mk49 Dbmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MPK249-Layouts-${{ matrix.name }}
+          path: out

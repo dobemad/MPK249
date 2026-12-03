@@ -1,0 +1,79 @@
+// MPK249 Layouts: a list of keyboard layouts saved inside the DAW project.
+// The "Layout" parameter (automation, clip envelopes), a Program Change or a chosen CC
+// picks one, and the plugin puts it on the keyboard: a preset file written live into
+// the active preset's RAM, or one of the 30 presets stored in the keyboard.
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "LayoutSender.h"
+
+struct Layout
+{
+    juce::String label;
+    bool live = true;            // true: dump written into RAM; false: stored preset `slot`
+    juce::MemoryBlock dump;      // whole .syx file, kept in the project
+    int slot = 1;                // 1-30
+    juce::String display;        // optional 8-character screen name (live only)
+
+    juce::String describe() const;
+};
+
+class MPKLayoutsProcessor : public juce::AudioProcessor,
+                            private juce::AudioProcessorValueTreeState::Listener,
+                            private juce::AsyncUpdater
+{
+public:
+    static constexpr int kMaxLayouts = 128;
+
+    MPKLayoutsProcessor();
+    ~MPKLayoutsProcessor() override;
+
+    void prepareToPlay (double, int) override {}
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override { return true; }
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using juce::AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "MPK249 Layouts"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    // --- layouts (message thread) ---
+    juce::Array<Layout> getLayouts() const;
+    void setLayouts (const juce::Array<Layout>&);
+    juce::String addLiveLayout (const juce::File&);     // empty string = added, else the error
+    void addStoredLayout (int slot);
+    void apply (int index);                              // put layout `index` (1-based) on the keyboard now
+    void selectLayout (int index);                       // set the parameter (host sees it) and apply
+
+    // --- options ---
+    std::atomic<bool> usePC { true }, sendOnLoad { true };
+    std::atomic<int> channel { 0 };     // 0 = any
+    std::atomic<int> ccNumber { -1 };   // -1 = off; else CC value n selects layout n
+    LayoutSender sender;
+    juce::AudioProcessorValueTreeState params;
+
+private:
+    void parameterChanged (const juce::String&, float) override;
+    void handleAsyncUpdate() override;
+    bool buildJob (int index, LayoutSender::Job&);
+
+    mutable juce::CriticalSection layoutLock;
+    juce::Array<Layout> layouts;
+    std::atomic<int> midiRequest { 0 };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MPKLayoutsProcessor)
+};
