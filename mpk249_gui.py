@@ -3,8 +3,8 @@
 
 Run from source:  pip install customtkinter pillow python-rtmidi
                   python mpk249_gui.py
-Keep mpk2_preset.py, mpk2_midi.py, mpk2_layout.py, layout.json and
-keyboard.jpg in the same folder.
+Keep mpk2_preset.py, mpk2_midi.py, mpk2_layout.py, mpk2_vector.py, layout.json
+and keyboard.jpg in the same folder.
 """
 import faulthandler
 import logging
@@ -28,11 +28,13 @@ try:
 except ImportError:  # the editor still works on files without MIDI
     rtmidi = None
 
-from mpk2_preset import (MPK2Preset, note_map, color_map, channel_map, key1_map_rev,
+from mpk2_rammap import live_messages, ram_to_dump, default_template, read_request, read_global_request, parse_read_answer, RAM_SIZE
+from mpk2_preset import (MPK2Preset, tail_is_blank, repair_tail, note_map, color_map, channel_map, key1_map_rev,
                          key2_map_rev, daw_names, note_map_rev)
-from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, MODEL_IDS
+from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS
 from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json, save_json,
                          SETTINGS_FILE)
+import mpk2_vector
 
 APP_VERSION = "2.0.0"
 APP_TITLE = f"AKAI MPK249 Visual Preset Editor {APP_VERSION}"
@@ -48,6 +50,7 @@ PAD_COLOR_HEX = {
 BOX_FILL, BOX_HOVER, BOX_OUTLINE = "#2f2f2f", "#4a4a4a", "#8a8a8a"
 BANK_ACTIVE, BANK_INACTIVE = "#337AB7", "#555555"
 CALIB_OUTLINE = "#ffd400"
+LOAD_DELAY = 1.5   # seconds the keyboard needs to store a received preset before it can be selected
 LEGEND = {"ProgramBank": "PGB", "AFTERTOUCH": "AFT", "INC_DEC1": "ID1", "INC_DEC2": "ID2",
           "Keystroke": "KEY", "ProgBank": "PGB"}
 
@@ -416,16 +419,21 @@ class ControlEditor(ctk.CTkToplevel):
 
 
 # ---------------------------------------------------------------------------
-# Keyboard view: picture and boxes on one canvas, one scale factor
+# Keyboard view: drawing (or picture) and boxes on one canvas, one scale factor
 # ---------------------------------------------------------------------------
 class KeyboardView(tk.Canvas):
     GROUPS = ["knobs", "faders", "switches", "pads", "pad_banks", "control_banks", "daw"]
+    BOX_SHAPES = ("rectangle", "oval")
 
-    def __init__(self, parent, image, layout, on_click, describe, on_status):
+    def __init__(self, parent, image, layout, on_click, describe, on_status, style="vector", display=None):
         super().__init__(parent, highlightthickness=0, bg="#1e1e1e", bd=0)
         self.layout = layout
         vx, vy, vw, vh = layout.view
-        self.image = image.crop((vx, vy, vx + vw, vy + vh))
+        # The photo is optional: without it the keyboard is drawn as vector graphics.
+        self.image = image.crop((vx, vy, vx + vw, vy + vh)) if image is not None else None
+        self.style = style if self.image is not None else "vector"
+        self.display = display          # () -> (line1, line2) shown on the drawn display
+        self.on_toggle_style = None     # set by the app: the "Photo / Drawing" switch in the corner
         self.on_click, self.describe, self.on_status = on_click, describe, on_status
         self.font_family = tkfont.nametofont("TkDefaultFont").actual("family")
         self.scale_factor, self.off_x, self.off_y = 1.0, 0.0, 0.0
@@ -459,19 +467,78 @@ class KeyboardView(tk.Canvas):
         cw, ch = max(self.winfo_width(), 50), max(self.winfo_height(), 50)
         iw, ih = self.layout.view[2:]
         self.scale_factor, self.off_x, self.off_y = fit(iw, ih, cw, ch)
-        size = (max(1, round(iw * self.scale_factor)), max(1, round(ih * self.scale_factor)))
-        if self._photo_key != size:
-            self._photo = ImageTk.PhotoImage(self.image.resize(size, Image.Resampling.LANCZOS))
-            self._photo_key = size
-        log.debug("render canvas %dx%d scale %.3f", cw, ch, self.scale_factor)
+        log.debug("render canvas %dx%d scale %.3f %s", cw, ch, self.scale_factor, self.style)
         self.delete("all"); self.items.clear(); self.hover_key = None
-        self.create_image(round(self.off_x), round(self.off_y), image=self._photo, anchor="nw", tags=("bg",))
+        if self.style == "photo":
+            size = (max(1, round(iw * self.scale_factor)), max(1, round(ih * self.scale_factor)))
+            if self._photo_key != size:
+                self._photo = ImageTk.PhotoImage(self.image.resize(size, Image.Resampling.LANCZOS))
+                self._photo_key = size
+            self.create_image(round(self.off_x), round(self.off_y), image=self._photo, anchor="nw", tags=("bg",))
+        else:
+            self._draw_vector()
         for group in self.GROUPS:
             for key, x, y, w, h in self.layout.boxes(group):
                 self._draw_box(group, key, x, y, w, h)
         if self.calibrating:
             self._draw_calibration_help()
+        else:
+            self._draw_style_switch(cw, ch)
         self.refresh()
+
+    def set_style(self, style):
+        if self.image is None: style = "vector"
+        if style != self.style:
+            self.style = style
+            self.render()
+
+    def _draw_vector(self):
+        """The keyboard as vector shapes from mpk2_vector, scaled like the boxes."""
+        s = self.scale_factor
+        pts = lambda flat: [c for i in range(0, len(flat), 2) for c in self.to_screen(flat[i], flat[i + 1])]
+        lw = lambda w: max(1, round(w * s)) if w else 0
+        for shape in mpk2_vector.shapes(self.layout):
+            kind = shape[0]
+            if kind == "rect":
+                _, x1, y1, x2, y2, fill, outline, width = shape
+                self.create_rectangle(*pts([x1, y1, x2, y2]), fill=fill, outline=outline, width=lw(width), tags=("bg",))
+            elif kind == "round":
+                _, x1, y1, x2, y2, r, fill, outline, width = shape
+                self.create_polygon(pts(mpk2_vector.rounded_points(x1, y1, x2, y2, r)), smooth=True,
+                                    fill=fill, outline=outline, width=lw(width), tags=("bg",))
+            elif kind == "oval":
+                _, x1, y1, x2, y2, fill, outline, width = shape
+                self.create_oval(*pts([x1, y1, x2, y2]), fill=fill, outline=outline, width=lw(width), tags=("bg",))
+            elif kind == "line":
+                _, flat, colour, width = shape
+                self.create_line(pts(flat), fill=colour, width=lw(width), tags=("bg",))
+            elif kind == "text":
+                _, x, y, text, size, colour, anchor, bold = shape
+                if size * s < 4.5: continue               # too small to read: leave it out, do not overlap
+                font = (self.font_family, -max(5, round(size * s))) + (("bold",) if bold else ())
+                self.create_text(*self.to_screen(x, y), text=text, fill=colour, font=font, anchor=anchor, tags=("bg",))
+        x1, y1, x2, y2 = mpk2_vector.DISPLAY
+        for i in range(2):
+            self.create_text(*self.to_screen(x1 + 7, y1 + 15 + i * 22), text="", anchor="w", fill=mpk2_vector.LCD_TEXT,
+                             font=("Courier", -max(7, round(12 * s)), "bold"), tags=("bg", "lcd", f"lcd{i}"))
+
+    def _draw_style_switch(self, cw, ch):
+        """Small "Photo / Drawing" switch in the bottom right corner (no room left in the toolbars)."""
+        if self.image is None or not self.on_toggle_style: return
+        text = "Show photo" if self.style == "vector" else "Show drawing"
+        t = self.create_text(cw - 12, ch - 8, text=text, anchor="se", fill="#cfcfcf",
+                             font=(self.font_family, -12), tags=("switch",))
+        x1, y1, x2, y2 = self.bbox(t)
+        r = self.create_rectangle(x1 - 8, y1 - 4, x2 + 8, y2 + 4, fill="#333333", outline="#555555", tags=("switch",))
+        self.tag_lower(r, t)
+        self.tag_bind("switch", "<ButtonPress-1>", lambda e: self.on_toggle_style())
+        self.tag_bind("switch", "<Enter>", lambda e: self.configure(cursor="hand2"))
+        self.tag_bind("switch", "<Leave>", lambda e: self.configure(cursor=""))
+
+    def _refresh_display(self):
+        if self.style != "vector" or not self.display: return
+        for i, line in enumerate(self.display()):
+            self.itemconfigure(f"lcd{i}", text=line)
 
     def _font(self, px):
         return (self.font_family, -max(7, round(px * self.scale_factor)))   # negative = pixels, same on every OS
@@ -479,7 +546,9 @@ class KeyboardView(tk.Canvas):
     def _draw_box(self, group, key, x, y, w, h):
         x1, y1 = self.to_screen(x, y); x2, y2 = self.to_screen(x + w, y + h)
         tags = ("hs", f"g:{group}", f"k:{group}:{key}")
-        rect = self.create_rectangle(x1, y1, x2, y2, fill=BOX_FILL, outline=BOX_OUTLINE, width=1, tags=tags + ("box",))
+        # On the drawing the knobs are round, like the real ones.
+        make = self.create_oval if group == "knobs" and self.style == "vector" else self.create_rectangle
+        rect = make(x1, y1, x2, y2, fill=BOX_FILL, outline=BOX_OUTLINE, width=1, tags=tags + ("box",))
         self.items[rect] = (group, key)
         if group == "faders":
             fs = self._font(9)
@@ -493,10 +562,11 @@ class KeyboardView(tk.Canvas):
 
     def refresh(self):
         """Update texts and colours from the preset without moving anything."""
+        self._refresh_display()
         for item, (group, key) in list(self.items.items()):
             info = self.describe(group, key)
             kind = self.type(item)
-            if kind == "rectangle":
+            if kind in self.BOX_SHAPES:
                 if self.calibrating:
                     self.itemconfigure(item, fill=info.get("fill", BOX_FILL), outline=CALIB_OUTLINE,
                                        width=3 if group == self.selected_group else 1)
@@ -541,7 +611,7 @@ class KeyboardView(tk.Canvas):
             info = self.describe(group, name)
             if "fill" in info: continue          # coloured boxes (pads, banks) keep their colour
             for item in self.find_withtag(f"k:{group}:{name}"):
-                if self.type(item) == "rectangle":
+                if self.type(item) in self.BOX_SHAPES:
                     self.itemconfigure(item, fill=BOX_HOVER if on else BOX_FILL)
         want = "hand2" if key else ""
         if str(self.cget("cursor")) != want:
@@ -639,8 +709,18 @@ class App(ctk.CTk):
         midi = ctk.CTkFrame(self); midi.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
         self.get_button = ctk.CTkButton(midi, text="Get from Keyboard", command=self.get_preset_from_keyboard, width=140)
         self.get_button.pack(side="left", padx=4, pady=6)
-        self.send_button = ctk.CTkButton(midi, text="Send to Keyboard", command=self.send_preset_to_keyboard, width=140)
-        self.send_button.pack(side="left", padx=4, pady=6)
+        self.get_live_button = ctk.CTkButton(midi, text="Get live", command=self.get_live, width=90)
+        self.get_live_button.pack(side="left", padx=4, pady=6)
+        # Send to Keyboard and its "and load" option sit in one box: the option only affects that button.
+        send_box = ctk.CTkFrame(midi, border_width=1, border_color="gray45", corner_radius=8)
+        send_box.pack(side="left", padx=4, pady=4)
+        self.send_button = ctk.CTkButton(send_box, text="Send to Keyboard", command=self.send_preset_to_keyboard, width=140)
+        self.send_button.pack(side="left", padx=(4, 6), pady=4)
+        self.load_after_send_var = ctk.BooleanVar(value=self.settings.get("load_after_send", True))
+        ctk.CTkCheckBox(send_box, text="and load", variable=self.load_after_send_var, checkbox_width=18, checkbox_height=18,
+                        command=self.toggle_load_after_send).pack(side="left", padx=(0, 8), pady=4)
+        self.live_button = ctk.CTkButton(midi, text="Send live", command=self.send_live, width=100)
+        self.live_button.pack(side="left", padx=4, pady=6)
         self.cancel_button = ctk.CTkButton(midi, text="Cancel", command=self.stop_listening, fg_color="gray", width=80)
         self.calib_button = ctk.CTkButton(midi, text="Align boxes", command=self.toggle_calibration, width=100, fg_color="gray30")
         self.calib_button.pack(side="right", padx=4, pady=6)
@@ -650,15 +730,21 @@ class App(ctk.CTk):
         self.status_label.pack(side="left", padx=10, pady=6, fill="x", expand=True)
 
         try:
-            image = Image.open(resource_path("keyboard.jpg")).convert("RGB")
             self.layout, self.layout_is_custom = Layout.load(self.config_dir)
-            if image.size != tuple(self.layout.image_size):
-                # A different picture: stretch-free resize to the size the layout was made for.
-                image = image.resize(tuple(self.layout.image_size), Image.Resampling.LANCZOS)
-            self.view = KeyboardView(self, image, self.layout, self.on_hotspot, self.describe, self.show_status)
+            try:
+                image = Image.open(resource_path("keyboard.jpg")).convert("RGB")
+                if image.size != tuple(self.layout.image_size):
+                    # A different picture: stretch-free resize to the size the layout was made for.
+                    image = image.resize(tuple(self.layout.image_size), Image.Resampling.LANCZOS)
+            except (FileNotFoundError, OSError, ValueError) as e:
+                log.info("No keyboard photo (%s): only the drawing is available", e)
+                image = None
+            self.view = KeyboardView(self, image, self.layout, self.on_hotspot, self.describe, self.show_status,
+                                     style=self.settings.get("keyboard_style", "vector"), display=self.display_lines)
+            self.view.on_toggle_style = self.toggle_keyboard_style
             self.view.grid(row=2, column=0, sticky="nsew", padx=10, pady=(4, 10))
         except (FileNotFoundError, OSError, ValueError, KeyError, TypeError) as e:
-            ctk.CTkLabel(self, text=f"Cannot load keyboard.jpg / layout.json: {e}", text_color="orange",
+            ctk.CTkLabel(self, text=f"Cannot load layout.json: {e}", text_color="orange",
                          font=ctk.CTkFont(size=16)).grid(row=2, column=0, sticky="nsew")
 
         self._initial_geometry()
@@ -768,8 +854,8 @@ class App(ctk.CTk):
         # Nothing is sent to the keyboard: the preset dump is started from the keyboard itself.
         self.listen_port = port
         self.assembler.reset()
-        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled")
-        self.cancel_button.pack(side="left", padx=4, pady=6, after=self.send_button)
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled"); self.get_live_button.configure(state="disabled")
+        self.cancel_button.pack(side="left", padx=4, pady=6, after=self.send_button.master)
         self.show_status("Waiting... On the keyboard: GLOBAL > SysEx > Send Program, pick ONE preset (not All), push the encoder.", "#4aa8ff")
         self._poll_job = self.after(10, self._poll_midi)
 
@@ -800,7 +886,7 @@ class App(ctk.CTk):
             self.input_closed.clear()
             threading.Thread(target=self._close_input, args=(port,), daemon=True).start()
         if self.sending is None:
-            self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
+            self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal"); self.get_live_button.configure(state="normal")
         self.cancel_button.pack_forget()
         self.set_ports(self.midi_in_name, self.midi_out_name)
 
@@ -821,7 +907,25 @@ class App(ctk.CTk):
         except OSError:
             log.exception("cannot save %s", name)
 
-    def load_preset_from_data(self, sysex_bytes):
+    def remember_slot_dump(self, data):
+        """Keep the last real dump of each slot: Get live takes the preset-wide settings from it."""
+        try:
+            folder = os.path.join(self.config_dir, "slots"); os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, f"slot_{data[7]:02d}.syx"), "wb") as fh: fh.write(bytes(data))
+        except OSError:
+            log.exception("cannot keep the slot dump")
+
+    def slot_template(self, slot):
+        path = os.path.join(self.config_dir, "slots", f"slot_{slot:02d}.syx")
+        try:
+            with open(path, "rb") as fh: data = fh.read()
+            if is_preset_dump(data): return data
+        except OSError:
+            pass
+        return None
+
+    def load_preset_from_data(self, sysex_bytes, remember=True):
+        if remember and is_preset_dump(sysex_bytes): self.remember_slot_dump(sysex_bytes)
         self.received_data = bytes(sysex_bytes)
         self.save_debug_copy("last_received.syx", sysex_bytes)
         self.preset = MPK2Preset(data=sysex_bytes)
@@ -829,6 +933,87 @@ class App(ctk.CTk):
         self.after(1000, lambda: log.info("GUI alive 1 s after the preset was shown"))
         self.after(5000, lambda: log.info("GUI alive 5 s after the preset was shown"))
         self.show_status(f"Preset received ({len(sysex_bytes)} bytes).", "#3fbf3f")
+        self.warn_blank_tail()
+
+    def warn_blank_tail(self):
+        if tail_is_blank(self.preset.sysex_data):
+            log.warning("Preset '%s' has a blank end table", self.preset.get_preset_name())
+            self.show_status("The end table of this preset is blank (written by an older editor): Send to Keyboard will repair it.", "orange")
+
+    # --- get live (RAM read) ----------------------------------------------------
+    # Reads the active preset's RAM with SysEx 0x21. Unlike Get, this needs MIDIIN4 and
+    # MIDIOUT4 open together for a moment (send a request, read the answer).
+    def get_live(self):
+        log.info("Get live: button pressed")
+        if self.listen_port is not None or self.sending is not None: return
+        if not (self.midi_in_name and self.midi_out_name): self.detect_ports()
+        if not (self.midi_in_name and self.midi_out_name):
+            messagebox.showerror("MIDI Error", "MPK keyboard ports not found."); return
+        self.sending = {"done": False, "error": None, "start": time.monotonic(), "in": self.midi_in_name,
+                        "out": self.midi_out_name, "ram": None, "slot": None}
+        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button): b.configure(state="disabled")
+        self.show_status("Reading the active preset from the keyboard...", "#4aa8ff")
+        threading.Thread(target=self._get_live_worker, args=(self.sending, self.input_closed), daemon=True).start()
+        self.after(50, self._get_live_check)
+
+    @staticmethod
+    def _get_live_worker(job, input_closed):
+        mi = mo = None
+        try:
+            if not input_closed.wait(5): log.warning("Get live: input still closing")
+            mi = rtmidi.MidiIn(); mi.ignore_types(sysex=False, timing=True, active_sense=True)
+            mi.open_port(mi.get_ports().index(job["in"])); job["in_open"] = True
+            mo = rtmidi.MidiOut()
+            mo.open_port(mo.get_ports().index(job["out"])); job["out_open"] = True
+            log.info("Get live: ports open (input and output)")
+            asm = SysexAssembler()
+
+            def ask(req, addr):
+                mo.send_message(req)
+                end = time.monotonic() + 0.6
+                while time.monotonic() < end:
+                    msg = mi.get_message()
+                    if not msg: time.sleep(0.002); continue
+                    for sx in asm.feed(msg[0]):
+                        ans = parse_read_answer(sx)
+                        if ans and ans[0] == addr: return ans[1]
+                raise RuntimeError(f"no answer from the keyboard (address 0x{addr:03X})")
+
+            job["slot"] = ask(read_global_request(0), 0)[1] + 1
+            ram = bytearray()
+            for addr in range(0, RAM_SIZE, 64):
+                ram += ask(read_request(addr), addr)
+            job["ram"] = bytes(ram)
+            log.info("Get live: slot %d, %d bytes of RAM", job["slot"], len(ram))
+        except Exception as e:
+            log.exception("Get live: error"); job["error"] = e
+        finally:
+            for port, key in ((mo, "out_open"), (mi, "in_open")):
+                if port is not None and job.get(key):
+                    try: port.close_port()
+                    except Exception: log.exception("Get live: error closing a port")
+            log.info("Get live: ports closed")
+            job["done"] = True
+
+    def _get_live_check(self):
+        job = self.sending
+        if not job["done"]:
+            self.after(50, self._get_live_check); return
+        self.sending = None
+        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button): b.configure(state="normal")
+        if job["error"] is not None:
+            self.set_ports(self.midi_in_name, self.midi_out_name)
+            messagebox.showerror("MIDI Error", f"Get live failed: {job['error']}\n\nDetails: {LOG_FILE}"); return
+        slot = job["slot"]
+        template, note = self.slot_template(slot), ""
+        if template is None:
+            template = default_template()
+            note = " (a few preset-wide settings could not be read and are defaults: a normal Get of this slot brings them)"
+        dump = ram_to_dump(job["ram"], template, slot)
+        self.load_preset_from_data(dump, remember=False)
+        log.info("Get live: preset #%d shown", slot)
+        self.show_status(f"Active preset #{slot} '{self.preset.get_preset_name()}' read from the keyboard.{note}", "#3fbf3f")
+        self.warn_blank_tail()
 
     # --- send --------------------------------------------------------------
     def send_preset_to_keyboard(self):
@@ -844,11 +1029,20 @@ class App(ctk.CTk):
             messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
         num, name = self.preset.get_preset_number(), self.preset.get_preset_name()
         log.info("Send: asking confirmation for preset '%s' #%d", name, num)
+        load = bool(self.load_after_send_var.get())
+        blank = tail_is_blank(data)
         if not messagebox.askokcancel("Send to Keyboard", f"Write preset '{name}' into slot #{num} of the keyboard?\n"
-                                                          f"The preset now in slot #{num} will be replaced.", parent=self):
+                                                          f"The preset now in slot #{num} will be replaced."
+                                                          + (f"\nThen preset #{num} becomes the active one." if load else "")
+                                                          + ("\n\nIts end table is blank (written by an older editor): "
+                                                             "it will be repaired with the factory values." if blank else ""), parent=self):
             log.info("Send: cancelled"); return
+        if blank:
+            data = repair_tail(data); self.preset.sysex_data = bytearray(data)
+            log.info("Send: blank end table repaired")
         log.info("Send: %d bytes, preset '%s' #%d, model byte %02X, to '%s'", len(data), name, num, data[3], self.midi_out_name)
         self.save_debug_copy("last_sent.syx", data)
+        self.remember_slot_dump(data)
         ref = getattr(self, "received_data", None)
         if ref is not None and len(ref) == len(data):
             diff = [i for i in range(len(data)) if data[i] != ref[i]]
@@ -856,11 +1050,39 @@ class App(ctk.CTk):
                      ": " + ", ".join(f"0x{i:03X} {ref[i]:02X}->{data[i]:02X}" for i in diff[:40]) if diff else " (nothing was edited)")
         # Everything that touches the MIDI driver runs in a worker thread, so the
         # window never freezes, whatever the driver does.
-        self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic()}
-        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled")
+        self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic(),
+                        "select": [select_preset_message(n, data[3]) for n in (num % 30 + 1, num)] if load else []}
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled"); self.get_live_button.configure(state="disabled")
         self.show_status(f"Sending '{name}' to slot #{num}...", "#4aa8ff")
         threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, list(data)), daemon=True).start()
         self.after(50, self._send_check, name, num)
+
+    def send_live(self):
+        """Write the preset into the RAM of the keyboard's active preset: the change is
+        immediate and nothing is saved (re-selecting the preset brings back the stored one)."""
+        log.info("Send live: button pressed")
+        if self.sending is not None or self.listen_port is not None: return
+        if not self.preset.sysex_data:
+            messagebox.showerror("Error", "No preset to send."); return
+        data = bytes(self.preset.sysex_data)
+        if not is_preset_dump(data):
+            messagebox.showerror("Error", "This is not a valid single-preset dump, it will not be sent."); return
+        if not self.midi_out_name: self.detect_ports()
+        if not self.midi_out_name:
+            messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
+        if data[3] != 0x24:
+            messagebox.showinfo("Send live", f"Send live has only been measured on the MPK249; this preset is for the "
+                                f"{MODEL_IDS.get(data[3], 'unknown model')}. Use Send to Keyboard (with Load after Send)."); return
+        name = self.preset.get_preset_name()
+        msgs = live_messages(data, data[3])
+        log.info("Send live: preset '%s', %d messages, to '%s'", name, len(msgs), self.midi_out_name)
+        self.save_debug_copy("last_sent_live.syx", data)
+        self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic(),
+                        "select": [], "live": True}
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled"); self.get_live_button.configure(state="disabled")
+        self.show_status(f"Sending '{name}' live...", "#4aa8ff")
+        threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, msgs), daemon=True).start()
+        self.after(50, self._send_check, name, None)
 
     @staticmethod
     def _send_worker(job, input_closed, message):
@@ -874,7 +1096,19 @@ class App(ctk.CTk):
             if job["port_name"] not in outs:
                 raise RuntimeError(f"port '{job['port_name']}' not found")
             port.open_port(outs.index(job["port_name"])); job["opened"] = True; log.info("Send: port open (output only)")
-            port.send_message(message); log.info("Send: message sent")
+            if job.get("live"):
+                for msg in message:          # many short RAM writes: give the keyboard a moment between them
+                    port.send_message(msg); time.sleep(0.03)
+                log.info("Send live: %d RAM writes sent", len(message))
+            else:
+                port.send_message(message); log.info("Send: message sent")
+            if job["select"]:
+                # The keyboard keeps playing the old copy of the preset until it is selected again:
+                # give it time to store the dump, step to the next slot and back to reload it.
+                time.sleep(LOAD_DELAY)
+                for msg in job["select"]:
+                    port.send_message(msg); log.info("Send: select %s", " ".join(f"{b:02X}" for b in msg))
+                    time.sleep(0.3)
         except Exception as e:
             log.exception("Send: error"); job["error"] = e
         finally:
@@ -893,7 +1127,7 @@ class App(ctk.CTk):
                     job["logged"] = True; log.warning("Send: driver still busy after 5 s")
             self.after(200, self._send_check, name, num); return
         self.sending = None
-        self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
+        self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal"); self.get_live_button.configure(state="normal")
         if job["error"] is not None:
             self.set_ports(self.midi_in_name, self.midi_out_name)
             if not job.get("opened"):
@@ -903,7 +1137,28 @@ class App(ctk.CTk):
             return
         took = time.monotonic() - job["start"]
         log.info("Send: finished in %.2f s", took)
-        self.show_status(f"Preset '{name}' sent to slot #{num} on {job['port_name']} ({took:.1f} s).", "#3fbf3f")
+        if job.get("live"):
+            self.show_status(f"Preset '{name}' is now playing on the keyboard (not saved: SAVE on the keyboard would "
+                             f"store it in the active slot) ({took:.1f} s).", "#3fbf3f")
+            return
+        loaded = " and loaded" if job["select"] else ""
+        self.show_status(f"Preset '{name}' sent to slot #{num}{loaded} on {job['port_name']} ({took:.1f} s).", "#3fbf3f")
+
+    # --- drawing or photo ----------------------------------------------------------
+    def toggle_keyboard_style(self):
+        if not self.view or self.view.image is None: return
+        self.view.set_style("photo" if self.view.style == "vector" else "vector")
+        self.settings["keyboard_style"] = self.view.style
+        try: save_json(os.path.join(self.config_dir, SETTINGS_FILE), self.settings)
+        except OSError as e: log.warning("Cannot save settings: %s", e)
+
+    def display_lines(self):
+        if not self.preset.sysex_data:
+            return mpk2_vector.display_lines("", None)
+        try:
+            return mpk2_vector.display_lines(self.preset.get_preset_name(), self.preset.get_preset_number())
+        except (IndexError, KeyError, ValueError):
+            return mpk2_vector.display_lines("", None)
 
     # --- calibration -----------------------------------------------------------
     def toggle_calibration(self):
@@ -1070,6 +1325,7 @@ class App(ctk.CTk):
         self.preset = MPK2Preset(data=data)
         self.update_preset_label(); self.refresh_view()
         self.show_status(f"Loaded {os.path.basename(path)}", "#3fbf3f")
+        self.warn_blank_tail()
 
     def save_preset_to_file(self):
         if not self.preset.sysex_data: messagebox.showerror("Error", "No data to save."); return
@@ -1088,6 +1344,11 @@ class App(ctk.CTk):
 
     def edit_preset_info(self):
         if self.require_preset(): PresetInfoWindow(self)
+
+    def toggle_load_after_send(self):
+        self.settings["load_after_send"] = bool(self.load_after_send_var.get())
+        try: save_json(os.path.join(self.config_dir, SETTINGS_FILE), self.settings)
+        except OSError: pass
 
     # --- diagnostics -------------------------------------------------------------
     def set_debug(self, on):

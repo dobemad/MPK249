@@ -9,6 +9,25 @@ SWITCH_OFFSET = 0x465; SWITCH_COUNT = 24
 DAW_OFFSET = 0x59D; DAW_COUNT = 5
 CONTROL_SIZE = 13
 
+# End table of an MPK249 dump (0x5FA-0x611): eight "04 00 nn" entries, nn = 0..7, in every
+# factory preset. Early versions of the editor wrote it as zeros; a preset sent like that
+# seems to upset the keyboard (its factory reset no longer restores the slots after it).
+TAIL_OFFSET = 0x5FA
+STANDARD_TAIL = bytes(b for n in range(8) for b in (0x04, 0x00, n))
+MPK249_DUMP_SIZE = 1555
+
+
+def tail_is_blank(data):
+    """True for an MPK249 single-preset dump whose end table is all zeros."""
+    return (data is not None and len(data) == MPK249_DUMP_SIZE and data[3] == 0x24
+            and not any(data[TAIL_OFFSET:TAIL_OFFSET + len(STANDARD_TAIL)]))
+
+
+def repair_tail(data):
+    """Return the dump with a blank end table replaced by the factory one (unchanged otherwise)."""
+    if not tail_is_blank(data): return bytes(data)
+    return bytes(data[:TAIL_OFFSET]) + STANDARD_TAIL + bytes(data[TAIL_OFFSET + len(STANDARD_TAIL):])
+
 channel_map = {"Common": 0, **{f"USBA{i}": i for i in range(1, 17)}, **{f"USBB{i}": 0x10 + i for i in range(1, 17)}}
 channel_map_rev = {v: k for k, v in channel_map.items()}
 note_map = {f"{name}{octave}": 12 * (octave + 1) + i for octave in range(-1, 10) for i, name in enumerate(["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"])}
