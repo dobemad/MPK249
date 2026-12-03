@@ -197,7 +197,9 @@ class MPK249MX(ControlSurface):
             for parameter in device.parameters:
                 if parameter.name.strip().upper() == 'SEND NOW':
                     return parameter
-            self.show_message('MPK249MX: plugin found but no "Send now" parameter (%s)' % ', '.join(p.name for p in device.parameters))
+            message = 'MPK249MX: plugin found on %s but no "Send now" parameter (%s)' % (track.name, ', '.join(p.name for p in device.parameters))
+            self.show_message(message)
+            self.log_message(message)
             return False
         return None
 
