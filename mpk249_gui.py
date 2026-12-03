@@ -28,6 +28,7 @@ try:
 except ImportError:  # the editor still works on files without MIDI
     rtmidi = None
 
+from mpk2_rammap import live_messages
 from mpk2_preset import (MPK2Preset, note_map, color_map, channel_map, key1_map_rev,
                          key2_map_rev, daw_names, note_map_rev)
 from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS
@@ -642,6 +643,8 @@ class App(ctk.CTk):
         self.get_button.pack(side="left", padx=4, pady=6)
         self.send_button = ctk.CTkButton(midi, text="Send to Keyboard", command=self.send_preset_to_keyboard, width=140)
         self.send_button.pack(side="left", padx=4, pady=6)
+        self.live_button = ctk.CTkButton(midi, text="Send live", command=self.send_live, width=100)
+        self.live_button.pack(side="left", padx=4, pady=6)
         self.load_after_send_var = ctk.BooleanVar(value=self.settings.get("load_after_send", True))
         ctk.CTkCheckBox(midi, text="Load after Send", variable=self.load_after_send_var,
                         command=self.toggle_load_after_send).pack(side="left", padx=8, pady=6)
@@ -772,7 +775,7 @@ class App(ctk.CTk):
         # Nothing is sent to the keyboard: the preset dump is started from the keyboard itself.
         self.listen_port = port
         self.assembler.reset()
-        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled")
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled")
         self.cancel_button.pack(side="left", padx=4, pady=6, after=self.send_button)
         self.show_status("Waiting... On the keyboard: GLOBAL > SysEx > Send Program, pick ONE preset (not All), push the encoder.", "#4aa8ff")
         self._poll_job = self.after(10, self._poll_midi)
@@ -804,7 +807,7 @@ class App(ctk.CTk):
             self.input_closed.clear()
             threading.Thread(target=self._close_input, args=(port,), daemon=True).start()
         if self.sending is None:
-            self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
+            self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal")
         self.cancel_button.pack_forget()
         self.set_ports(self.midi_in_name, self.midi_out_name)
 
@@ -864,10 +867,34 @@ class App(ctk.CTk):
         # window never freezes, whatever the driver does.
         self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic(),
                         "select": [select_preset_message(n, data[3]) for n in (num % 30 + 1, num)] if load else []}
-        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled")
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled")
         self.show_status(f"Sending '{name}' to slot #{num}...", "#4aa8ff")
         threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, list(data)), daemon=True).start()
         self.after(50, self._send_check, name, num)
+
+    def send_live(self):
+        """Write the preset into the RAM of the keyboard's active preset: the change is
+        immediate and nothing is saved (re-selecting the preset brings back the stored one)."""
+        log.info("Send live: button pressed")
+        if self.sending is not None or self.listen_port is not None: return
+        if not self.preset.sysex_data:
+            messagebox.showerror("Error", "No preset to send."); return
+        data = bytes(self.preset.sysex_data)
+        if not is_preset_dump(data):
+            messagebox.showerror("Error", "This is not a valid single-preset dump, it will not be sent."); return
+        if not self.midi_out_name: self.detect_ports()
+        if not self.midi_out_name:
+            messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
+        name = self.preset.get_preset_name()
+        msgs = live_messages(data, data[3])
+        log.info("Send live: preset '%s', %d messages, to '%s'", name, len(msgs), self.midi_out_name)
+        self.save_debug_copy("last_sent_live.syx", data)
+        self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic(),
+                        "select": [], "live": True}
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled")
+        self.show_status(f"Sending '{name}' live...", "#4aa8ff")
+        threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, msgs), daemon=True).start()
+        self.after(50, self._send_check, name, None)
 
     @staticmethod
     def _send_worker(job, input_closed, message):
@@ -881,7 +908,12 @@ class App(ctk.CTk):
             if job["port_name"] not in outs:
                 raise RuntimeError(f"port '{job['port_name']}' not found")
             port.open_port(outs.index(job["port_name"])); job["opened"] = True; log.info("Send: port open (output only)")
-            port.send_message(message); log.info("Send: message sent")
+            if job.get("live"):
+                for msg in message:          # many short RAM writes: give the keyboard a moment between them
+                    port.send_message(msg); time.sleep(0.03)
+                log.info("Send live: %d RAM writes sent", len(message))
+            else:
+                port.send_message(message); log.info("Send: message sent")
             if job["select"]:
                 # The keyboard keeps playing the old copy of the preset until it is selected again:
                 # give it time to store the dump, step to the next slot and back to reload it.
@@ -907,7 +939,7 @@ class App(ctk.CTk):
                     job["logged"] = True; log.warning("Send: driver still busy after 5 s")
             self.after(200, self._send_check, name, num); return
         self.sending = None
-        self.get_button.configure(state="normal"); self.send_button.configure(state="normal")
+        self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal")
         if job["error"] is not None:
             self.set_ports(self.midi_in_name, self.midi_out_name)
             if not job.get("opened"):
@@ -917,6 +949,10 @@ class App(ctk.CTk):
             return
         took = time.monotonic() - job["start"]
         log.info("Send: finished in %.2f s", took)
+        if job.get("live"):
+            self.show_status(f"Preset '{name}' is now playing on the keyboard (not saved: SAVE on the keyboard would "
+                             f"store it in the active slot) ({took:.1f} s).", "#3fbf3f")
+            return
         loaded = " and loaded" if job["select"] else ""
         self.show_status(f"Preset '{name}' sent to slot #{num}{loaded} on {job['port_name']} ({took:.1f} s).", "#3fbf3f")
 

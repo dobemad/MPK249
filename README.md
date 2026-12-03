@@ -60,6 +60,9 @@ To load a preset from the keyboard:
 Click on any knob, fader, switch, pad or DAW button to edit it. Use the A/B/C and A/B/C/D buttons on the picture to change bank.
 
 When you are done, click **Send to Keyboard**: the preset is written into the slot shown next to its name (change it in Preset Info).
+With **Load after Send** ticked (default) the keyboard then switches to that slot, so you hear the new version at once.
+
+**Send live** writes the preset straight into the keyboard's working memory, in less than a second: the active preset changes immediately and nothing is saved. Selecting the preset again on the keyboard, or switching it off, brings back the stored version (pressing SAVE on the keyboard would store the live version in the active slot). The preset-wide settings (keyboard channel, octave, transpose, arpeggiator...) stay those of the active preset.
 Reload your preset on the keyboard to see the actual changes.
 
 You can also load/save presets to your computer (.syx files).

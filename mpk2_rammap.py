@@ -1,0 +1,59 @@
+"""Map between a preset dump (cmd 0x10, 1555 bytes) and the active preset's RAM on an MPK249.
+
+The keyboard keeps the active preset in RAM as one array per field ("structure of
+arrays"): e.g. the note of pads 1..64 at 0x3BC..0x3FB. Writing that RAM with SysEx
+cmd 0x31 changes the keyboard at once and saves nothing (re-selecting the preset or
+switching off brings back the stored copy). Map measured on an MPK249 on 3 Dec 2026.
+
+Not mapped: the preset-wide settings at RAM 0x008-0x05A (dump 0x10-0x3C). A live send
+leaves them as they are in the active preset.
+"""
+from mpk2_preset import PAD_OFFSET, PAD_SIZE, KNOB_OFFSET, KNOB_SIZE, FADER_OFFSET, FADER_SIZE, \
+    SWITCH_OFFSET, DAW_OFFSET, CONTROL_SIZE
+
+RAM_SIZE = 0x600
+NAME_RAM, NAME_DUMP, NAME_LEN = 0x000, 0x08, 8
+
+# (dump offset of control 1, record size, number of controls, RAM address of field 0, 1, 2 ...)
+GROUPS = (
+    (PAD_OFFSET, PAD_SIZE, 64, (0x33C, 0x37C, 0x3BC, 0x53C, 0x3FC, 0x43C, 0x47C, 0x4BC, 0x4FC, 0x57C, 0x5BC)),
+    (KNOB_OFFSET, KNOB_SIZE, 24, (0x264, 0x27C, 0x294, 0x2AC, 0x2C4, 0x324, 0x2DC, 0x2F4, 0x30C)),
+    (FADER_OFFSET, FADER_SIZE, 24, (0x1D4, 0x1EC, 0x204, 0x21C, 0x234, 0x24C)),
+    (SWITCH_OFFSET, CONTROL_SIZE, 24, (0x09C, 0x0B4, 0x0CC, 0x0E4, 0x0FC, 0x114, 0x12C, 0x15C, 0x144,
+                                       0x174, 0x18C, 0x1A4, 0x1BC)),
+    (DAW_OFFSET, CONTROL_SIZE, 5, (0x05B, 0x060, 0x065, 0x06A, 0x06F, 0x074, 0x079, 0x083, 0x07E,
+                                   0x088, 0x08D, 0x092, 0x097)),
+)
+
+
+def ram_to_dump_offsets():
+    """{RAM address: dump offset} for every mapped byte."""
+    m = {NAME_RAM + i: NAME_DUMP + i for i in range(NAME_LEN)}
+    for dump_off, size, count, fields in GROUPS:
+        for f, base in enumerate(fields):
+            for i in range(count):
+                m[base + i] = dump_off + i * size + f
+    return m
+
+
+RAM_MAP = ram_to_dump_offsets()
+
+
+def dump_to_ram(dump):
+    """{RAM address: value} for the mapped bytes of a preset dump."""
+    return {a: dump[p] for a, p in RAM_MAP.items()}
+
+
+def live_messages(dump, model_id=0x24, chunk=64):
+    """SysEx cmd 0x31 messages that write the dump into the active preset's RAM."""
+    values = dump_to_ram(dump)
+    addrs = sorted(values)
+    msgs, i = [], 0
+    while i < len(addrs):
+        start, data = addrs[i], []
+        while i < len(addrs) and addrs[i] == start + len(data) and len(data) < chunk:
+            data.append(values[addrs[i]]); i += 1
+        n = len(data)
+        msgs.append([0xF0, 0x47, 0x00, model_id, 0x31, ((n + 3) >> 7) & 0x7F, (n + 3) & 0x7F, n,
+                     (start >> 7) & 0x7F, start & 0x7F] + data + [0xF7])
+    return msgs
