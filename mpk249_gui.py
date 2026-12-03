@@ -1356,8 +1356,8 @@ class App(ctk.CTk):
         took = time.monotonic() - job["start"]
         log.info("Send: finished in %.2f s", took)
         if job.get("live"):
-            self.show_status(f"Preset '{name}' is now playing on the keyboard (not saved: SAVE on the keyboard would "
-                             f"store it in the active slot) ({took:.1f} s).", "#3fbf3f")
+            self.show_status(f"Preset '{name}' is now playing on the keyboard (not saved: to keep it, PRESET > "
+                             f"Store Program on the keyboard) ({took:.1f} s).", "#3fbf3f")
             return
         loaded = " and loaded" if job["select"] else ""
         self.show_status(f"Preset '{name}' sent to slot #{num}{loaded} on {job['port_name']} ({took:.1f} s).", "#3fbf3f")
