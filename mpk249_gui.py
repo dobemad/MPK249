@@ -7,6 +7,7 @@ Keep mpk2_preset.py, mpk2_midi.py, mpk2_layout.py, mpk2_vector.py, layout.json
 and keyboard.jpg in the same folder.
 """
 import faulthandler
+import queue
 import logging
 import os
 import re
@@ -35,6 +36,8 @@ from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_pre
 from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json, save_json,
                          SETTINGS_FILE)
 import mpk2_vector
+from mpk2_setlist import (Setlist, Entry, SetlistError, SetlistPlayer, is_sysex_port,
+                          VIRTUAL_PORT_NAME)
 
 APP_VERSION = "2.0.0"
 APP_TITLE = f"AKAI MPK249 Visual Preset Editor {APP_VERSION}"
@@ -50,6 +53,7 @@ PAD_COLOR_HEX = {
 BOX_FILL, BOX_HOVER, BOX_OUTLINE = "#2f2f2f", "#4a4a4a", "#8a8a8a"
 BANK_ACTIVE, BANK_INACTIVE = "#337AB7", "#555555"
 CALIB_OUTLINE = "#ffd400"
+SETLIST_GAP = 0.03  # seconds between RAM writes, as Send live
 LOAD_DELAY = 1.5   # seconds the keyboard needs to store a received preset before it can be selected
 LEGEND = {"ProgramBank": "PGB", "AFTERTOUCH": "AFT", "INC_DEC1": "ID1", "INC_DEC2": "ID2",
           "Keystroke": "KEY", "ProgBank": "PGB"}
@@ -326,6 +330,360 @@ class MidiPortsWindow(ctk.CTkToplevel):
         in_name = self.in_var.get() if self.in_var.get() in ins else None
         out_name = self.out_var.get() if self.out_var.get() in outs else None
         self.parent.set_ports(in_name, out_name, manual=True)
+        self.destroy()
+
+
+class SetlistEntryDialog(ctk.CTkToplevel):
+    """Add or change one setlist entry: which Program Change loads which layout."""
+
+    def __init__(self, parent, setlist, entry=None, on_done=None):
+        super().__init__(parent)
+        self.setlist, self.entry, self.on_done = setlist, entry, on_done
+        self.title("Setlist entry")
+        f = ctk.CTkFrame(self); f.pack(padx=20, pady=20, fill="both", expand=True)
+        program = entry.program if entry else (setlist.next_free_program() or 1)
+        rows = [("Program Change (1-128):", "program"), ("Label:", "label"), ("Load:", "mode"),
+                ("Preset file (.syx):", "file"), ("Stored preset (1-30):", "slot"), ("Screen name (max 8):", "display")]
+        for i, (text, _) in enumerate(rows):
+            ctk.CTkLabel(f, text=text).grid(row=i, column=0, padx=5, pady=6, sticky="w")
+        self.program = ctk.CTkEntry(f, width=80); self.program.insert(0, str(program)); self.program.grid(row=0, column=1, padx=5, pady=6, sticky="w")
+        self.label = ctk.CTkEntry(f, width=240); self.label.insert(0, entry.label if entry else ""); self.label.grid(row=1, column=1, columnspan=2, padx=5, pady=6, sticky="ew")
+        self.mode = ctk.StringVar(value="Preset file, live (instant, not saved)" if not entry or entry.mode == "live" else "Stored preset on the keyboard")
+        ctk.CTkOptionMenu(f, variable=self.mode, width=300, command=lambda _: self.update_mode(),
+                          values=["Preset file, live (instant, not saved)", "Stored preset on the keyboard"]).grid(
+            row=2, column=1, columnspan=2, padx=5, pady=6, sticky="ew")
+        self.file = ctk.CTkEntry(f, width=240)
+        if entry and entry.file: self.file.insert(0, entry.file)
+        self.file.grid(row=3, column=1, padx=5, pady=6, sticky="ew")
+        self.browse = ctk.CTkButton(f, text="Browse...", width=80, command=self.pick_file); self.browse.grid(row=3, column=2, padx=5, pady=6)
+        self.slot = ctk.StringVar(value=str(entry.slot if entry and entry.slot else 1))
+        self.slot_menu = ctk.CTkOptionMenu(f, variable=self.slot, values=[str(i) for i in range(1, 31)], width=80)
+        self.slot_menu.grid(row=4, column=1, padx=5, pady=6, sticky="w")
+        self.display = ctk.CTkEntry(f, width=120); self.display.insert(0, entry.display if entry else ""); self.display.grid(row=5, column=1, padx=5, pady=6, sticky="w")
+        b = ctk.CTkFrame(self); b.pack(padx=20, pady=(0, 20), fill="x")
+        ctk.CTkButton(b, text="OK", command=self.ok).pack(side="left", expand=True, padx=5)
+        ctk.CTkButton(b, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
+        self.update_mode()
+        modal(self, parent)
+
+    def is_live(self):
+        return self.mode.get().startswith("Preset file")
+
+    def update_mode(self):
+        live = self.is_live()
+        for w in (self.file, self.browse, self.display):
+            w.configure(state="normal" if live else "disabled")
+        self.slot_menu.configure(state="disabled" if live else "normal")
+
+    def pick_file(self):
+        path = filedialog.askopenfilename(parent=self, filetypes=[("SysEx files", "*.syx"), ("All files", "*.*")])
+        if path:
+            self.file.delete(0, "end"); self.file.insert(0, self.setlist.relative(path))
+            if not self.label.get():
+                self.label.insert(0, os.path.splitext(os.path.basename(path))[0])
+
+    def ok(self):
+        try:
+            program = int(self.program.get())
+            new = Entry(program, self.label.get().strip(), "live" if self.is_live() else "slot",
+                        self.file.get().strip() or None, int(self.slot.get()) if not self.is_live() else None,
+                        self.display.get().strip() if self.is_live() else "")
+            if not self.display.get().isascii():
+                raise SetlistError("the screen name must use plain letters and numbers (ASCII)")
+            other = self.setlist.entry_for(program)
+            if other is not None and other is not self.entry:
+                raise SetlistError(f"program {program} is already used by '{other.label or other.describe()}'")
+            if new.mode == "live":
+                self.setlist.messages_for(new)         # the file must be a readable MPK249 preset
+        except ValueError as e:
+            messagebox.showerror("Setlist", str(e) if isinstance(e, SetlistError) else "Program must be a number 1-128.", parent=self); return
+        if self.entry is not None:
+            self.setlist.remove(self.entry.program)
+        self.setlist.add(new)
+        self.destroy()
+        if self.on_done: self.on_done()
+
+
+class SetlistWindow(ctk.CTkToplevel):
+    """Setlist mode: a Program Change from the DAW loads a layout on the keyboard.
+
+    The DAW sends the Program Change on another MIDI port (loopMIDI on Windows, the IAC
+    bus or the app's own virtual port on macOS). Only the keyboard's 4th port OUTPUT is
+    opened, never its input: on Windows the two must not be open together.
+    """
+    VIRTUAL = f"Virtual port '{VIRTUAL_PORT_NAME}' (created by this app)"
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.app = parent
+        self.title("Setlist - layouts on the fly")
+        self.geometry("720x560")
+        self.minsize(600, 420)
+        self.setlist = Setlist()
+        self.player = None
+        self.midi_in = self.midi_out = None
+        self.events = queue.Queue()
+        self.out_lock = threading.Lock()
+
+        top = ctk.CTkFrame(self); top.pack(fill="x", padx=12, pady=(12, 6))
+        ctk.CTkLabel(top, text="Listen for Program Change on:").grid(row=0, column=0, padx=5, pady=6, sticky="w")
+        self.in_var = ctk.StringVar()
+        self.in_menu = ctk.CTkOptionMenu(top, variable=self.in_var, values=["-"], width=330, dynamic_resizing=False)
+        self.in_menu.grid(row=0, column=1, padx=5, pady=6, sticky="ew")
+        ctk.CTkButton(top, text="Refresh", width=70, command=self.fill_ports).grid(row=0, column=2, padx=5, pady=6)
+        ctk.CTkLabel(top, text="MIDI channel:").grid(row=1, column=0, padx=5, pady=6, sticky="w")
+        self.chan_var = ctk.StringVar(value="Any")
+        ctk.CTkOptionMenu(top, variable=self.chan_var, values=["Any"] + [str(i) for i in range(1, 17)], width=90,
+                          command=self.set_channel).grid(row=1, column=1, padx=5, pady=6, sticky="w")
+        top.grid_columnconfigure(1, weight=1)
+
+        self.title_label = ctk.CTkLabel(self, text="New setlist", font=ctk.CTkFont(size=14, weight="bold"), anchor="w")
+        self.title_label.pack(fill="x", padx=16)
+        self.rows = ctk.CTkScrollableFrame(self); self.rows.pack(fill="both", expand=True, padx=12, pady=6)
+
+        edit = ctk.CTkFrame(self); edit.pack(fill="x", padx=12, pady=4)
+        for text, cmd in [("Add...", self.add_entry), ("Add editor preset...", self.add_current),
+                          ("Open...", self.open_setlist), ("Save", self.save_setlist), ("Save as...", self.save_as)]:
+            ctk.CTkButton(edit, text=text, command=cmd, width=110).pack(side="left", padx=4, pady=6)
+
+        run = ctk.CTkFrame(self); run.pack(fill="x", padx=12, pady=(4, 12))
+        self.start_button = ctk.CTkButton(run, text="Start", width=110, command=self.toggle, fg_color="#2e8b57")
+        self.start_button.pack(side="left", padx=4, pady=6)
+        self.status = ctk.CTkLabel(run, text="Stopped.", text_color="gray", anchor="w", justify="left")
+        self.status.pack(side="left", padx=10, fill="x", expand=True)
+
+        self.fill_ports()
+        last = self.app.settings.get("setlist_file")
+        if last and os.path.exists(last):
+            self.load(last)
+        self.refresh_rows()
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.after(100, self._poll_events)
+
+    # --- ports ---------------------------------------------------------------
+    def input_choices(self):
+        ins, _ = self.app.list_ports()
+        names = [n for n in ins if not is_sysex_port(n)]
+        if sys.platform != "win32":
+            names.insert(0, self.VIRTUAL)       # rtmidi cannot create virtual ports on Windows
+        return names
+
+    def fill_ports(self):
+        names = self.input_choices()
+        self.in_menu.configure(values=names or ["(no MIDI input: on Windows install loopMIDI)"])
+        saved = self.app.settings.get("setlist_input")
+        self.in_var.set(saved if saved in names else (names[0] if names else "(no MIDI input: on Windows install loopMIDI)"))
+
+    def set_channel(self, value):
+        self.setlist.channel = 0 if value == "Any" else int(value)
+
+    # --- list ------------------------------------------------------------------
+    def refresh_rows(self):
+        for w in self.rows.winfo_children():
+            w.destroy()
+        if not self.setlist.entries:
+            ctk.CTkLabel(self.rows, text="Empty setlist. Add a preset file (live) or a stored preset for each Program Change.",
+                         text_color="gray").pack(padx=8, pady=20)
+        current = self.player.current if self.player else None
+        for e in self.setlist.entries:
+            row = ctk.CTkFrame(self.rows, fg_color="#1f4f7a" if e is current else "transparent")
+            row.pack(fill="x", pady=2)
+            ctk.CTkLabel(row, text=f"PC {e.program:>3}", width=60, anchor="w", font=ctk.CTkFont(weight="bold")).pack(side="left", padx=6)
+            ctk.CTkLabel(row, text=e.label or "-", width=150, anchor="w").pack(side="left", padx=4)
+            ctk.CTkLabel(row, text=e.describe(), anchor="w", text_color="gray70").pack(side="left", padx=4, fill="x", expand=True)
+            ctk.CTkButton(row, text="Remove", width=64, fg_color="gray30", command=lambda p=e.program: self.remove(p)).pack(side="right", padx=3)
+            ctk.CTkButton(row, text="Edit", width=50, fg_color="gray30", command=lambda x=e: self.edit_entry(x)).pack(side="right", padx=3)
+            ctk.CTkButton(row, text="Try", width=50, command=lambda p=e.program: self.try_entry(p)).pack(side="right", padx=3)
+        name = os.path.basename(self.setlist.path) if self.setlist.path else "New setlist"
+        self.title_label.configure(text=f"{name}  ({len(self.setlist.entries)} layouts)")
+        self.chan_var.set("Any" if not self.setlist.channel else str(self.setlist.channel))
+
+    def add_entry(self):
+        SetlistEntryDialog(self, self.setlist, on_done=self.refresh_rows)
+
+    def edit_entry(self, entry):
+        SetlistEntryDialog(self, self.setlist, entry, on_done=self.refresh_rows)
+
+    def remove(self, program):
+        self.setlist.remove(program); self.refresh_rows()
+
+    def add_current(self):
+        """Save the preset open in the editor as a .syx and add it to the setlist."""
+        data = self.app.preset.sysex_data
+        if not data or not is_preset_dump(bytes(data)):
+            messagebox.showinfo("Setlist", "Open a preset in the editor first (from the keyboard or a file).", parent=self); return
+        name = self.app.preset.get_preset_name() or "layout"
+        path = filedialog.asksaveasfilename(parent=self, title="Save the layout for the setlist", defaultextension=".syx",
+                                            initialdir=self.setlist.base_dir(), initialfile=f"{name}.syx",
+                                            filetypes=[("SysEx files", "*.syx")])
+        if not path: return
+        with open(path, "wb") as fh:
+            fh.write(bytes(data))
+        program = self.setlist.next_free_program()
+        if program is None:
+            messagebox.showerror("Setlist", "All 128 programs are used.", parent=self); return
+        self.setlist.add(Entry(program, name, "live", self.setlist.relative(path)))
+        self.refresh_rows()
+
+    def load(self, path):
+        try:
+            self.setlist = Setlist.load(path)
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Setlist", f"Cannot open {os.path.basename(path)}:\n{e}", parent=self); return False
+        problems = self.setlist.check_files()
+        if problems:
+            messagebox.showwarning("Setlist", "Some layouts cannot be loaded:\n\n" + "\n".join(problems[:10]), parent=self)
+        self.remember(setlist_file=self.setlist.path)
+        if self.player: self.player.setlist = self.setlist
+        return True
+
+    def open_setlist(self):
+        path = filedialog.askopenfilename(parent=self, filetypes=[("Setlist", "*.json"), ("All files", "*.*")])
+        if path and self.load(path):
+            self.refresh_rows()
+
+    def save_setlist(self):
+        if not self.setlist.path: return self.save_as()
+        self._save(self.setlist.path)
+
+    def save_as(self):
+        path = filedialog.asksaveasfilename(parent=self, defaultextension=".json", filetypes=[("Setlist", "*.json")],
+                                            initialfile="setlist.json")
+        if path: self._save(path)
+
+    def _save(self, path):
+        try:
+            self.setlist.save(path)
+        except OSError as e:
+            messagebox.showerror("Setlist", f"Cannot save: {e}", parent=self); return
+        self.remember(setlist_file=self.setlist.path)
+        self.refresh_rows()
+
+    def remember(self, **values):
+        self.app.settings.update(values)
+        try: save_json(os.path.join(self.app.config_dir, SETTINGS_FILE), self.app.settings)
+        except OSError: pass
+
+    # --- run ---------------------------------------------------------------------
+    def send(self, messages):
+        """Worker thread: write the SysEx to the keyboard's 4th port (kept open while running)."""
+        with self.out_lock:
+            port, opened_here = self.midi_out, False
+            if port is None:                     # "Try" while stopped: open the output just for this
+                port = rtmidi.MidiOut(); outs = port.get_ports()
+                if self.app.midi_out_name not in outs:
+                    raise RuntimeError("MPK keyboard output port not found")
+                port.open_port(outs.index(self.app.midi_out_name)); opened_here = True
+            try:
+                for i, msg in enumerate(messages):
+                    port.send_message(msg)
+                    if i < len(messages) - 1:
+                        time.sleep(SETLIST_GAP)   # same pause as Send live: the keyboard needs it
+            finally:
+                if opened_here:
+                    port.close_port()
+
+    def on_event(self, kind, what, detail):
+        self.events.put((kind, what, detail, time.monotonic()))
+
+    def _poll_events(self):
+        try:
+            while True:
+                kind, what, detail, _ = self.events.get_nowait()
+                if kind == "applied":
+                    log.info("Setlist: PC %d -> %s", what.program, what.describe())
+                    self.status.configure(text=f"PC {what.program}: {what.label or what.describe()} is on the keyboard", text_color="#3fbf3f")
+                    self.refresh_rows()
+                elif kind == "unknown":
+                    self.status.configure(text=f"PC {what} is not in the setlist: keyboard unchanged", text_color="orange")
+                elif kind == "error":
+                    log.warning("Setlist: PC %d failed: %s", what.program, detail)
+                    self.status.configure(text=f"PC {what.program} failed: {detail}", text_color="#ff6b6b")
+        except queue.Empty:
+            pass
+        if self.winfo_exists():
+            self.after(100, self._poll_events)
+
+    def try_entry(self, program):
+        if self.app.sending is not None or self.app.listen_port is not None:
+            messagebox.showinfo("Setlist", "Wait for the current Get or Send to finish.", parent=self); return
+        if not self.app.midi_out_name: self.app.detect_ports()
+        if not self.app.midi_out_name:
+            messagebox.showerror("Setlist", "MPK keyboard output port not found.", parent=self); return
+        (self.player or SetlistPlayer(self.setlist, self.send, self.on_event)).request(program)
+
+    def toggle(self):
+        if self.player: self.stop()
+        else: self.start()
+
+    def start(self):
+        if rtmidi is None:
+            messagebox.showerror("Setlist", "python-rtmidi is not installed.", parent=self); return
+        if self.app.sending is not None or self.app.listen_port is not None:
+            messagebox.showinfo("Setlist", "Wait for the current Get or Send to finish.", parent=self); return
+        if not self.setlist.entries:
+            messagebox.showinfo("Setlist", "Add at least one layout first.", parent=self); return
+        if not self.app.midi_out_name: self.app.detect_ports()
+        if not self.app.midi_out_name:
+            messagebox.showerror("Setlist", "MPK keyboard output port not found.", parent=self); return
+        source = self.in_var.get()
+        if source != self.VIRTUAL and is_sysex_port(source):
+            messagebox.showerror("Setlist", "This is the keyboard's SysEx port: choose the port your DAW sends to.", parent=self); return
+        try:
+            mo = rtmidi.MidiOut(); outs = mo.get_ports()
+            if self.app.midi_out_name not in outs:
+                raise RuntimeError(f"'{self.app.midi_out_name}' not found")
+            mo.open_port(outs.index(self.app.midi_out_name)); self.midi_out = mo
+            mi = rtmidi.MidiIn()
+            mi.ignore_types(sysex=True, timing=True, active_sense=True)
+            if source == self.VIRTUAL:
+                mi.open_virtual_port(VIRTUAL_PORT_NAME)
+            else:
+                ins = mi.get_ports()
+                if source not in ins:
+                    raise RuntimeError(f"input '{source}' not found")
+                mi.open_port(ins.index(source))
+            self.midi_in = mi
+        except Exception as e:
+            log.exception("Setlist: cannot start")
+            self._close_ports()
+            self.app._open_error(source if self.midi_out else self.app.midi_out_name, e); return
+        self.player = SetlistPlayer(self.setlist, self.send, self.on_event)
+        self.midi_in.set_callback(lambda event, _: self.player and self.player.handle_midi(event[0]))
+        self.remember(setlist_input=source)
+        log.info("Setlist: started, listening on %r, sending to %r", source, self.app.midi_out_name)
+        self.app.set_setlist_running(True)
+        self.start_button.configure(text="Stop", fg_color="#b03a3a")
+        self.status.configure(text=f"Listening on {source}. Send a Program Change from your DAW.", text_color="#4aa8ff")
+        self.in_menu.configure(state="disabled")
+
+    def stop(self):
+        self.player = None
+        self._close_ports()
+        self.app.set_setlist_running(False)
+        self.start_button.configure(text="Start", fg_color="#2e8b57")
+        self.status.configure(text="Stopped.", text_color="gray")
+        self.in_menu.configure(state="normal")
+        log.info("Setlist: stopped")
+        self.refresh_rows()
+
+    def _close_ports(self):
+        mi, mo, self.midi_in, self.midi_out = self.midi_in, self.midi_out, None, None
+
+        def close():
+            for port in (mi, mo):
+                if port is None: continue
+                try:
+                    if port is mi: port.cancel_callback()
+                    port.close_port()
+                except Exception:
+                    log.exception("Setlist: error closing a port")
+        # Closing can hang in the Windows driver: never on the GUI thread.
+        threading.Thread(target=close, daemon=True).start()
+
+    def close(self):
+        if self.player: self.stop()
+        self.app.setlist_window = None
         self.destroy()
 
 
@@ -694,6 +1052,8 @@ class App(ctk.CTk):
         self.assembler = SysexAssembler()
         self._poll_job = self._rescan_job = None
         self.view = None
+        self.setlist_window = None
+        self.setlist_running = False
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
@@ -701,7 +1061,8 @@ class App(ctk.CTk):
         top = ctk.CTkFrame(self); top.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 4))
         for text, cmd in [("Load from File...", self.load_preset_from_file), ("Save to File...", self.save_preset_to_file),
                           ("Preset Info", self.edit_preset_info), ("Set Pads", self.open_pad_mapper),
-                          ("Set MIDI Chn", self.open_channel_mapper), ("Clone Bank", self.open_bank_cloner)]:
+                          ("Set MIDI Chn", self.open_channel_mapper), ("Clone Bank", self.open_bank_cloner),
+                          ("Setlist...", self.open_setlist)]:
             ctk.CTkButton(top, text=text, command=cmd, width=110).pack(side="left", padx=4, pady=6)
         self.preset_label = ctk.CTkLabel(top, text="No preset loaded", font=ctk.CTkFont(size=14, weight="bold"))
         self.preset_label.pack(side="left", padx=16, pady=6)
@@ -832,7 +1193,29 @@ class App(ctk.CTk):
     # MIDI on Windows: the MPK249's 4th port must not have its input and its output
     # open at the same time (the app stops responding). So each operation opens only
     # the port it needs, and the input is closed in the background before a Send.
+    def _enable_midi_buttons(self):
+        state = "disabled" if self.setlist_running else "normal"
+        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button):
+            b.configure(state=state)
+
+    def set_setlist_running(self, on):
+        """While the setlist runs it owns the keyboard's output port: Get and Send wait."""
+        self.setlist_running = on
+        self._enable_midi_buttons()
+        if on:
+            self.show_status("Setlist running: Get and Send are paused until you press Stop.", "#4aa8ff")
+        else:
+            self.set_ports(self.midi_in_name, self.midi_out_name)
+
+    def open_setlist(self):
+        if self.setlist_window is not None and self.setlist_window.winfo_exists():
+            self.setlist_window.lift(); self.setlist_window.focus_force(); return
+        if rtmidi is not None and not (self.midi_in_name or self.midi_out_name):
+            self.detect_ports()
+        self.setlist_window = SetlistWindow(self)
+
     def get_preset_from_keyboard(self):
+        if self.setlist_running: return
         log.info("Get: button pressed")
         if self.listen_port is not None or self.sending is not None: return
         if not self.midi_in_name: self.detect_ports()
@@ -886,7 +1269,7 @@ class App(ctk.CTk):
             self.input_closed.clear()
             threading.Thread(target=self._close_input, args=(port,), daemon=True).start()
         if self.sending is None:
-            self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal"); self.get_live_button.configure(state="normal")
+            self._enable_midi_buttons()
         self.cancel_button.pack_forget()
         self.set_ports(self.midi_in_name, self.midi_out_name)
 
@@ -944,6 +1327,7 @@ class App(ctk.CTk):
     # Reads the active preset's RAM with SysEx 0x21. Unlike Get, this needs MIDIIN4 and
     # MIDIOUT4 open together for a moment (send a request, read the answer).
     def get_live(self):
+        if self.setlist_running: return
         log.info("Get live: button pressed")
         if self.listen_port is not None or self.sending is not None: return
         if not (self.midi_in_name and self.midi_out_name): self.detect_ports()
@@ -1017,6 +1401,7 @@ class App(ctk.CTk):
 
     # --- send --------------------------------------------------------------
     def send_preset_to_keyboard(self):
+        if self.setlist_running: return
         log.info("Send: button pressed (sending=%s, listening=%s)", self.sending is not None, self.listen_port is not None)
         if self.sending is not None or self.listen_port is not None: return
         if not self.preset.sysex_data:
@@ -1060,6 +1445,7 @@ class App(ctk.CTk):
     def send_live(self):
         """Write the preset into the RAM of the keyboard's active preset: the change is
         immediate and nothing is saved (re-selecting the preset brings back the stored one)."""
+        if self.setlist_running: return
         log.info("Send live: button pressed")
         if self.sending is not None or self.listen_port is not None: return
         if not self.preset.sysex_data:
@@ -1127,7 +1513,7 @@ class App(ctk.CTk):
                     job["logged"] = True; log.warning("Send: driver still busy after 5 s")
             self.after(200, self._send_check, name, num); return
         self.sending = None
-        self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal"); self.get_live_button.configure(state="normal")
+        self._enable_midi_buttons()
         if job["error"] is not None:
             self.set_ports(self.midi_in_name, self.midi_out_name)
             if not job.get("opened"):
@@ -1386,6 +1772,7 @@ class App(ctk.CTk):
         log.info("Closing")
         faulthandler.cancel_dump_traceback_later()
         if self.listen_port is not None: self.stop_listening()
+        if self.setlist_window is not None and self.setlist_window.winfo_exists(): self.setlist_window.close()
         self.destroy()
         if sys.platform == "win32":
             # Do not wait for MIDI port destructors, which can hang in the Windows driver;
