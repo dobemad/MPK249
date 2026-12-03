@@ -137,3 +137,19 @@ def test_diagnostics_window(app):
     text = app.diagnostics_text()
     assert "MIDIOUT4 (MPK249) 4" in text and "Log file" in text
     w = app.g.DiagnosticsWindow(app); pump(app, 0.3); w.destroy()
+
+
+def test_drawing_and_photo(app):
+    """The keyboard is drawn by default; the corner switch shows the photo and back, and is remembered."""
+    app.load_preset_from_data(make_dump(number=7))
+    v = app.view
+    assert v.style == "vector"
+    assert v.itemcget("lcd0", "text") == "Preset 7"
+    assert any(v.type(i) == "oval" for i, (g, _) in v.items.items() if g == "knobs")
+    app.toggle_keyboard_style(); pump(app, 0.2)
+    assert v.style == "photo" and v.find_withtag("bg") and not v.find_withtag("lcd")
+    assert app.settings["keyboard_style"] == "photo"
+    app.toggle_keyboard_style(); pump(app, 0.2)
+    assert v.style == "vector" and v.find_withtag("lcd")
+    assert len(v.find_withtag("box")) == 8 + 8 + 8 + 16 + 4 + 3 + 5
+    assert not app.errors

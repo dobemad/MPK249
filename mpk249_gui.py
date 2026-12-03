@@ -3,8 +3,8 @@
 
 Run from source:  pip install customtkinter pillow python-rtmidi
                   python mpk249_gui.py
-Keep mpk2_preset.py, mpk2_midi.py, mpk2_layout.py, layout.json and
-keyboard.jpg in the same folder.
+Keep mpk2_preset.py, mpk2_midi.py, mpk2_layout.py, mpk2_vector.py, layout.json
+and keyboard.jpg in the same folder.
 """
 import faulthandler
 import logging
@@ -34,6 +34,7 @@ from mpk2_preset import (MPK2Preset, tail_is_blank, repair_tail, note_map, color
 from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS
 from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json, save_json,
                          SETTINGS_FILE)
+import mpk2_vector
 
 APP_VERSION = "2.0.0"
 APP_TITLE = f"AKAI MPK249 Visual Preset Editor {APP_VERSION}"
@@ -418,16 +419,21 @@ class ControlEditor(ctk.CTkToplevel):
 
 
 # ---------------------------------------------------------------------------
-# Keyboard view: picture and boxes on one canvas, one scale factor
+# Keyboard view: drawing (or picture) and boxes on one canvas, one scale factor
 # ---------------------------------------------------------------------------
 class KeyboardView(tk.Canvas):
     GROUPS = ["knobs", "faders", "switches", "pads", "pad_banks", "control_banks", "daw"]
+    BOX_SHAPES = ("rectangle", "oval")
 
-    def __init__(self, parent, image, layout, on_click, describe, on_status):
+    def __init__(self, parent, image, layout, on_click, describe, on_status, style="vector", display=None):
         super().__init__(parent, highlightthickness=0, bg="#1e1e1e", bd=0)
         self.layout = layout
         vx, vy, vw, vh = layout.view
-        self.image = image.crop((vx, vy, vx + vw, vy + vh))
+        # The photo is optional: without it the keyboard is drawn as vector graphics.
+        self.image = image.crop((vx, vy, vx + vw, vy + vh)) if image is not None else None
+        self.style = style if self.image is not None else "vector"
+        self.display = display          # () -> (line1, line2) shown on the drawn display
+        self.on_toggle_style = None     # set by the app: the "Photo / Drawing" switch in the corner
         self.on_click, self.describe, self.on_status = on_click, describe, on_status
         self.font_family = tkfont.nametofont("TkDefaultFont").actual("family")
         self.scale_factor, self.off_x, self.off_y = 1.0, 0.0, 0.0
@@ -461,19 +467,78 @@ class KeyboardView(tk.Canvas):
         cw, ch = max(self.winfo_width(), 50), max(self.winfo_height(), 50)
         iw, ih = self.layout.view[2:]
         self.scale_factor, self.off_x, self.off_y = fit(iw, ih, cw, ch)
-        size = (max(1, round(iw * self.scale_factor)), max(1, round(ih * self.scale_factor)))
-        if self._photo_key != size:
-            self._photo = ImageTk.PhotoImage(self.image.resize(size, Image.Resampling.LANCZOS))
-            self._photo_key = size
-        log.debug("render canvas %dx%d scale %.3f", cw, ch, self.scale_factor)
+        log.debug("render canvas %dx%d scale %.3f %s", cw, ch, self.scale_factor, self.style)
         self.delete("all"); self.items.clear(); self.hover_key = None
-        self.create_image(round(self.off_x), round(self.off_y), image=self._photo, anchor="nw", tags=("bg",))
+        if self.style == "photo":
+            size = (max(1, round(iw * self.scale_factor)), max(1, round(ih * self.scale_factor)))
+            if self._photo_key != size:
+                self._photo = ImageTk.PhotoImage(self.image.resize(size, Image.Resampling.LANCZOS))
+                self._photo_key = size
+            self.create_image(round(self.off_x), round(self.off_y), image=self._photo, anchor="nw", tags=("bg",))
+        else:
+            self._draw_vector()
         for group in self.GROUPS:
             for key, x, y, w, h in self.layout.boxes(group):
                 self._draw_box(group, key, x, y, w, h)
         if self.calibrating:
             self._draw_calibration_help()
+        else:
+            self._draw_style_switch(cw, ch)
         self.refresh()
+
+    def set_style(self, style):
+        if self.image is None: style = "vector"
+        if style != self.style:
+            self.style = style
+            self.render()
+
+    def _draw_vector(self):
+        """The keyboard as vector shapes from mpk2_vector, scaled like the boxes."""
+        s = self.scale_factor
+        pts = lambda flat: [c for i in range(0, len(flat), 2) for c in self.to_screen(flat[i], flat[i + 1])]
+        lw = lambda w: max(1, round(w * s)) if w else 0
+        for shape in mpk2_vector.shapes(self.layout):
+            kind = shape[0]
+            if kind == "rect":
+                _, x1, y1, x2, y2, fill, outline, width = shape
+                self.create_rectangle(*pts([x1, y1, x2, y2]), fill=fill, outline=outline, width=lw(width), tags=("bg",))
+            elif kind == "round":
+                _, x1, y1, x2, y2, r, fill, outline, width = shape
+                self.create_polygon(pts(mpk2_vector.rounded_points(x1, y1, x2, y2, r)), smooth=True,
+                                    fill=fill, outline=outline, width=lw(width), tags=("bg",))
+            elif kind == "oval":
+                _, x1, y1, x2, y2, fill, outline, width = shape
+                self.create_oval(*pts([x1, y1, x2, y2]), fill=fill, outline=outline, width=lw(width), tags=("bg",))
+            elif kind == "line":
+                _, flat, colour, width = shape
+                self.create_line(pts(flat), fill=colour, width=lw(width), tags=("bg",))
+            elif kind == "text":
+                _, x, y, text, size, colour, anchor, bold = shape
+                if size * s < 4.5: continue               # too small to read: leave it out, do not overlap
+                font = (self.font_family, -max(5, round(size * s))) + (("bold",) if bold else ())
+                self.create_text(*self.to_screen(x, y), text=text, fill=colour, font=font, anchor=anchor, tags=("bg",))
+        x1, y1, x2, y2 = mpk2_vector.DISPLAY
+        for i in range(2):
+            self.create_text(*self.to_screen(x1 + 7, y1 + 15 + i * 22), text="", anchor="w", fill=mpk2_vector.LCD_TEXT,
+                             font=("Courier", -max(7, round(12 * s)), "bold"), tags=("bg", "lcd", f"lcd{i}"))
+
+    def _draw_style_switch(self, cw, ch):
+        """Small "Photo / Drawing" switch in the bottom right corner (no room left in the toolbars)."""
+        if self.image is None or not self.on_toggle_style: return
+        text = "Show photo" if self.style == "vector" else "Show drawing"
+        t = self.create_text(cw - 12, ch - 8, text=text, anchor="se", fill="#cfcfcf",
+                             font=(self.font_family, -12), tags=("switch",))
+        x1, y1, x2, y2 = self.bbox(t)
+        r = self.create_rectangle(x1 - 8, y1 - 4, x2 + 8, y2 + 4, fill="#333333", outline="#555555", tags=("switch",))
+        self.tag_lower(r, t)
+        self.tag_bind("switch", "<ButtonPress-1>", lambda e: self.on_toggle_style())
+        self.tag_bind("switch", "<Enter>", lambda e: self.configure(cursor="hand2"))
+        self.tag_bind("switch", "<Leave>", lambda e: self.configure(cursor=""))
+
+    def _refresh_display(self):
+        if self.style != "vector" or not self.display: return
+        for i, line in enumerate(self.display()):
+            self.itemconfigure(f"lcd{i}", text=line)
 
     def _font(self, px):
         return (self.font_family, -max(7, round(px * self.scale_factor)))   # negative = pixels, same on every OS
@@ -481,7 +546,9 @@ class KeyboardView(tk.Canvas):
     def _draw_box(self, group, key, x, y, w, h):
         x1, y1 = self.to_screen(x, y); x2, y2 = self.to_screen(x + w, y + h)
         tags = ("hs", f"g:{group}", f"k:{group}:{key}")
-        rect = self.create_rectangle(x1, y1, x2, y2, fill=BOX_FILL, outline=BOX_OUTLINE, width=1, tags=tags + ("box",))
+        # On the drawing the knobs are round, like the real ones.
+        make = self.create_oval if group == "knobs" and self.style == "vector" else self.create_rectangle
+        rect = make(x1, y1, x2, y2, fill=BOX_FILL, outline=BOX_OUTLINE, width=1, tags=tags + ("box",))
         self.items[rect] = (group, key)
         if group == "faders":
             fs = self._font(9)
@@ -495,10 +562,11 @@ class KeyboardView(tk.Canvas):
 
     def refresh(self):
         """Update texts and colours from the preset without moving anything."""
+        self._refresh_display()
         for item, (group, key) in list(self.items.items()):
             info = self.describe(group, key)
             kind = self.type(item)
-            if kind == "rectangle":
+            if kind in self.BOX_SHAPES:
                 if self.calibrating:
                     self.itemconfigure(item, fill=info.get("fill", BOX_FILL), outline=CALIB_OUTLINE,
                                        width=3 if group == self.selected_group else 1)
@@ -543,7 +611,7 @@ class KeyboardView(tk.Canvas):
             info = self.describe(group, name)
             if "fill" in info: continue          # coloured boxes (pads, banks) keep their colour
             for item in self.find_withtag(f"k:{group}:{name}"):
-                if self.type(item) == "rectangle":
+                if self.type(item) in self.BOX_SHAPES:
                     self.itemconfigure(item, fill=BOX_HOVER if on else BOX_FILL)
         want = "hand2" if key else ""
         if str(self.cget("cursor")) != want:
@@ -662,15 +730,21 @@ class App(ctk.CTk):
         self.status_label.pack(side="left", padx=10, pady=6, fill="x", expand=True)
 
         try:
-            image = Image.open(resource_path("keyboard.jpg")).convert("RGB")
             self.layout, self.layout_is_custom = Layout.load(self.config_dir)
-            if image.size != tuple(self.layout.image_size):
-                # A different picture: stretch-free resize to the size the layout was made for.
-                image = image.resize(tuple(self.layout.image_size), Image.Resampling.LANCZOS)
-            self.view = KeyboardView(self, image, self.layout, self.on_hotspot, self.describe, self.show_status)
+            try:
+                image = Image.open(resource_path("keyboard.jpg")).convert("RGB")
+                if image.size != tuple(self.layout.image_size):
+                    # A different picture: stretch-free resize to the size the layout was made for.
+                    image = image.resize(tuple(self.layout.image_size), Image.Resampling.LANCZOS)
+            except (FileNotFoundError, OSError, ValueError) as e:
+                log.info("No keyboard photo (%s): only the drawing is available", e)
+                image = None
+            self.view = KeyboardView(self, image, self.layout, self.on_hotspot, self.describe, self.show_status,
+                                     style=self.settings.get("keyboard_style", "vector"), display=self.display_lines)
+            self.view.on_toggle_style = self.toggle_keyboard_style
             self.view.grid(row=2, column=0, sticky="nsew", padx=10, pady=(4, 10))
         except (FileNotFoundError, OSError, ValueError, KeyError, TypeError) as e:
-            ctk.CTkLabel(self, text=f"Cannot load keyboard.jpg / layout.json: {e}", text_color="orange",
+            ctk.CTkLabel(self, text=f"Cannot load layout.json: {e}", text_color="orange",
                          font=ctk.CTkFont(size=16)).grid(row=2, column=0, sticky="nsew")
 
         self._initial_geometry()
@@ -1069,6 +1143,22 @@ class App(ctk.CTk):
             return
         loaded = " and loaded" if job["select"] else ""
         self.show_status(f"Preset '{name}' sent to slot #{num}{loaded} on {job['port_name']} ({took:.1f} s).", "#3fbf3f")
+
+    # --- drawing or photo ----------------------------------------------------------
+    def toggle_keyboard_style(self):
+        if not self.view or self.view.image is None: return
+        self.view.set_style("photo" if self.view.style == "vector" else "vector")
+        self.settings["keyboard_style"] = self.view.style
+        try: save_json(os.path.join(self.config_dir, SETTINGS_FILE), self.settings)
+        except OSError as e: log.warning("Cannot save settings: %s", e)
+
+    def display_lines(self):
+        if not self.preset.sysex_data:
+            return mpk2_vector.display_lines("", None)
+        try:
+            return mpk2_vector.display_lines(self.preset.get_preset_name(), self.preset.get_preset_number())
+        except (IndexError, KeyError, ValueError):
+            return mpk2_vector.display_lines("", None)
 
     # --- calibration -----------------------------------------------------------
     def toggle_calibration(self):
