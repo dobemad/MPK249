@@ -42,13 +42,6 @@ xattr -dr com.apple.quarantine /Applications/mpk249_gui.app
 - "Send to Keyboard" asks for confirmation and tells you which slot (1-30) will be overwritten. Files that are not a single-preset dump are refused.
 - Preset Info: name and number in one dialog.
 
-## Setlist mode (new)
-
-Change the keyboard layout from your DAW, on stage or in the studio: a Program Change from
-Ableton, Bitwig, Logic, Reaper, MainStage or Gig Performer puts a layout on the keyboard at
-once (knobs, faders, pads, pad colours and the name on the screen). Press **Setlist...**.
-Set up and Ableton steps: [docs/setlist.md](docs/setlist.md).
-
 ## Known Bugs
 
 ~~When using the Preset Info button to change the name and the preset number, the number you type in are 0-29 intead of 1-30.~~
@@ -105,8 +98,6 @@ Set all parameters for switches
 Set all parameters for the 4 daw buttons
 
 Bulk functions (midi channels, note settings, etc.)
-
-Setlist mode: layouts on the fly from a DAW Program Change
 
 ### Missing:
 Transport 

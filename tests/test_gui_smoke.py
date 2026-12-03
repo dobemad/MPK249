@@ -17,14 +17,14 @@ if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
 
 from conftest import make_dump  # noqa: E402
 
-INS = ["MPK249 0", "MIDIIN2 (MPK249) 1", "MIDIIN3 (MPK249) 2", "MIDIIN4 (MPK249) 3", "loopMIDI Port 4"]
+INS = ["MPK249 0", "MIDIIN2 (MPK249) 1", "MIDIIN3 (MPK249) 2", "MIDIIN4 (MPK249) 3"]
 OUTS = ["Microsoft GS Wavetable Synth 0", "MPK249 1", "MIDIOUT2 (MPK249) 2", "MIDIOUT3 (MPK249) 3", "MIDIOUT4 (MPK249) 4"]
 
 
 class FakeDriver:
     def __init__(self):
         self.state = {"in": 0, "out": 0, "both": False}
-        self.inputs, self.sent, self.opened_inputs = [], [], []
+        self.inputs, self.sent = [], []
         drv = self
 
         class MidiIn:
@@ -32,15 +32,9 @@ class FakeDriver:
             def get_ports(self): return INS
             def ignore_types(self, **k): pass
             def open_port(self, i):
-                self.name = INS[i]; drv.opened_inputs.append(self.name)
-                if "MIDIIN4" not in self.name: return       # another port (loopMIDI): not the keyboard's
                 drv.state["in"] += 1; drv.state["both"] |= drv.state["out"] > 0
-            def open_virtual_port(self, name): self.name = name; drv.opened_inputs.append(name)
-            def set_callback(self, cb): self.callback = cb
-            def cancel_callback(self): self.callback = None
             def get_message(self): return (self.queue.pop(0), 0.0) if self.queue else None
-            def close_port(self):
-                if "MIDIIN4" in getattr(self, "name", ""): drv.state["in"] -= 1
+            def close_port(self): drv.state["in"] -= 1
 
         class MidiOut:
             def get_ports(self): return OUTS
@@ -158,43 +152,4 @@ def test_drawing_and_photo(app):
     app.toggle_keyboard_style(); pump(app, 0.2)
     assert v.style == "vector" and v.find_withtag("lcd")
     assert len(v.find_withtag("box")) == 8 + 8 + 8 + 16 + 4 + 3 + 5
-    assert not app.errors
-
-
-def test_setlist_program_change_loads_layouts(app, tmp_path):
-    """A Program Change on loopMIDI writes the layout to MIDIOUT4; MIDIIN4 is never opened."""
-    from mpk2_setlist import Setlist, Entry
-    import shutil
-    shutil.copy(os.path.join(os.path.dirname(__file__), "data", "preset01.syx"), tmp_path / "verse.syx")
-    s = Setlist(path=str(tmp_path / "show.json"))
-    s.add(Entry(1, "Verse", "live", file="verse.syx", display="VERSE"))
-    s.add(Entry(2, "Drop", "slot", slot=12))
-    s.save(str(tmp_path / "show.json"))
-
-    app.open_setlist(); pump(app, 0.3)
-    w = app.setlist_window
-    assert w.load(str(tmp_path / "show.json")); w.refresh_rows()
-    assert "MIDIIN4 (MPK249) 3" not in w.input_choices()
-    w.in_var.set("loopMIDI Port 4")
-    w.start(); pump(app, 0.2)
-    assert app.setlist_running and app.get_button.cget("state") == "disabled"
-    port = app.driver.inputs[-1]
-    assert port.name == "loopMIDI Port 4"
-
-    port.callback(([0xC0, 0], 0.0), None)            # PC 1: live layout
-    assert wait_for(app, lambda: len(app.driver.sent) >= 24)
-    assert all(m[4] == 0x31 for m in app.driver.sent)
-    assert app.driver.sent[0][10:18] == b"VERSE   "
-    app.driver.sent.clear()
-    port.callback(([0xC0, 1], 0.0), None)            # PC 2: stored preset 12
-    assert wait_for(app, lambda: app.driver.sent)
-    assert app.driver.sent[0] == bytes([0xF0, 0x47, 0x00, 0x24, 0x30, 0x00, 0x04, 0x01, 0x00, 0x01, 11, 0xF7])
-    pump(app, 0.3)
-    assert "Drop" in w.status.cget("text")
-
-    w.stop(); pump(app, 0.3)
-    assert not app.setlist_running and app.get_button.cget("state") == "normal"
-    assert "MIDIIN4 (MPK249) 3" not in app.driver.opened_inputs
-    assert not app.driver.state["both"]
-    w.close()
     assert not app.errors
