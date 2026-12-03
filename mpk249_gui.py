@@ -28,7 +28,7 @@ try:
 except ImportError:  # the editor still works on files without MIDI
     rtmidi = None
 
-from mpk2_rammap import live_messages, ram_to_dump, read_request, read_global_request, parse_read_answer, RAM_SIZE
+from mpk2_rammap import live_messages, ram_to_dump, default_template, read_request, read_global_request, parse_read_answer, RAM_SIZE
 from mpk2_preset import (MPK2Preset, note_map, color_map, channel_map, key1_map_rev,
                          key2_map_rev, daw_names, note_map_rev)
 from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS
@@ -922,15 +922,10 @@ class App(ctk.CTk):
             self.set_ports(self.midi_in_name, self.midi_out_name)
             messagebox.showerror("MIDI Error", f"Get live failed: {job['error']}\n\nDetails: {LOG_FILE}"); return
         slot = job["slot"]
-        template = self.slot_template(slot)
-        note = ""
+        template, note = self.slot_template(slot), ""
         if template is None:
-            cur = bytes(self.preset.sysex_data) if self.preset.sysex_data else b""
-            if is_preset_dump(cur):
-                template, note = cur, " Preset-wide settings (channel, octave, arp...) taken from the open preset: do a normal Get once for this slot to have the real ones."
-            else:
-                messagebox.showinfo("Get live", f"Do a normal 'Get from Keyboard' of preset #{slot} once: "
-                                    "Get live needs it for the preset-wide settings (channel, octave, arp...)."); return
+            template = default_template()
+            note = " (channel, octave and arpeggiator settings are defaults: a normal Get of this slot brings the real ones)"
         dump = ram_to_dump(job["ram"], template, slot)
         self.load_preset_from_data(dump, remember=False)
         log.info("Get live: preset #%d shown", slot)

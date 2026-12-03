@@ -93,3 +93,20 @@ def parse_read_answer(msg):
     if len(data) != n:
         return None
     return (msg[8] << 7) | msg[9], data
+
+
+# Bytes outside the controls block of a real MPK249 preset (header, preset-wide settings,
+# trailer). Used by Get live when no real dump of the active slot is known yet.
+_DEFAULT_HEAD = bytes.fromhex(
+    "f0470024100c0b1e546573742020202000007801040132320000000000000401010024010001007f"
+    "00000000000b007f00000040000000000041000000")
+_DEFAULT_TAIL = bytes.fromhex(
+    "080101323200100f0f0f0f0101010101010101010101010101003b0104000004000104000204000304"
+    "0004040005040006040007f7")
+
+
+def default_template(model_id=0x24):
+    """A full 1555-byte dump with default preset-wide settings (controls all zero)."""
+    t = bytearray(_DEFAULT_HEAD + bytes(1555 - len(_DEFAULT_HEAD) - len(_DEFAULT_TAIL)) + _DEFAULT_TAIL)
+    t[3] = model_id
+    return bytes(t)

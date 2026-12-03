@@ -48,3 +48,11 @@ def test_parse_read_answer():
     ans = [0xF0, 0x47, 0x00, 0x24, 0x31, 0x00, 0x43, 0x40, 0x00, 0x40] + list(range(64)) + [0xF7]
     assert parse_read_answer(ans) == (0x40, bytes(range(64)))
     assert parse_read_answer([0xF0, 0x47, 0x00, 0x24, 0x31, 0x00, 0x03, 0x00, 0x0C, 0x00, 0xF7]) == (0x600, b"")
+
+
+def test_default_template_rebuilds_real_preset():
+    from mpk2_rammap import default_template, ram_to_dump
+    from mpk2_midi import is_preset_dump
+    t = default_template()
+    assert len(t) == 1555 and is_preset_dump(t)
+    assert ram_to_dump(load("preset30_ram.bin"), t, 30) == load("preset30.syx")
