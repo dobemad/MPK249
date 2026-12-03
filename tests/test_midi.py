@@ -72,3 +72,13 @@ def test_assembler_ignores_noise():
     assert a.feed([0xF0, 0x47, 0x00]) == []
     assert a.feed([0x90]) == []                   # aborted
     assert a.feed([0x01, 0xF7]) == []
+
+
+def test_select_preset_message():
+    from mpk2_midi import select_preset_message
+    assert select_preset_message(1) == [0xF0, 0x47, 0x00, 0x24, 0x30, 0x00, 0x04, 0x01, 0x00, 0x01, 0x00, 0xF7]
+    assert select_preset_message(30, 0x25)[3] == 0x25
+    assert select_preset_message(30)[10] == 0x1D
+    import pytest
+    with pytest.raises(ValueError):
+        select_preset_message(0)

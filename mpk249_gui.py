@@ -30,7 +30,7 @@ except ImportError:  # the editor still works on files without MIDI
 
 from mpk2_preset import (MPK2Preset, note_map, color_map, channel_map, key1_map_rev,
                          key2_map_rev, daw_names, note_map_rev)
-from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, MODEL_IDS
+from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS
 from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json, save_json,
                          SETTINGS_FILE)
 
@@ -48,6 +48,7 @@ PAD_COLOR_HEX = {
 BOX_FILL, BOX_HOVER, BOX_OUTLINE = "#2f2f2f", "#4a4a4a", "#8a8a8a"
 BANK_ACTIVE, BANK_INACTIVE = "#337AB7", "#555555"
 CALIB_OUTLINE = "#ffd400"
+LOAD_DELAY = 1.5   # seconds the keyboard needs to store a received preset before it can be selected
 LEGEND = {"ProgramBank": "PGB", "AFTERTOUCH": "AFT", "INC_DEC1": "ID1", "INC_DEC2": "ID2",
           "Keystroke": "KEY", "ProgBank": "PGB"}
 
@@ -641,6 +642,9 @@ class App(ctk.CTk):
         self.get_button.pack(side="left", padx=4, pady=6)
         self.send_button = ctk.CTkButton(midi, text="Send to Keyboard", command=self.send_preset_to_keyboard, width=140)
         self.send_button.pack(side="left", padx=4, pady=6)
+        self.load_after_send_var = ctk.BooleanVar(value=self.settings.get("load_after_send", True))
+        ctk.CTkCheckBox(midi, text="Load after Send", variable=self.load_after_send_var,
+                        command=self.toggle_load_after_send).pack(side="left", padx=8, pady=6)
         self.cancel_button = ctk.CTkButton(midi, text="Cancel", command=self.stop_listening, fg_color="gray", width=80)
         self.calib_button = ctk.CTkButton(midi, text="Align boxes", command=self.toggle_calibration, width=100, fg_color="gray30")
         self.calib_button.pack(side="right", padx=4, pady=6)
@@ -844,8 +848,10 @@ class App(ctk.CTk):
             messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
         num, name = self.preset.get_preset_number(), self.preset.get_preset_name()
         log.info("Send: asking confirmation for preset '%s' #%d", name, num)
+        load = bool(self.load_after_send_var.get())
         if not messagebox.askokcancel("Send to Keyboard", f"Write preset '{name}' into slot #{num} of the keyboard?\n"
-                                                          f"The preset now in slot #{num} will be replaced.", parent=self):
+                                                          f"The preset now in slot #{num} will be replaced."
+                                                          + (f"\nThen preset #{num} becomes the active one." if load else ""), parent=self):
             log.info("Send: cancelled"); return
         log.info("Send: %d bytes, preset '%s' #%d, model byte %02X, to '%s'", len(data), name, num, data[3], self.midi_out_name)
         self.save_debug_copy("last_sent.syx", data)
@@ -856,7 +862,8 @@ class App(ctk.CTk):
                      ": " + ", ".join(f"0x{i:03X} {ref[i]:02X}->{data[i]:02X}" for i in diff[:40]) if diff else " (nothing was edited)")
         # Everything that touches the MIDI driver runs in a worker thread, so the
         # window never freezes, whatever the driver does.
-        self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic()}
+        self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic(),
+                        "select": [select_preset_message(n, data[3]) for n in (num % 30 + 1, num)] if load else []}
         self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled")
         self.show_status(f"Sending '{name}' to slot #{num}...", "#4aa8ff")
         threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, list(data)), daemon=True).start()
@@ -875,6 +882,13 @@ class App(ctk.CTk):
                 raise RuntimeError(f"port '{job['port_name']}' not found")
             port.open_port(outs.index(job["port_name"])); job["opened"] = True; log.info("Send: port open (output only)")
             port.send_message(message); log.info("Send: message sent")
+            if job["select"]:
+                # The keyboard keeps playing the old copy of the preset until it is selected again:
+                # give it time to store the dump, step to the next slot and back to reload it.
+                time.sleep(LOAD_DELAY)
+                for msg in job["select"]:
+                    port.send_message(msg); log.info("Send: select %s", " ".join(f"{b:02X}" for b in msg))
+                    time.sleep(0.3)
         except Exception as e:
             log.exception("Send: error"); job["error"] = e
         finally:
@@ -903,7 +917,8 @@ class App(ctk.CTk):
             return
         took = time.monotonic() - job["start"]
         log.info("Send: finished in %.2f s", took)
-        self.show_status(f"Preset '{name}' sent to slot #{num} on {job['port_name']} ({took:.1f} s).", "#3fbf3f")
+        loaded = " and loaded" if job["select"] else ""
+        self.show_status(f"Preset '{name}' sent to slot #{num}{loaded} on {job['port_name']} ({took:.1f} s).", "#3fbf3f")
 
     # --- calibration -----------------------------------------------------------
     def toggle_calibration(self):
@@ -1088,6 +1103,11 @@ class App(ctk.CTk):
 
     def edit_preset_info(self):
         if self.require_preset(): PresetInfoWindow(self)
+
+    def toggle_load_after_send(self):
+        self.settings["load_after_send"] = bool(self.load_after_send_var.get())
+        try: save_json(os.path.join(self.config_dir, SETTINGS_FILE), self.settings)
+        except OSError: pass
 
     # --- diagnostics -------------------------------------------------------------
     def set_debug(self, on):
