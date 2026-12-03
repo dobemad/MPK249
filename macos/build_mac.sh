@@ -24,10 +24,11 @@ esac
 "$PYTHON" -m venv build/venv-$ARCH
 VENV_PY="build/venv-$ARCH/bin/python"
 "$VENV_PY" -m pip install --upgrade pip
-"$VENV_PY" -m pip install -r macos/requirements-mac.txt
+"$VENV_PY" -m pip install -r requirements-build.txt
+"$VENV_PY" -m pytest -q tests
 
 "$VENV_PY" -m PyInstaller --noconfirm --clean \
-  --distpath "dist/$ARCH" --workpath "build/work-$ARCH" macos/mpk249_gui_mac.spec
+  --distpath "dist/$ARCH" --workpath "build/work-$ARCH" packaging/mpk249_gui.spec
 
 APP="dist/$ARCH/mpk249_gui.app"
 # Every binary in the bundle must run on the oldest macOS we claim to support.

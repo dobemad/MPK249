@@ -8,19 +8,20 @@ _Disclaimer:_ Use of this material can possibly void your warranty, corrupt your
 
 ## GUI Download & Install
 
-If you are not familiar with setting up a python environment you can download the MPK249 version for both Windows and Mac. 
+Version 2.0 is **one app for Windows and Mac**, built automatically by GitHub Actions from the same source code.
+Download the latest version from the [Releases page](https://github.com/dobemad/MPK249/releases/latest):
 
-you can download the Windows executable from this repository [here](https://github.com/dobemad/MPK249/releases/download/v1.1.0/mpk249_v1.1.exe).
+- Windows: `MPK249_Visual_Editor.exe` (no installation, just run it)
+- Mac with Apple Silicon (M1/M2/M3/M4...): `MPK249_Visual_Editor_AppleSilicon.dmg`
+- Mac with Intel processor: `MPK249_Visual_Editor_Intel.dmg`
 
-NEW! you can download the OSx dmg from this repository [here](https://github.com/dobemad/MPK249/releases/download/V1.1.0mac/MPK249_Visual_Editor.dmg).
+To know which Mac version you need, click the Apple logo > About This Mac: if it says "Chip Apple M..." use Apple Silicon, if it says "Processor ... Intel" use Intel. Both run on macOS 12 Monterey and newer.
 
-The Mac app comes in two versions: **Apple Silicon** (M1/M2/M3/M4...) and **Intel**. To know which one you need, click the Apple logo > About This Mac: if it says "Chip Apple M..." use Apple Silicon, if it says "Processor ... Intel" use Intel. Both run on macOS 12 Monterey and newer.
-(The first 1.1.0 dmg only worked on Apple Silicon Macs with macOS 15 Sequoia or newer.)
+The apps are not signed (no paid Apple / Microsoft developer certificate), so the first time you open them you get a security warning:
 
-If your Mac is blocking the app with a security warning, click on the Apple logo
-(top left), System settings, Privacy and Security, scroll down to the security section and click on "open" next to the security warning (This mac has prevented mpk249_gui from running).
-
-On macOS 12 Monterey: right-click (or Ctrl-click) the app and choose "Open", then "Open" again in the dialog. Or go to Apple logo > System Preferences > Security & Privacy > General and click "Open Anyway".
+- **Windows**: if SmartScreen says "Windows protected your PC", click "More info" and then "Run anyway".
+- **Mac**: if the app is blocked, click on the Apple logo (top left), System Settings, Privacy and Security, scroll down to the security section and click on "Open" next to the warning (This Mac has prevented mpk249_gui from running).
+- **macOS 12 Monterey**: right-click (or Ctrl-click) the app and choose "Open", then "Open" again in the dialog. Or go to Apple logo > System Preferences > Security & Privacy > General and click "Open Anyway".
 
 If macOS says the app "is damaged and can't be opened", open Terminal and run (adjust the path if you put the app elsewhere):
 
@@ -28,34 +29,44 @@ If macOS says the app "is damaged and can't be opened", open Terminal and run (a
 xattr -dr com.apple.quarantine /Applications/mpk249_gui.app
 ```
 
-To build the Mac app yourself, see [macos/build_mac.sh](macos/build_mac.sh).
+## What's new in 2.0
 
-That's all you have to do to run the app hopefully. Latest version of Windows executable adds support to other MPK2 controllers / midi ports
+- One source file for Windows and Mac (`mpk249_gui.py`); the old `mpk249_gui_mac.py` is gone.
+- **The keyboard is found automatically** on both systems (Windows: `MIDIIN4/MIDIOUT4 (MPK249)`, Mac: `MPK249 Remote`), also for MPK225 and MPK261. If it is not found, pick the ports in **MIDI Ports...**: your choice is remembered. If you plug the keyboard in after starting the app, it is picked up within a few seconds.
+- **The boxes always stay on the keyboard picture**: the picture and the boxes are drawn on a single canvas with one scale factor, so the window can be resized freely and looks the same on Windows and Mac, at any screen scaling. The positions are in [layout.json](layout.json), in pixels of `keyboard.jpg`.
+- **Align boxes** (button or F12): if a group of boxes is off on your screen, drag it with the mouse (Shift+drag changes the spacing, arrows nudge it, + / - change the box size) and press S to save. Press R to go back to the original positions.
+- Pads are painted with their **off colour** (fill) and **on colour** (border), and update as soon as you change them.
+- Fixed: "Get from Keyboard" used to send a *write* command (`F0 47 00 24 31 00 01 00 F7`) to the keyboard instead of a dump request. Now it only listens: nothing is sent to the keyboard until you press "Send to Keyboard".
+- "Send to Keyboard" asks for confirmation and tells you which slot (1-30) will be overwritten. Files that are not a single-preset dump are refused.
+- Preset Info: name and number in one dialog.
 
 ## Known Bugs
 
 ~~When using the Preset Info button to change the name and the preset number, the number you type in are 0-29 intead of 1-30.~~
 Fixed: the preset number you type in the Preset Info dialog (1-30) is now the same number shown on the keyboard display.
 
+~~"Get from Keyboard" sends a write command to the keyboard.~~ Fixed in 2.0.
+
 ## GUI Usage
 
-Plug your keyboard before launching the program.
+Plug your keyboard and open the app. The status bar says "Keyboard ready" when the MIDI ports are found.
 
-To load a preset directly from the keyboard click 'Get Presets from Keyboard'
+To load a preset from the keyboard:
 
-Go to your midi keyboad global settings --> Sysex --> Send program
+1. Click **Get from Keyboard**: the app starts listening.
+2. On the keyboard go to GLOBAL --> SysEx --> Send Program.
+3. Pick the preset number you want to edit (do not use the 'All' option) and push the encoder to send the preset to the editor.
 
-Pick the preset number you want to edit (do not use the 'All' option)
-and push the enter knob to send the preset sysex dump to the editor.
+Click on any knob, fader, switch, pad or DAW button to edit it. Use the A/B/C and A/B/C/D buttons on the picture to change bank.
 
-Make your changes. Make sure to save them, then click the 'Send to Keyboard' button.
+When you are done, click **Send to Keyboard**: the preset is written into the slot shown next to its name (change it in Preset Info).
+Reload your preset on the keyboard to see the actual changes.
 
-Reload your preset on the keyboard to see the actual changes
+You can also load/save presets to your computer (.syx files).
 
-You can also load/save presets to your computer.
+On Windows a MIDI port can be used by one program at a time: if the app says it cannot open the port, close Ableton (or disable `MIDIIN4/MIDIOUT4 (MPK249)` in its MIDI preferences) and try again.
 
 Done!
-
 
 ### The actual interface
 ![screenshot](https://github.com/dobemad/MPK249/blob/main/gui-interface.png)
@@ -86,48 +97,38 @@ Keyboard
 Pitchebend / Modwheel
 
 
+## Troubleshooting
+
+Click **Diagnostics** in the app: it shows the app and library versions, the MIDI ports, and the last lines of the log.
+**Copy all** puts everything on the clipboard, ready to paste in an issue; **Open log folder** opens the folder with the log file.
+Tick **Detailed log (debug)** to record every MIDI chunk and mouse/redraw event (the choice is remembered).
+
+The log also records crashes, and if the window stops responding for 8 seconds it writes where the program is stuck.
+Log file: Windows `%APPDATA%\MPK249 Visual Editor\mpk249_editor.log`, Mac `~/Library/Application Support/MPK249 Visual Editor/mpk249_editor.log`.
+
+If **Send** says the preset was sent but the keyboard does not change, turn the MPK249 off and on again.
+After an app crash or an interrupted transfer the keyboard can stop applying incoming presets until it is restarted.
+`last_received.syx` and `last_sent.syx` in the same folder as the log hold the last preset received and sent, to compare them or resend them.
+
 ## Running the source code in your own python environment
 If you prefer running the GUI source code in your python environment, instead of using the executables above.
 
-### Pre-requisites: 
-
-Install python. 
-Note for OSX users: install python via brew, as it contains a working version of the customtkinter library
-
-Then install these dependencies:
+Install Python 3.12 (on Mac use the installer from [python.org](https://www.python.org/downloads/macos/), it includes a working Tk), then:
 
 ```sh
-pip install customtkinter pillow python-rtmidi
-```
-
-Download Akai media images (for the gui)
-
-https://cdn.inmusicbrands.com/akai/attachments/MPK249/MPK249%20-%20Media.zip
-
-And extract MPK249_ortho_10x8_media_01.jpg
-
-NB: On Mac you will have to ~~crop and resize the image to 1058x635~~ use [this file](https://github.com/dobemad/MPK249/blob/main/keyboard.jpg) as it is.
-
-### Running the source code for the GUI in yuor python environment
-
-Place these 3 files in the same directory
-
-mpk249_gui.py (NB: download mpk249_gui_mac.py and rename it to mpk249_gui.py if you are on Mac)
-
-mpk2_preset.py
-
-Renamed MPK249_ortho_10x8_media_01.jpg from the Akai media package to keyboard.jpg ~~(crop and resize the image to 1058x635 if you are on Mac)~~
-MAC USERS: use [this file](https://github.com/dobemad/MPK249/blob/main/keyboard.jpg) as it is
-
-Both the Windows and Mac GUI now accept either image (the repo keyboard.jpg or the Akai 10x8 media file renamed to keyboard.jpg): the image is scaled without distortion and the hotspots are placed for the image found.
-
-Then run:
-
-```sh
+pip install -r requirements.txt
 python mpk249_gui.py
 ```
-to start the visual editor. 
 
+These files must stay in the same folder: `mpk249_gui.py`, `mpk2_preset.py`, `mpk2_midi.py`, `mpk2_layout.py`, `layout.json`, `keyboard.jpg`.
+
+Tests: `pip install -r requirements-build.txt` and then `python -m pytest tests`.
+
+## Building the apps
+
+GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml)) builds the Windows exe and the two Mac dmg files on every change to the app, and attaches them to a release when you publish one. The files are also in the "Artifacts" section of each run.
+
+To build by hand: on Windows `pip install -r requirements-build.txt` then `pyinstaller packaging/mpk249_gui.spec`; on Mac see [macos/build_mac.sh](macos/build_mac.sh).
 
 ## Usage with other MPK2 series keyboards (untested)
 
@@ -139,14 +140,7 @@ def get_model(self):
         return {0x24:"MPK249", 0x25:"MPK261", 0x23:"MPK225"}.get(self.sysex_data[3], "Unknown")
 ```
 
-For midi support edit the port configurations in the mpk249_gui.py file
-```sh
-self.MIDI_IN_GET_NAME = "MIDIIN4 (MPK249)"
-self.MIDI_OUT_SEND_NAME = "MIDIOUT4 (MPK249)"
-```
-with your actual midi port names for sysex communications. (e.g. "MIDIIN4 (MPK261)" - "MIDIOUT4 (MPK261)" ) on windows
-
-On the mac version of the GUI, this should work out of the box, with autofinding model and portname, so there is non need to change the script.
+The MIDI ports of MPK225, MPK249 and MPK261 are found automatically on Windows and Mac. If yours has different port names, choose them in **MIDI Ports...**.
 
 ### Works that made this possible:
 These guys are the real heroes:

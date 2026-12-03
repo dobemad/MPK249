@@ -1,0 +1,132 @@
+name: Build Windows and macOS apps
+
+# Builds the Windows exe and two Mac dmg files (Apple Silicon and Intel, macOS 12
+# Monterey and newer) from the same source. Download them from the run's
+# "Artifacts" section, or publish a GitHub release to get them attached to it.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional: tag of an existing GitHub release to attach the exe and dmg files to'
+        required: false
+        default: ''
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - '*.py'
+      - 'layout.json'
+      - 'keyboard.jpg'
+      - 'requirements*.txt'
+      - 'packaging/**'
+      - 'macos/**'
+      - 'tests/**'
+      - '.github/workflows/build.yml'
+  push:
+    branches: [main]
+    paths:
+      - '*.py'
+      - 'layout.json'
+      - 'keyboard.jpg'
+      - 'requirements*.txt'
+      - 'packaging/**'
+      - 'macos/**'
+      - 'tests/**'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tests (preset model, MIDI port detection, layout, GUI smoke test under xvfb)
+        run: |
+          python -m pip install -r requirements-build.txt
+          xvfb-run -a python -m pytest -q tests
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+      - name: Tests, including the GUI smoke test on a real Windows desktop
+        run: python -m pytest -q tests
+      - name: Build exe
+        run: python -m PyInstaller --noconfirm --clean packaging/mpk249_gui.spec
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MPK249_Visual_Editor_Windows
+          path: dist/MPK249_Visual_Editor.exe
+          if-no-files-found: error
+
+  mac:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15        # Apple Silicon
+            arch: arm64
+            label: AppleSilicon
+          - runner: macos-15-intel  # Intel
+            arch: x86_64
+            label: Intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # python.org universal2 build: compiled for macOS 10.13+, with its own
+      # Tcl/Tk 8.6, so the bundled app does not depend on the runner's macOS.
+      - name: Install Python 3.12 from python.org
+        run: |
+          curl -fsSL -o python.pkg https://www.python.org/ftp/python/3.12.10/python-3.12.10-macos11.pkg
+          sudo installer -pkg python.pkg -target /
+          /Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12 --version
+
+      - name: Build app and dmg
+        env:
+          MPK_TARGET_ARCH: ${{ matrix.arch }}
+        run: macos/build_mac.sh
+
+      - name: Show bundle info
+        run: |
+          file dist/${{ matrix.arch }}/mpk249_gui.app/Contents/MacOS/mpk249_gui
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' dist/${{ matrix.arch }}/mpk249_gui.app/Contents/Info.plist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MPK249_Visual_Editor_${{ matrix.label }}
+          path: dist/MPK249_Visual_Editor_${{ matrix.label }}.dmg
+          if-no-files-found: error
+
+  release:
+    # Attach the exe and dmg files to the release (when a release is published,
+    # or when the workflow is run by hand with a release tag).
+    needs: [windows, mac]
+    if: github.event_name == 'release' || inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Upload files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: gh release upload "$TAG" files/* --clobber --repo "${{ github.repository }}"
