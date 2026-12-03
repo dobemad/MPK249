@@ -35,6 +35,7 @@ from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_pre
 from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json, save_json,
                          SETTINGS_FILE)
 import mpk2_vector
+import mpk2_help
 
 APP_VERSION = "2.0.0"
 APP_TITLE = f"AKAI MPK249 Visual Preset Editor {APP_VERSION}"
@@ -57,6 +58,7 @@ LEGEND = {"ProgramBank": "PGB", "AFTERTOUCH": "AFT", "INC_DEC1": "ID1", "INC_DEC
 
 log = logging.getLogger("mpk249")
 LOG_FILE = os.path.join(user_config_dir(), "mpk249_editor.log")
+HELP = mpk2_help.BUTTONS
 _crash_file = None
 
 
@@ -97,6 +99,118 @@ def modal(window, parent):
         except tk.TclError:
             window.after(50, grab)
     window.after(20, grab)
+
+
+class Tooltip:
+    """Short explanation shown when the mouse rests on a widget (CTk widgets are made of
+    several Tk widgets: leaving one for another inside the same widget does not hide it)."""
+    DELAY = 600   # ms
+
+    def __init__(self, widget, text, wrap=380):
+        self.widget, self.text, self.wrap = widget, text, wrap
+        self.tip = self.job = None
+        for seq, fn in (("<Enter>", self._enter), ("<Leave>", self._leave), ("<ButtonPress>", self.hide)):
+            widget.bind(seq, fn, add="+")
+
+    def _enter(self, _e=None):
+        self._cancel()
+        if self.tip is None and self.text:
+            self.job = self.widget.after(self.DELAY, self._show)
+
+    def _leave(self, _e=None):
+        try:
+            x, y = self.widget.winfo_pointerxy()
+            wx, wy = self.widget.winfo_rootx(), self.widget.winfo_rooty()
+            if wx <= x < wx + self.widget.winfo_width() and wy <= y < wy + self.widget.winfo_height():
+                return          # moved onto another part of the same widget
+        except tk.TclError:
+            pass
+        self.hide()
+
+    def _cancel(self):
+        if self.job is not None:
+            try: self.widget.after_cancel(self.job)
+            except tk.TclError: pass
+            self.job = None
+
+    def _show(self):
+        self.job = None
+        try:
+            if not self.widget.winfo_viewable(): return
+            tip = self.tip = tk.Toplevel(self.widget)
+            tip.wm_overrideredirect(True)
+            try: tip.wm_attributes("-topmost", True)
+            except tk.TclError: pass
+            tk.Label(tip, text=self.text, justify="left", wraplength=self.wrap, bg="#ffffe1", fg="#111111",
+                     relief="solid", borderwidth=1, padx=6, pady=4).pack()
+            tip.update_idletasks()
+            x = self.widget.winfo_rootx() + 8
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+            sw, sh = tip.winfo_screenwidth(), tip.winfo_screenheight()
+            w, h = tip.winfo_reqwidth(), tip.winfo_reqheight()
+            if x + w > sw - 4: x = max(4, sw - w - 4)
+            if y + h > sh - 4: y = max(4, self.widget.winfo_rooty() - h - 4)
+            tip.wm_geometry(f"+{x}+{y}")
+        except tk.TclError:
+            self.hide()
+
+    def hide(self, _e=None):
+        self._cancel()
+        if self.tip is not None:
+            try: self.tip.destroy()
+            except tk.TclError: pass
+            self.tip = None
+
+
+def tip(widget, text):
+    """Attach a tooltip and return the widget (handy inside .pack() chains)."""
+    if text: Tooltip(widget, text)
+    return widget
+
+
+class HelpWindow(ctk.CTkToplevel):
+    """The Help pages of mpk2_help.PAGES, one tab each. Not modal: it can stay open next to the editor."""
+
+    def __init__(self, parent, page=None):
+        super().__init__(parent)
+        self.title("Help - MPK249 Visual Preset Editor")
+        self.geometry("820x600")
+        self.minsize(520, 360)
+        self.tabs = ctk.CTkTabview(self); self.tabs.pack(padx=10, pady=(6, 0), fill="both", expand=True)
+        dark = ctk.get_appearance_mode() == "Dark"
+        bg, fg, accent = ("#242424", "#e6e6e6", "#6fb3ff") if dark else ("#f4f4f4", "#1a1a1a", "#1f5fa8")
+        base = tkfont.nametofont("TkDefaultFont").actual()
+        size = max(11, abs(int(base.get("size", 11))))
+        family = base.get("family", "TkDefaultFont")
+        for title, body in mpk2_help.PAGES:
+            tab = self.tabs.add(title)
+            frame = ctk.CTkFrame(tab, fg_color="transparent"); frame.pack(fill="both", expand=True)
+            text = tk.Text(frame, wrap="word", bg=bg, fg=fg, relief="flat", borderwidth=0, highlightthickness=0,
+                           padx=14, pady=10, font=(family, size), cursor="arrow", spacing1=2, spacing3=2)
+            bar = ctk.CTkScrollbar(frame, command=text.yview); bar.pack(side="right", fill="y")
+            text.configure(yscrollcommand=bar.set); text.pack(side="left", fill="both", expand=True)
+            text.tag_configure("h", font=(family, size + 3, "bold"), foreground=accent, spacing1=12, spacing3=4)
+            text.tag_configure("b", font=(family, size, "bold"))
+            text.tag_configure("li", lmargin1=8, lmargin2=24)
+            self.render(text, body)
+            text.configure(state="disabled")
+        if page: self.tabs.set(page)
+        ctk.CTkButton(self, text="Close", command=self.destroy, fg_color="gray", width=100).pack(pady=8)
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.after(50, self.lift)
+
+    @staticmethod
+    def render(text, body):
+        """Light Markdown: '## ' headings, '- ' bullets, **bold**."""
+        for line in body.strip().splitlines():
+            if line.startswith("## "):
+                text.insert("end", line[3:] + "\n", "h"); continue
+            tags = ()
+            if line.startswith("- "):
+                line, tags = "\u2022 " + line[2:], ("li",)
+            for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", line)):
+                if part: text.insert("end", part, tags + (("b",) if i % 2 else ()))
+            text.insert("end", "\n", tags)
 
 
 # ---------------------------------------------------------------------------
@@ -283,6 +397,7 @@ class PresetSettingsWindow(ctk.CTkToplevel):
                     for f in sections[title]:
                         text = f["label"] + (" (?)" if f.get("verify") else "") + ":"
                         label = ctk.CTkLabel(box, text=text); label.grid(row=r, column=0, padx=8, pady=3, sticky="w")
+                        tip(label, mpk2_help.setting_help(f["key"]))
                         options = setting_options(f)
                         if options:
                             w = ctk.CTkOptionMenu(box, values=options, width=150, command=lambda _v: self.update_states())
@@ -294,7 +409,7 @@ class PresetSettingsWindow(ctk.CTkToplevel):
                         self.rows[f["key"]] = (f, label, w)
         ctk.CTkLabel(self, text="(?) = probable position in the preset, not yet confirmed on a keyboard.   "
                                 "Pattern steps: x = on, - = off.\nThese settings reach the keyboard with "
-                                "Send to Keyboard (Send live only sends the controls).",
+                                "Send to Keyboard (Send live only sends the controls). Rest the mouse on a name to see what it does.",
                      text_color="gray", justify="left").pack(padx=12, pady=(6, 0), anchor="w")
         buttons = ctk.CTkFrame(self); buttons.pack(padx=10, pady=10, fill="x")
         ctk.CTkButton(buttons, text="Save", command=self.save).pack(side="left", expand=True, padx=5)
@@ -427,7 +542,7 @@ class ControlEditor(ctk.CTkToplevel):
         self.control_type, self.absolute_index, self.name = control_type, absolute_index, name
         self.kind = "switch" if control_type == "daw" else control_type
         self.title(f"Edit {control_type.capitalize()} {name or absolute_index}")
-        self.widgets, self.labels = {}, {}
+        self.widgets, self.labels, self.tips = {}, {}, {}
         frame = ctk.CTkFrame(self); frame.pack(padx=10, pady=10, fill="both", expand=True)
         self.build_fields(frame, self.FIELDS[self.kind])
         buttons = ctk.CTkFrame(self); buttons.pack(padx=10, pady=(0, 10), fill="x")
@@ -444,6 +559,7 @@ class ControlEditor(ctk.CTkToplevel):
     def update_states(self):
         """Enable only the fields the selected Type uses; the others are greyed out and left unchanged."""
         active = self.active_fields()
+        self.tips["type"].text = mpk2_help.field_help(self.kind, "type", self.widgets["type"].get())
         for field, label in self.labels.items():
             ws = [self.widgets["note_name"], self.widgets["note_octave"]] if field == "note" else [self.widgets[field]]
             set_field_enabled(label, ws, field in active)
@@ -453,6 +569,7 @@ class ControlEditor(ctk.CTkToplevel):
             label = ctk.CTkLabel(parent, text=f"{field.replace('_', ' ').capitalize()}:")
             label.grid(row=i, column=0, padx=5, pady=4, sticky="w")
             self.labels[field] = label
+            self.tips[field] = Tooltip(label, mpk2_help.field_help(self.kind, field))
             if field == "note":
                 note_frame = ctk.CTkFrame(parent, fg_color="transparent"); note_frame.grid(row=i, column=1, padx=5, pady=4, sticky="ew")
                 self.widgets["note_name"] = ctk.CTkOptionMenu(note_frame, values=self.NOTE_NAMES, width=70)
@@ -790,33 +907,42 @@ class App(ctk.CTk):
         self.grid_rowconfigure(2, weight=1)
 
         top = ctk.CTkFrame(self); top.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 4))
-        for text, cmd in [("Load from File...", self.load_preset_from_file), ("Save to File...", self.save_preset_to_file),
-                          ("Preset Info", self.edit_preset_info), ("Preset Settings", self.edit_preset_settings), ("Set Pads", self.open_pad_mapper),
-                          ("Set MIDI Chn", self.open_channel_mapper), ("Clone Bank", self.open_bank_cloner)]:
-            ctk.CTkButton(top, text=text, command=cmd, width=110).pack(side="left", padx=4, pady=6)
+        for text, cmd, key in [("Load from File...", self.load_preset_from_file, "load_file"),
+                               ("Save to File...", self.save_preset_to_file, "save_file"),
+                               ("Preset Info", self.edit_preset_info, "preset_info"),
+                               ("Preset Settings", self.edit_preset_settings, "preset_settings"),
+                               ("Set Pads", self.open_pad_mapper, "set_pads"),
+                               ("Set MIDI Chn", self.open_channel_mapper, "set_channel"),
+                               ("Clone Bank", self.open_bank_cloner, "clone_bank")]:
+            tip(ctk.CTkButton(top, text=text, command=cmd, width=110), HELP[key]).pack(side="left", padx=4, pady=6)
+        self.help_window = None
+        tip(ctk.CTkButton(top, text="Help", command=self.open_help, width=70, fg_color="gray30"),
+            HELP["help"]).pack(side="right", padx=4, pady=6)
         self.preset_label = ctk.CTkLabel(top, text="No preset loaded", font=ctk.CTkFont(size=14, weight="bold"))
         self.preset_label.pack(side="left", padx=16, pady=6)
 
         midi = ctk.CTkFrame(self); midi.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
         self.get_button = ctk.CTkButton(midi, text="Get from Keyboard", command=self.get_preset_from_keyboard, width=140)
-        self.get_button.pack(side="left", padx=4, pady=6)
+        self.get_button.pack(side="left", padx=4, pady=6); tip(self.get_button, HELP["get"])
         self.get_live_button = ctk.CTkButton(midi, text="Get live", command=self.get_live, width=90)
-        self.get_live_button.pack(side="left", padx=4, pady=6)
+        self.get_live_button.pack(side="left", padx=4, pady=6); tip(self.get_live_button, HELP["get_live"])
         # Send to Keyboard and its "and load" option sit in one box: the option only affects that button.
         send_box = ctk.CTkFrame(midi, border_width=1, border_color="gray45", corner_radius=8)
         send_box.pack(side="left", padx=4, pady=4)
         self.send_button = ctk.CTkButton(send_box, text="Send to Keyboard", command=self.send_preset_to_keyboard, width=140)
-        self.send_button.pack(side="left", padx=(4, 6), pady=4)
+        self.send_button.pack(side="left", padx=(4, 6), pady=4); tip(self.send_button, HELP["send"])
         self.load_after_send_var = ctk.BooleanVar(value=self.settings.get("load_after_send", True))
-        ctk.CTkCheckBox(send_box, text="and load", variable=self.load_after_send_var, checkbox_width=18, checkbox_height=18,
-                        command=self.toggle_load_after_send).pack(side="left", padx=(0, 8), pady=4)
+        tip(ctk.CTkCheckBox(send_box, text="and load", variable=self.load_after_send_var, checkbox_width=18, checkbox_height=18,
+                            command=self.toggle_load_after_send), HELP["load_after_send"]).pack(side="left", padx=(0, 8), pady=4)
         self.live_button = ctk.CTkButton(midi, text="Send live", command=self.send_live, width=100)
-        self.live_button.pack(side="left", padx=4, pady=6)
-        self.cancel_button = ctk.CTkButton(midi, text="Cancel", command=self.stop_listening, fg_color="gray", width=80)
+        self.live_button.pack(side="left", padx=4, pady=6); tip(self.live_button, HELP["send_live"])
+        self.cancel_button = tip(ctk.CTkButton(midi, text="Cancel", command=self.stop_listening, fg_color="gray", width=80), HELP["cancel"])
         self.calib_button = ctk.CTkButton(midi, text="Align boxes", command=self.toggle_calibration, width=100, fg_color="gray30")
-        self.calib_button.pack(side="right", padx=4, pady=6)
-        ctk.CTkButton(midi, text="Diagnostics", command=lambda: DiagnosticsWindow(self), width=90, fg_color="gray30").pack(side="right", padx=4, pady=6)
-        ctk.CTkButton(midi, text="MIDI Ports...", command=lambda: MidiPortsWindow(self), width=100).pack(side="right", padx=4, pady=6)
+        self.calib_button.pack(side="right", padx=4, pady=6); tip(self.calib_button, HELP["align_boxes"])
+        tip(ctk.CTkButton(midi, text="Diagnostics", command=lambda: DiagnosticsWindow(self), width=90, fg_color="gray30"),
+            HELP["diagnostics"]).pack(side="right", padx=4, pady=6)
+        tip(ctk.CTkButton(midi, text="MIDI Ports...", command=lambda: MidiPortsWindow(self), width=100),
+            HELP["midi_ports"]).pack(side="right", padx=4, pady=6)
         self.status_label = ctk.CTkLabel(midi, text="Looking for the keyboard...", text_color="gray", anchor="w")
         self.status_label.pack(side="left", padx=10, pady=6, fill="x", expand=True)
 
@@ -841,6 +967,7 @@ class App(ctk.CTk):
         self._initial_geometry()
         self.bind_all("<KeyPress>", self._on_key, add="+")
         self.bind("<F12>", lambda e: self.toggle_calibration())
+        self.bind("<F1>", lambda e: self.open_help())
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
         self.after(100, self.detect_ports)
         self._watchdog()
@@ -1435,6 +1562,14 @@ class App(ctk.CTk):
 
     def edit_preset_info(self):
         if self.require_preset(): PresetInfoWindow(self)
+
+    def open_help(self, page=None):
+        """One Help window: a second click brings it to the front."""
+        w = self.help_window
+        if w is not None and w.winfo_exists():
+            if page: w.tabs.set(page)
+            w.deiconify(); w.lift(); w.focus_force(); return
+        self.help_window = HelpWindow(self, page)
 
     def edit_preset_settings(self):
         if self.require_preset(): PresetSettingsWindow(self)

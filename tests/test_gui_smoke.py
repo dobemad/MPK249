@@ -176,3 +176,24 @@ def test_preset_settings_and_type_fields(app):
     assert e.widgets["cc"].cget("state") == "normal" and e.widgets["key1"].cget("state") == "disabled"
     e.destroy()
     assert not app.errors
+
+
+def test_help_window_and_tooltips(app):
+    app.open_help("Get and Send"); pump(app, 0.3)
+    w = app.help_window
+    assert w is not None and w.winfo_exists() and w.tabs.get() == "Get and Send"
+    app.open_help(); pump(app, 0.1)
+    assert app.help_window is w, "a second click must reuse the open Help window"
+    w.destroy()
+
+    tip = app.g.Tooltip(app.send_button, "hello")
+    tip._show(); pump(app, 0.1)
+    assert tip.tip is not None and tip.tip.winfo_exists()
+    tip.hide(); assert tip.tip is None
+
+    app.load_preset_from_data(make_dump())
+    ed = app.g.ControlEditor(app, "switch", 1, "A1"); pump(app, 0.2)
+    ed.widgets["type"].set("Keystroke"); ed.update_states()
+    assert ed.tips["type"].text.startswith("Keystroke:")
+    ed.destroy()
+    assert not app.errors

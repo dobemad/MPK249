@@ -1,0 +1,305 @@
+# File: mpk2_help.py
+"""Help texts of the MPK249 Visual Preset Editor: tooltips, the Help window and docs/HELP.md.
+
+Everything the app explains lives here, in one place, so the tooltips, the Help
+window and the HELP.md page on GitHub always say the same thing.
+The descriptions of the controls follow the Akai MPK249 User Guide (Edit mode and
+the "Mode Parameters" appendix).
+
+    python mpk2_help.py > docs/HELP.md     regenerates the GitHub page
+"""
+
+# --- tooltips of the main window buttons -----------------------------------------
+BUTTONS = {
+    "load_file": "Open a preset saved on the computer (.syx file, one preset).",
+    "save_file": "Save the preset shown in the editor to a .syx file on the computer.",
+    "preset_info": "Preset name (up to 8 characters) and the slot (1-30) it is written to by Send to Keyboard.",
+    "preset_settings": "Settings of the whole preset: keyboard channel, octave, transpose, transport, "
+                       "pitch bend, mod wheel, pedals, tempo, note repeat, arpeggiator and keyboard split.",
+    "set_pads": "Give the 16 pads of one bank consecutive notes from a starting note "
+                "(chromatic, or white notes only).",
+    "set_channel": "Change the MIDI channel of every knob, fader, switch or pad of one bank, or of all banks.",
+    "clone_bank": "Copy all the settings of one bank of knobs, faders, switches or pads onto another bank.",
+    "help": "How the editor works, what each button does and what each parameter means (F1).",
+    "get": "Wait for a preset sent by the keyboard. Then on the keyboard: GLOBAL > SysEx > Send Program, "
+           "choose the preset number (not All) and press the Value dial. Nothing is sent to the keyboard.",
+    "get_live": "Read the preset that is playing on the keyboard right now, straight from its working memory: "
+                "no menu on the keyboard, and it includes changes not yet saved.",
+    "send": "Write the preset into its slot (1-30, see Preset Info) in the keyboard memory. "
+            "The preset that was in that slot is replaced. This is the only way to store everything permanently.",
+    "load_after_send": "After Send to Keyboard, switch the keyboard to that slot, "
+                       "so the new version plays at once (otherwise select it on the keyboard).",
+    "send_live": "Try the preset right away: it is written only into the keyboard's working memory (RAM), "
+                 "nothing is saved. Selecting a preset or switching the keyboard off brings back the stored one. "
+                 "Preset Settings (channel, octave, arpeggiator...) are not sent.",
+    "cancel": "Stop waiting for a preset from the keyboard.",
+    "midi_ports": "Choose the MIDI ports by hand if the keyboard is not found. The MPK2 exchanges presets "
+                  "on its 4th port (Windows: MIDIIN4/MIDIOUT4, Mac: Remote).",
+    "diagnostics": "App and library versions, MIDI ports and the last lines of the log, ready to copy "
+                   "into a bug report.",
+    "align_boxes": "Move the clickable boxes if they do not sit on the controls of the picture (F12). "
+                   "Drag a group, Shift+drag for spacing, S to save, R to reset, Esc when done.",
+    "style_switch": "Show photo / Show drawing: switch between the drawing of the keyboard and its photo.",
+}
+
+# --- control editor: the Type of each control ----------------------------------------
+TYPES = {
+    "knob": {
+        "MIDI_CC": "Sends a Control Change: the knob position goes from Min to Max on the chosen CC number.",
+        "AFTERTOUCH": "Sends channel aftertouch (pressure) values from Min to Max.",
+        "INC_DEC1": "Relative knob for an NRPN: MSB and LSB choose the parameter number, "
+                    "turning it sends increment / decrement messages of Value.",
+        "INC_DEC2": "Relative knob on one CC: turning right sends 'increase', turning left 'decrease', "
+                    "for software that supports relative (endless) encoders.",
+    },
+    "fader": {
+        "MIDI_CC": "Sends a Control Change: the fader position goes from Min to Max on the chosen CC number.",
+        "AFTERTOUCH": "Sends channel aftertouch (pressure) values from Min to Max.",
+    },
+    "pad": {
+        "Note": "Plays a note, with the velocity of the hit. Can also send aftertouch while pressed.",
+        "ProgramChange": "Sends a Program Change (patch number) when hit.",
+        "ProgramBank": "Sends a Bank Select (MSB and LSB) followed by a Program Change, "
+                       "to reach sounds beyond the first 128.",
+    },
+    "switch": {
+        "CC": "Sends a Control Change: 127 when pressed and 0 when released (Momentary), "
+              "or 127 / 0 on alternate presses (Toggle).",
+        "Note": "Plays a note with a fixed Velocity.",
+        "ProgChange": "Sends a Program Change (patch number).",
+        "ProgBank": "Sends a Bank Select (MSB and LSB) followed by a Program Change.",
+        "Keystroke": "Types a key on the computer keyboard (Key 1), optionally with a modifier such as "
+                     "Control or Shift (Key 2). Sends no MIDI.",
+    },
+}
+
+# --- control editor: every field ---------------------------------------------------
+FIELDS = {
+    "type": "What the control sends. Only the fields used by this type can be edited, the others are greyed out.",
+    "channel": "MIDI channel. Common = the keyboard's own channel (Preset Settings > Keyboard). "
+               "USBA1-16 / USBB1-16 = channel 1-16 on USB port A or B (B is the second MIDI device of the MPK).",
+    "cc": "Control Change number, 0-127 (e.g. 1 = modulation, 7 = volume, 10 = pan, 64 = sustain).",
+    "min": "Value sent at the bottom / left end, 0-127. Set Min higher than Max to reverse the direction.",
+    "max": "Value sent at the top / right end, 0-127.",
+    "midi_to_din": "On: the messages also go out of the MIDI Out socket on the back (for hardware synths). "
+                   "USB always receives them.",
+    "msb": "Bank Select MSB (CC 0), 0-127. For Inc/Dec 1 knobs: high byte of the NRPN number.",
+    "lsb": "Bank Select LSB (CC 32), 0-127. For Inc/Dec 1 knobs: low byte of the NRPN number.",
+    "value": "Inc/Dec 1 knobs: the amount sent with each increment or decrement, 0-127.",
+    "mode": "Momentary: on while you hold it, off when you let go. Toggle: one press on, next press off.",
+    "aftertouch": "Pressure after the hit. Off, Channel (one value for the whole channel) or "
+                  "Poly (one value per pad / note).",
+    "note": "Note sent, C-1 to G9 (C4 = MIDI note 60, middle C).",
+    "program": "Program Change number, 0-127.",
+    "off_color": "Pad colour while the pad is not pressed (the fill of the pad on screen).",
+    "on_color": "Pad colour while the pad is pressed or toggled on (the border of the pad on screen).",
+    "invert": "On: the switch sends the opposite values (0 when pressed, 127 when released).",
+    "velocity": "Velocity of the note, 0-127 (switches have no velocity sensing).",
+    "key1": "Key typed on the computer: letters, numbers, F1-F12, arrows, Return, Esc...",
+    "key2": "Modifier held together with Key 1: None, Control, Shift, Alt / Option, or a combination.",
+}
+
+# --- Preset Settings window, by setting key (see mpk2_preset.SETTINGS) ----------------
+_CH = "MIDI channel of {}: USBA1-16 / USBB1-16 (USB port A or B), Common = keyboard channel."
+_DIN = "On: also send to the MIDI Out socket (USB always receives)."
+SETTINGS = {
+    "kb_channel": "MIDI channel of the keys. Controls set to 'Common' use this channel too.",
+    "kb_octave": "Octave shift of the keys, -3 to +3 (the Octave buttons on the keyboard).",
+    "kb_transpose": "Transpose of the keys in semitones, -36 to +36.",
+    "kb_midi_to_din": "On: notes also go out of the MIDI Out socket (USB always receives them).",
+    "transport": "What the transport buttons (Rewind, Forward, Stop, Play, Record) send: MMC, MMC and MIDI Clock, "
+                 "MIDI Real Time, MIDI CC or Pro Tools Express. Choose the one your DAW expects.",
+    "pb_channel": _CH.format("the pitch bend wheel"), "pb_midi_to_din": _DIN,
+    "mw_channel": _CH.format("the mod wheel"), "mw_cc": "CC sent by the mod wheel (1 = modulation).",
+    "mw_min": "Mod wheel value at the bottom, 0-127.", "mw_max": "Mod wheel value at the top, 0-127.",
+    "mw_midi_to_din": _DIN,
+    "exp_channel": _CH.format("the expression pedal"), "exp_cc": "CC sent by the expression pedal (11 = expression).",
+    "exp_min": "Pedal value heel down, 0-127.", "exp_max": "Pedal value toe down, 0-127.", "exp_midi_to_din": _DIN,
+    "fs_type": "What the footswitch does: MIDI CC, Tap Tempo, Play, Record, Stop, Play/Stop, "
+               "Arp/Seq (arpeggiator on/off) or Sustain.",
+    "fs_channel": _CH.format("the footswitch"),
+    "fs_cc": "CC sent when Type is MIDI CC (64 = sustain).",
+    "fs_mode": "Momentary: on while pressed. Toggle: one press on, next press off.",
+    "fs_midi_to_din": _DIN,
+    "tempo": "Internal tempo, 30-300 BPM, used by the arpeggiator and Note Repeat when the clock is internal.",
+    "time_division": "Note length of Note Repeat and the arpeggiator: 1/4 to 1/32, T = triplet.",
+    "nr_mode": "Note Repeat button: Momentary (on while held) or Toggle (press on, press off).",
+    "nr_gate": "Length of each repeated note, as % of the time division (0-99).",
+    "nr_swing": "Swing of Note Repeat, 50% (straight) to 75%.",
+    "arp_type": "Order of the arpeggio notes: Up, Down, Inclusive (up and down, end notes twice), "
+                "Exclusive (up and down, end notes once), Random, Chord. 'Double' plays each note twice.",
+    "arp_gate": "Length of each arpeggio note, as % of the time division (0-99).",
+    "arp_swing": "Swing of the arpeggiator, 50% (straight) to 75%.",
+    "arp_pattern": "On: the arpeggiator follows a rhythm pattern of steps (some steps are rests).",
+    "arp_length": "Number of steps of the pattern, 1-16.",
+    "arp_steps": "The 16 steps of the pattern: x = the step plays, - = rest. Only the first 'Pattern length' are used.",
+    "split": "On: the keys are split in two zones, A below the split note and B from the split note up.",
+    "split_note": "First note of zone B.",
+    "split_b_channel": "MIDI channel of zone B (zone A uses the keyboard channel).",
+    "split_zone": "Which zone this function applies to: A, B, both (A+B) or none (Off).",
+}
+
+
+def setting_help(key):
+    """Tooltip of a Preset Settings field (footswitch and split fields share one text)."""
+    if key in SETTINGS: return SETTINGS[key]
+    if key.startswith("fs") and "_" in key: return SETTINGS.get("fs_" + key.split("_", 1)[1], "")
+    if key.startswith("split_"): return SETTINGS["split_zone"]
+    return ""
+
+
+def field_help(kind, field, type_name=None):
+    """Tooltip of a field of the control editor; for 'type' it also explains the selected type."""
+    text = FIELDS.get(field, "")
+    if field == "type" and type_name:
+        what = TYPES.get("switch" if kind == "daw" else kind, {}).get(type_name)
+        if what: text = f"{type_name}: {what}\n\n{text}"
+    return text
+
+
+# --- Help window pages (also docs/HELP.md) -------------------------------------
+# Light Markdown: "## " heading, "- " bullet, **bold**. The Help window renders the same text.
+PAGES = [
+    ("Getting started", """
+This editor reads, edits and writes the presets of the Akai MPK249 (MPK225 and MPK261 should work too, but are untested).
+
+## Three steps
+- **1. Bring a preset in**: Get from Keyboard, Get live, or Load from File.
+- **2. Edit it**: click any knob, fader, switch, pad or DAW button on the picture. The A/B/C buttons next to the knobs change the control bank, the A/B/C/D buttons next to the pads change the pad bank. Preset Settings holds what belongs to the whole preset (keyboard, pedals, arpeggiator...).
+- **3. Put it back**: Send live to try it at once without saving, Send to Keyboard to store it in a slot, or Save to File.
+
+## Presets on the MPK249
+The keyboard holds 30 presets (slots 1-30). The one you play is loaded from its slot into the keyboard's working memory (RAM). Changes made in the working memory, from the keyboard's Edit mode or with Send live, are lost when you select another preset or switch off, unless you store them: on the keyboard press PRESET, then the right cursor button until "Store Program", then press the Value dial.
+
+## Tooltips
+Rest the mouse on any button, or on the name of a field in the editors, to see what it does. F1 opens this Help.
+"""),
+    ("Get and Send", """
+Four buttons talk to the keyboard. They differ in where they read or write.
+
+## Reading
+- **Get from Keyboard**: the editor waits, and you send the preset from the keyboard: GLOBAL > SysEx > Send Program, choose the number (not "All") and press the Value dial. You get the preset as it is stored in its slot, complete with Preset Settings. Nothing is sent to the keyboard. Cancel stops waiting.
+- **Get live**: reads the preset that is active right now from the keyboard's working memory, in about a second, with no menu on the keyboard. It also shows changes that are not saved yet. The Preset Settings are not in that memory: they come from the last normal Get or Send of that slot in this session, otherwise defaults are shown.
+
+## Writing
+- **Send to Keyboard**: writes the whole preset (controls and Preset Settings) into its slot, shown in Preset Info. The preset that was in that slot is replaced, the app asks for confirmation first. This is permanent.
+- **and load** (the tick next to Send to Keyboard): after sending, the keyboard switches to that slot, so you hear the new version at once. The keyboard keeps playing the old copy until the preset is selected again.
+- **Send live**: writes the controls into the working memory of the active preset, in less than a second. Nothing is saved: selecting a preset or switching off brings back the stored version. To keep it, store it on the keyboard (PRESET, right cursor to "Store Program", Value dial) or use Send to Keyboard. Preset Settings are not sent live. Measured on the MPK249 only.
+
+## Which one?
+- Try ideas quickly: Send live, then Get live to read back what you changed on the keyboard.
+- Keep the result: Send to Keyboard (or Save to File for a backup on the computer).
+
+## Ports
+The MPK2 exchanges presets on its 4th MIDI port (Windows: MIDIIN4 / MIDIOUT4 (MPK249), Mac: MPK249 Remote). On Windows a port can be used by one program at a time: close your DAW or disable that port in it if the editor cannot open it.
+"""),
+    ("Buttons", """
+## Top bar
+- **Load from File...**: open a .syx file with one preset.
+- **Save to File...**: save the preset in the editor to a .syx file.
+- **Preset Info**: name (up to 8 characters) and slot number (1-30). The slot is where Send to Keyboard writes.
+- **Preset Settings**: keyboard, wheels, pedals, tempo, note repeat, arpeggiator and split (see the Preset Settings page).
+- **Set Pads**: consecutive notes on the 16 pads of a bank, from a starting note, chromatic or white notes only.
+- **Set MIDI Chn**: one MIDI channel for all knobs, faders, switches or pads of a bank, or of all banks.
+- **Clone Bank**: copy a bank of knobs, faders, switches or pads onto another bank.
+- **Help**: this window (F1).
+
+## MIDI bar
+- **Get from Keyboard**, **Get live**, **Send to Keyboard** with **and load**, **Send live**: see the Get and Send page.
+- **MIDI Ports...**: choose the ports by hand if the keyboard is not found. Auto-detect finds them again.
+- **Diagnostics**: versions, MIDI ports and the last lines of the log. Copy all puts it on the clipboard for a bug report, Detailed log records every MIDI message.
+- **Align boxes** (F12): if the boxes do not sit on the controls, drag a group (Shift+drag changes the spacing, arrows nudge, + / - box size), S saves, R resets, Esc ends.
+
+## On the picture
+- Click a box to edit that control. Pads show their off colour as fill and their on colour as border.
+- **A/B/C** (controls) and **A/B/C/D** (pads) change the bank shown.
+- **Show photo / Show drawing** (bottom right corner): switch between the drawing and the photo of the keyboard.
+"""),
+    ("Controls", """
+Click a control on the picture to edit it. Only the fields used by the chosen Type can be edited: the others are greyed out and left as they are in the preset.
+
+## Fields used by every type
+- **Channel**: Common = the keyboard channel (Preset Settings > Keyboard). USBA1-16 / USBB1-16 = channel 1-16 on USB port A or B: the MPK shows up as more than one MIDI device, B is the second one.
+- **MIDI to DIN**: On = also send out of the MIDI Out socket on the back. USB always receives the messages.
+
+## Knobs (24: 8 per bank A/B/C)
+- **MIDI_CC**: sends CC number **Cc** from **Min** to **Max**. Min higher than Max reverses the knob.
+- **AFTERTOUCH**: sends channel aftertouch from Min to Max.
+- **INC_DEC1**: relative knob for an NRPN. **MSB** and **LSB** choose the NRPN number, **Value** is the amount of each increment / decrement.
+- **INC_DEC2**: relative knob on one CC (**Cc**), for software that supports endless / relative encoders.
+
+## Faders (24: 8 per bank)
+- **MIDI_CC** and **AFTERTOUCH**, as for the knobs.
+
+## Pads (64: 16 per bank A/B/C/D)
+- **Note**: plays **Note** with the velocity of the hit. **Aftertouch** Off, Channel or Poly. **Mode** Momentary (note off when released) or Toggle (note off on the next hit).
+- **ProgramChange**: sends **Program** (0-127).
+- **ProgramBank**: sends Bank Select **MSB** and **LSB**, then **Program**.
+- **Off color** / **On color**: the pad light when not pressed / when pressed or toggled on (17 colours).
+
+## Switches (24: 8 per bank) and DAW buttons
+The 4 DAW buttons next to the transport work like the switches.
+- **CC**: sends CC **Cc**: 127 when pressed. **Mode** Momentary (0 on release) or Toggle (127 / 0 on alternate presses). **Invert** swaps the values.
+- **Note**: plays **Note** with a fixed **Velocity**, Momentary or Toggle.
+- **ProgChange**: sends **Program**.
+- **ProgBank**: sends **MSB**, **LSB** and **Program**.
+- **Keystroke**: types a computer key (**Key1**) with an optional modifier (**Key2**: Control, Shift, Alt / Option...). No MIDI.
+
+## Values
+Numbers go from 0 to 127. Notes go from C-1 (MIDI note 0) to G9 (127): C4 is MIDI note 60, middle C.
+"""),
+    ("Preset Settings", """
+Settings that belong to the whole preset. They reach the keyboard only with **Send to Keyboard** (Send live does not send them, and Get live cannot read them). Fields marked (?) sit at their probable place in the preset but are not confirmed on a keyboard yet.
+
+## Keyboard
+- **MIDI channel**: channel of the keys, also used by controls set to Common.
+- **Octave** (-3 to +3) and **Transpose** (-36 to +36 semitones).
+- **MIDI to DIN**: also send the notes to the MIDI Out socket.
+- **Transport**: what the transport buttons send: MMC, MMC/MIDI Clock, MIDI Real Time, MIDI CC or Pro Tools Express. Pick the one your DAW expects.
+
+## Pitch bend and mod wheel
+- Channel and MIDI to DIN for both, CC, Min and Max for the mod wheel.
+
+## Pedals
+- **Expression pedal**: channel, CC, Min (heel) and Max (toe).
+- **Footswitch 1 and 2**: Type MIDI CC, Tap Tempo, Play, Record, Stop, Play/Stop, Arp/Seq or Sustain. CC is used by the MIDI CC type. Mode Momentary or Toggle.
+
+## Tempo and Note Repeat
+- **Tempo**: 30-300 BPM, used by the arpeggiator and Note Repeat on the internal clock.
+- **Time division**: 1/4 to 1/32, T = triplet.
+- **Note repeat**: Mode (Momentary or Toggle), Gate (note length, % of the time division), Swing (50-75%).
+
+## Arpeggiator
+- **Type**: Up, Down, Inclusive (up and down, end notes repeated), Exclusive (up and down, end notes once), Random, Chord. Double plays each note twice.
+- **Gate** and **Swing** as for Note Repeat.
+- **Pattern** On: the arpeggio follows a rhythm of **Pattern length** steps; in **Pattern steps** x = play, - = rest.
+
+## Keyboard split
+- **Split** On divides the keys in zone A (below **Split note**) and zone B (from Split note up). **Zone B channel** is the channel of zone B.
+- The other lines choose which zone each function applies to (pitch bend, mod wheel, footswitches, expression, arpeggiator, aftertouch): A, B, A+B or Off.
+"""),
+    ("Troubleshooting", """
+- **The keyboard is not found**: use MIDI Ports... On Windows close other programs that use MIDIIN4 / MIDIOUT4 (Ableton, other editors).
+- **Send works but the keyboard does not change**: switch the MPK249 off and on again. After an interrupted transfer it can stop applying presets until it is restarted.
+- **Get from Keyboard waits forever**: on the keyboard use GLOBAL > SysEx > Send Program with a single preset number, not All.
+- **Send live does nothing visible**: you are playing another preset than you think, or a preset was selected after the send (that reloads the stored version).
+- **Something else**: open Diagnostics, Copy all, and paste it in an issue on GitHub. The log and the last preset sent and received (last_sent.syx, last_received.syx) are in the log folder.
+"""),
+]
+
+
+def markdown():
+    """docs/HELP.md: the same pages as the Help window."""
+    out = ["# MPK249 Visual Preset Editor - Help", "",
+           "_The same text is in the app: Help button or F1. Generated from `mpk2_help.py`._", ""]
+    for title, body in PAGES:
+        out += [f"## {title}", ""]
+        for line in body.strip().splitlines():
+            out.append("#" + line if line.startswith("## ") else line)
+        out.append("")
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    import sys
+    sys.stdout.write(markdown())
