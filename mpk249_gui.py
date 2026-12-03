@@ -643,13 +643,16 @@ class App(ctk.CTk):
         self.get_button.pack(side="left", padx=4, pady=6)
         self.get_live_button = ctk.CTkButton(midi, text="Get live", command=self.get_live, width=90)
         self.get_live_button.pack(side="left", padx=4, pady=6)
-        self.send_button = ctk.CTkButton(midi, text="Send to Keyboard", command=self.send_preset_to_keyboard, width=140)
-        self.send_button.pack(side="left", padx=4, pady=6)
+        # Send to Keyboard and its "and load" option sit in one box: the option only affects that button.
+        send_box = ctk.CTkFrame(midi, border_width=1, border_color="gray45", corner_radius=8)
+        send_box.pack(side="left", padx=4, pady=4)
+        self.send_button = ctk.CTkButton(send_box, text="Send to Keyboard", command=self.send_preset_to_keyboard, width=140)
+        self.send_button.pack(side="left", padx=(4, 6), pady=4)
+        self.load_after_send_var = ctk.BooleanVar(value=self.settings.get("load_after_send", True))
+        ctk.CTkCheckBox(send_box, text="and load", variable=self.load_after_send_var, checkbox_width=18, checkbox_height=18,
+                        command=self.toggle_load_after_send).pack(side="left", padx=(0, 8), pady=4)
         self.live_button = ctk.CTkButton(midi, text="Send live", command=self.send_live, width=100)
         self.live_button.pack(side="left", padx=4, pady=6)
-        self.load_after_send_var = ctk.BooleanVar(value=self.settings.get("load_after_send", True))
-        ctk.CTkCheckBox(midi, text="Load after Send", variable=self.load_after_send_var,
-                        command=self.toggle_load_after_send).pack(side="left", padx=8, pady=6)
         self.cancel_button = ctk.CTkButton(midi, text="Cancel", command=self.stop_listening, fg_color="gray", width=80)
         self.calib_button = ctk.CTkButton(midi, text="Align boxes", command=self.toggle_calibration, width=100, fg_color="gray30")
         self.calib_button.pack(side="right", padx=4, pady=6)

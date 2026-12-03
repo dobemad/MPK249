@@ -60,7 +60,7 @@ To load a preset from the keyboard:
 Click on any knob, fader, switch, pad or DAW button to edit it. Use the A/B/C and A/B/C/D buttons on the picture to change bank.
 
 When you are done, click **Send to Keyboard**: the preset is written into the slot shown next to its name (change it in Preset Info).
-With **Load after Send** ticked (default) the keyboard then switches to that slot, so you hear the new version at once.
+With **and load** ticked (the box next to the button, on by default) the keyboard then switches to that slot, so you hear the new version at once.
 
 Presets saved by early versions of this editor can have a blank end table (the last 24 bytes before F7 are zeros instead of `04 00 00 … 04 00 07`). Get and Load warn about it, and Send to Keyboard puts the factory table back before sending.
 
