@@ -42,6 +42,12 @@ xattr -dr com.apple.quarantine /Applications/mpk249_gui.app
 - "Send to Keyboard" asks for confirmation and tells you which slot (1-30) will be overwritten. Files that are not a single-preset dump are refused.
 - Preset Info: name and number in one dialog.
 
+## MPK249 Layouts plugin (VST3 / AU, new)
+
+Change the keyboard layout from your DAW, on stage or in the studio: the plugin keeps a
+list of layouts inside the project and puts one on the keyboard when its Layout parameter
+is automated, or on a Program Change. See [plugin/README.md](plugin/README.md).
+
 ## Known Bugs
 
 ~~When using the Preset Info button to change the name and the preset number, the number you type in are 0-29 intead of 1-30.~~

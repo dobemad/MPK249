@@ -2,8 +2,7 @@
 
 A plugin that keeps a list of Akai MPK249 layouts **inside your DAW project** and puts
 them on the keyboard when the song asks for it: knobs, faders, switches, pads, pad
-colours and the name on the screen. Same idea as the editor's Setlist mode, without an
-extra app and without a virtual MIDI port.
+colours and the name on the screen. No extra app and no virtual MIDI port needed.
 
 ## What it does
 
@@ -42,7 +41,7 @@ The plugin talks to the keyboard on its SysEx port (Windows `MIDIOUT4 (MPK249)`,
 
 **On Windows a MIDI port can be used by one program at a time**: in your DAW's MIDI
 preferences turn the MPK249's `MIDIIN4` / `MIDIOUT4` ports **off** (the keys, knobs and
-pads use ports 1-3, which stay on). Close the editor app's Setlist too, or the plugin
+pads use ports 1-3, which stay on). Close the editor app while you play, or the plugin
 cannot open the port. On macOS ports are shared, nothing to do.
 
 ## Ableton Live
