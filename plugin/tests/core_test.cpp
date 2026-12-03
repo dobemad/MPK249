@@ -43,6 +43,26 @@ int main (int argc, char** argv)
     CHECK (mpk::programChange (pc, 2, 1) == 0);
     CHECK (mpk::programChange (note, 2) == 0);
 
+    // Pad scales: C major from C2 (36) on bank B, root pads red.
+    const auto cmaj = mpk::scaleNotes (0, 0, 2, 9);
+    CHECK ((cmaj == std::vector<int> { 36, 38, 40, 41, 43, 45, 47, 48, 50 }));
+    CHECK ((mpk::scaleNotes (9, 10, 3, 6) == std::vector<int> { 57, 60, 62, 64, 67, 69 }));   // A3 minor pentatonic
+    mpk::PadScale ps;
+    ps.bank = 1;
+    const auto msgs = mpk::padScaleMessages (ps);
+    CHECK (msgs.size() == 4);
+    const auto& notesMsg = msgs[1];
+    CHECK (notesMsg.size() == 10 + 16 + 1 && notesMsg[4] == 0x31 && notesMsg[7] == 16);
+    CHECK (((notesMsg[8] << 7) | notesMsg[9]) == 0x3BC + 16);
+    CHECK (notesMsg[10] == 36 && notesMsg[11] == 38 && notesMsg[17] == 48);
+    const auto& offMsg = msgs[2];
+    CHECK (((offMsg[8] << 7) | offMsg[9]) == 0x57C + 16);
+    CHECK (offMsg[10] == 1 && offMsg[11] == 9 && offMsg[17] == 1);   // C red, D blue, next C red
+    ps.bank = 4; ps.colours = false;
+    const auto allMsgs = mpk::padScaleMessages (ps);
+    CHECK (allMsgs.size() == 2 && allMsgs[1][7] == 64 && ((allMsgs[1][8] << 7) | allMsgs[1][9]) == 0x3BC);
+    CHECK (allMsgs[0][7] == 64 && allMsgs[0][10] == 0);   // type Note
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }

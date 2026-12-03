@@ -20,6 +20,19 @@ colours and the name on the screen. No extra app and no virtual MIDI port needed
   layouts travel with it.
 - **Send the layout when the project opens**: open the set and the keyboard is ready.
 
+## Pad scales
+
+The **Pad scales** tab puts a scale on the pads: root, scale (major, minors, modes,
+pentatonics, blues, chromatic), lowest octave, one bank or all four (the scale goes on
+from bank A to D), and colours: the root notes in one colour, the other notes in another.
+A preview shows the 16 pads. **Send scale to pads** writes it into the active preset's RAM
+(instant, not saved). Tick *Add the scale to every layout sent* to keep the scale when
+you change layout.
+
+Only the pads: the keyboard does not let a preset remap its keys. For the keys use your
+DAW's scale tool (in Live, the Scale MIDI effect). Note names follow the editor app:
+C4 = 60 (Ableton calls the same note C3).
+
 ## Install
 
 Download the zip for your system from the latest run of the *Build the MPK249 Layouts

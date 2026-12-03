@@ -124,6 +124,76 @@ int port4Score (const std::string& name)
     return 0;
 }
 
+const std::vector<Scale>& scales()
+{
+    static const std::vector<Scale> s {
+        { "Major", { 0, 2, 4, 5, 7, 9, 11 } },
+        { "Natural minor", { 0, 2, 3, 5, 7, 8, 10 } },
+        { "Harmonic minor", { 0, 2, 3, 5, 7, 8, 11 } },
+        { "Melodic minor", { 0, 2, 3, 5, 7, 9, 11 } },
+        { "Dorian", { 0, 2, 3, 5, 7, 9, 10 } },
+        { "Phrygian", { 0, 1, 3, 5, 7, 8, 10 } },
+        { "Lydian", { 0, 2, 4, 6, 7, 9, 11 } },
+        { "Mixolydian", { 0, 2, 4, 5, 7, 9, 10 } },
+        { "Locrian", { 0, 1, 3, 5, 6, 8, 10 } },
+        { "Major pentatonic", { 0, 2, 4, 7, 9 } },
+        { "Minor pentatonic", { 0, 3, 5, 7, 10 } },
+        { "Blues", { 0, 3, 5, 6, 7, 10 } },
+        { "Chromatic", { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } },
+    };
+    return s;
+}
+
+const char* const kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+const char* const kPadColours[17] = { "Off", "Red", "Orange", "Amber", "Yellow", "Green", "Green-blue", "Aqua", "Light blue",
+                                      "Blue", "Purple", "Pink", "Hot pink", "Pastel purple", "Pastel green", "Pastel pink", "Grey" };
+
+std::vector<int> scaleNotes (int root, int scaleIndex, int octave, int count)
+{
+    const auto& steps = scales()[(size_t) std::clamp (scaleIndex, 0, (int) scales().size() - 1)].steps;
+    const int base = 12 * (octave + 1) + std::clamp (root, 0, 11);
+    std::vector<int> notes;
+    for (int i = 0; i < count; ++i)
+    {
+        const int n = base + 12 * (i / (int) steps.size()) + steps[(size_t) i % steps.size()];
+        notes.push_back (std::clamp (n, 0, 127));
+    }
+    return notes;
+}
+
+static Bytes ramWrite (uint8_t model, int addr, const Bytes& data)
+{
+    const int n = (int) data.size();
+    Bytes m { 0xF0, kAkaiId, 0x00, model, 0x31, (uint8_t) (((n + 3) >> 7) & 0x7F), (uint8_t) ((n + 3) & 0x7F), (uint8_t) n,
+              (uint8_t) ((addr >> 7) & 0x7F), (uint8_t) (addr & 0x7F) };
+    m.insert (m.end(), data.begin(), data.end());
+    m.push_back (0xF7);
+    return m;
+}
+
+std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t model)
+{
+    // Pad fields in RAM, one array of 64 per field (see mpk2_rammap.py).
+    constexpr int TYPE = 0x33C, NOTE = 0x3BC, OFF_COLOUR = 0x57C, ON_COLOUR = 0x5BC;
+    const bool all = p.bank >= 4;
+    const int first = all ? 0 : 16 * std::clamp (p.bank, 0, 3), count = all ? 64 : 16;
+    const auto notes = scaleNotes (p.root, p.scale, p.octave, count);
+    Bytes type ((size_t) count, 0), note, off, on ((size_t) count, (uint8_t) std::clamp (p.onColour, 0, 16));
+    for (int i = 0; i < count; ++i)
+    {
+        note.push_back ((uint8_t) notes[(size_t) i]);
+        const bool isRoot = (notes[(size_t) i] - std::clamp (p.root, 0, 11)) % 12 == 0;
+        off.push_back ((uint8_t) std::clamp (isRoot ? p.rootColour : p.scaleColour, 0, 16));
+    }
+    std::vector<Bytes> msgs { ramWrite (model, TYPE + first, type), ramWrite (model, NOTE + first, note) };
+    if (p.colours)
+    {
+        msgs.push_back (ramWrite (model, OFF_COLOUR + first, off));
+        msgs.push_back (ramWrite (model, ON_COLOUR + first, on));
+    }
+    return msgs;
+}
+
 int programChange (const uint8_t* msg, size_t size, int channel)
 {
     if (size != 2 || (msg[0] & 0xF0) != 0xC0) return 0;

@@ -5,7 +5,135 @@ namespace
 const juce::Colour bg (0xff1e1f22), panel (0xff2a2c31), accent (0xff3b82c4), live (0xff2e8b57), textDim (0xffa0a4ab);
 }
 
-MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p)
+// --- ScalePanel -------------------------------------------------------------------
+ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
+{
+    const auto ps = proc.getPadScale();
+    auto setup = [this] (juce::Label& l, const juce::String& text, juce::ComboBox& box) {
+        l.setText (text, juce::dontSendNotification);
+        addAndMakeVisible (l);
+        addAndMakeVisible (box);
+        box.onChange = [this] { store(); };
+    };
+    setup (rootLabel, "Root:", root);
+    setup (scaleLabel, "Scale:", scale);
+    setup (octaveLabel, "Lowest octave:", octave);
+    setup (bankLabel, "Pads:", bank);
+    setup (rootColLabel, "Root colour:", rootCol);
+    setup (scaleColLabel, "Other notes:", scaleCol);
+    setup (onColLabel, "When hit:", onCol);
+    for (int i = 0; i < 12; ++i) root.addItem (mpk::kNoteNames[i], i + 1);
+    for (size_t i = 0; i < mpk::scales().size(); ++i) scale.addItem (mpk::scales()[i].name, (int) i + 1);
+    for (int o = -1; o <= 8; ++o) octave.addItem ("C" + juce::String (o) + "  (note " + juce::String (12 * (o + 1)) + ")", o + 2);
+    const char* banks[] = { "Bank A", "Bank B", "Bank C", "Bank D", "All banks (A to D, going up)" };
+    for (int b = 0; b < 5; ++b) bank.addItem (banks[b], b + 1);
+    for (auto* box : { &rootCol, &scaleCol, &onCol })
+        for (int c = 0; c < 17; ++c) box->addItem (mpk::kPadColours[c], c + 1);
+    root.setSelectedId (ps.root + 1, juce::dontSendNotification);
+    scale.setSelectedId (ps.scale + 1, juce::dontSendNotification);
+    octave.setSelectedId (ps.octave + 2, juce::dontSendNotification);
+    bank.setSelectedId (ps.bank + 1, juce::dontSendNotification);
+    rootCol.setSelectedId (ps.rootColour + 1, juce::dontSendNotification);
+    scaleCol.setSelectedId (ps.scaleColour + 1, juce::dontSendNotification);
+    onCol.setSelectedId (ps.onColour + 1, juce::dontSendNotification);
+    colours.setToggleState (ps.colours, juce::dontSendNotification);
+    afterLayout.setToggleState (proc.scaleAfterLayout.load(), juce::dontSendNotification);
+    colours.onClick = [this] { store(); };
+    afterLayout.onClick = [this] { proc.scaleAfterLayout = afterLayout.getToggleState(); };
+    send.onClick = [this] { proc.sendPadScale(); };
+    send.setColour (juce::TextButton::buttonColourId, accent);
+    keysNote.setText ("Only the pads: the keyboard does not let presets remap its keys. For the keys use your DAW's "
+                      "scale tool (in Live: the Scale MIDI effect). The scale is written into the active preset's RAM: "
+                      "instant, not saved on the keyboard.", juce::dontSendNotification);
+    keysNote.setColour (juce::Label::textColourId, textDim);
+    keysNote.setFont (juce::FontOptions (12.5f));
+    keysNote.setJustificationType (juce::Justification::topLeft);
+    for (auto* c : std::initializer_list<juce::Component*> { &colours, &afterLayout, &send, &keysNote })
+        addAndMakeVisible (c);
+}
+
+void ScalePanel::store()
+{
+    mpk::PadScale p;
+    p.root = root.getSelectedId() - 1;
+    p.scale = scale.getSelectedId() - 1;
+    p.octave = octave.getSelectedId() - 2;
+    p.bank = bank.getSelectedId() - 1;
+    p.colours = colours.getToggleState();
+    p.rootColour = rootCol.getSelectedId() - 1;
+    p.scaleColour = scaleCol.getSelectedId() - 1;
+    p.onColour = onCol.getSelectedId() - 1;
+    proc.setPadScale (p);
+    for (auto* box : { &rootCol, &scaleCol, &onCol }) box->setEnabled (p.colours);
+    repaint();
+}
+
+static juce::Colour padColour (int code)
+{
+    static const juce::uint32 c[17] = { 0xff2a2a2a, 0xffe0242b, 0xffff7a1a, 0xffffaa00, 0xffffe41a, 0xff2ec42e, 0xff00c48c,
+                                        0xff1ad6d6, 0xff4aa8ff, 0xff2a4dff, 0xff8a3cff, 0xffff63c8, 0xffff1a8c, 0xffc7a8ff,
+                                        0xffb0f5b0, 0xffffbfdc, 0xff9a9a9a };
+    return juce::Colour (c[juce::jlimit (0, 16, code)]);
+}
+
+void ScalePanel::paint (juce::Graphics& g)
+{
+    // Preview: the 16 pads of the chosen bank (bank A when all banks), pad 1 bottom left.
+    const auto p = proc.getPadScale();
+    const int bankIndex = p.bank >= 4 ? 0 : p.bank;
+    const auto notes = mpk::scaleNotes (p.root, p.scale, p.octave, p.bank >= 4 ? 64 : 16);
+    g.setColour (textDim);
+    g.setFont (juce::FontOptions (12.5f));
+    g.drawText ("Preview: bank " + juce::String::charToString ((juce::juce_wchar) ('A' + bankIndex)),
+                preview.getX(), preview.getY() - 20, preview.getWidth(), 18, juce::Justification::centredLeft);
+    const float cell = (float) juce::jmin (preview.getWidth(), preview.getHeight()) / 4.0f;
+    for (int i = 0; i < 16; ++i)
+    {
+        const int n = notes[(size_t) i];
+        const bool isRoot = (n - p.root) % 12 == 0;
+        const int col = i % 4, row = 3 - i / 4;
+        auto r = juce::Rectangle<float> (preview.getX() + col * cell, preview.getY() + row * cell, cell, cell).reduced (4.0f);
+        const auto fill = p.colours ? padColour (isRoot ? p.rootColour : p.scaleColour) : padColour (0);
+        g.setColour (fill);
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (fill.getPerceivedBrightness() > 0.6f ? juce::Colours::black : juce::Colours::white);
+        g.setFont (juce::FontOptions (13.0f, isRoot ? juce::Font::bold : juce::Font::plain));
+        g.drawText (juce::String (mpk::kNoteNames[n % 12]) + juce::String (n / 12 - 1), r, juce::Justification::centred);
+    }
+}
+
+void ScalePanel::resized()
+{
+    auto r = getLocalBounds();
+    keysNote.setBounds (r.removeFromBottom (54));
+    r.removeFromBottom (6);
+    auto right = r.removeFromRight (juce::jmin (260, r.getWidth() / 2));
+    right.removeFromTop (22);
+    const int side = juce::jmin (right.getWidth(), right.getHeight());
+    preview = right.withSizeKeepingCentre (side, side).withY (right.getY());
+    r.removeFromRight (16);
+    auto line = [&r] (juce::Label& l, juce::Component& c) {
+        auto row = r.removeFromTop (28);
+        l.setBounds (row.removeFromLeft (110));
+        c.setBounds (row);
+        r.removeFromTop (6);
+    };
+    line (rootLabel, root);
+    line (scaleLabel, scale);
+    line (octaveLabel, octave);
+    line (bankLabel, bank);
+    colours.setBounds (r.removeFromTop (26));
+    r.removeFromTop (4);
+    line (rootColLabel, rootCol);
+    line (scaleColLabel, scaleCol);
+    line (onColLabel, onCol);
+    afterLayout.setBounds (r.removeFromTop (26));
+    r.removeFromTop (8);
+    send.setBounds (r.removeFromTop (32).removeFromLeft (200));
+}
+
+// --- Editor ---------------------------------------------------------------------
+MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p)
 {
     title.setText ("MPK249 Layouts", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
@@ -26,6 +154,14 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
                                                              &loadToggle, &status })
         addAndMakeVisible (c);
 
+    for (auto* t : { &layoutsTab, &scalesTab })
+    {
+        addAndMakeVisible (t);
+        t->setClickingTogglesState (false);
+    }
+    layoutsTab.onClick = [this] { showTab (0); };
+    scalesTab.onClick = [this] { showTab (1); };
+    addChildComponent (scalePanel);
     list.setRowHeight (26);
     list.setColour (juce::ListBox::backgroundColourId, panel);
     displayEdit.setInputRestrictions (mpk::kNameLen);
@@ -65,10 +201,23 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     tryButton.setColour (juce::TextButton::buttonColourId, accent);
 
     refresh();
+    showTab (0);
     setResizable (true, true);
     setResizeLimits (620, 420, 1400, 1200);
-    setSize (680, 540);
+    setSize (720, 580);
     startTimerHz (5);
+}
+
+void MPKLayoutsEditor::showTab (int t)
+{
+    tab = t;
+    for (auto* c : std::initializer_list<juce::Component*> { &help, &list, &addFile, &addSlot, &remove, &up, &down, &tryButton,
+                                                             &labelLabel, &labelEdit, &displayLabel, &displayEdit, &pcToggle,
+                                                             &channelBox, &ccBox, &loadToggle })
+        c->setVisible (t == 0);
+    scalePanel.setVisible (t == 1);
+    layoutsTab.setColour (juce::TextButton::buttonColourId, t == 0 ? accent : panel);
+    scalesTab.setColour (juce::TextButton::buttonColourId, t == 1 ? accent : panel);
 }
 
 void MPKLayoutsEditor::fillPorts()
@@ -202,8 +351,14 @@ void MPKLayoutsEditor::paint (juce::Graphics& g) { g.fillAll (bg); }
 void MPKLayoutsEditor::resized()
 {
     auto r = getLocalBounds().reduced (14);
-    title.setBounds (r.removeFromTop (28));
-    help.setBounds (r.removeFromTop (36));
+    auto top = r.removeFromTop (28);
+    scalesTab.setBounds (top.removeFromRight (100));
+    top.removeFromRight (6);
+    layoutsTab.setBounds (top.removeFromRight (90));
+    title.setBounds (top);
+    r.removeFromTop (4);
+    auto helpArea = r.removeFromTop (36);
+    help.setBounds (helpArea);
     r.removeFromTop (6);
     auto row = r.removeFromTop (28);
     portLabel.setBounds (row.removeFromLeft (110));
@@ -213,6 +368,7 @@ void MPKLayoutsEditor::resized()
     r.removeFromTop (10);
 
     status.setBounds (r.removeFromBottom (24));
+    scalePanel.setBounds (r);
     r.removeFromBottom (6);
     auto opts2 = r.removeFromBottom (28);
     loadToggle.setBounds (opts2.removeFromLeft (opts2.getWidth() / 2));

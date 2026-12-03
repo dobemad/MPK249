@@ -2,6 +2,24 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 
+// Pad scales: tonic, scale, octave, bank and colours, with a preview of the 4x4 pads.
+class ScalePanel : public juce::Component
+{
+public:
+    explicit ScalePanel (MPKLayoutsProcessor&);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void store();
+    MPKLayoutsProcessor& proc;
+    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, rootColLabel, scaleColLabel, onColLabel, keysNote;
+    juce::ComboBox root, scale, octave, bank, rootCol, scaleCol, onCol;
+    juce::ToggleButton colours { "Colour the pads (root / other notes)" }, afterLayout { "Add the scale to every layout sent" };
+    juce::TextButton send { "Send scale to pads" };
+    juce::Rectangle<int> preview;
+};
+
 class MPKLayoutsEditor : public juce::AudioProcessorEditor,
                          private juce::ListBoxModel,
                          private juce::Timer
@@ -29,6 +47,11 @@ private:
     MPKLayoutsProcessor& proc;
     juce::Array<Layout> layouts;
     std::unique_ptr<juce::FileChooser> chooser;
+
+    void showTab (int);
+    juce::TextButton layoutsTab { "Layouts" }, scalesTab { "Pad scales" };
+    ScalePanel scalePanel;
+    int tab = 0;
 
     juce::Label title, portLabel, labelLabel, displayLabel, status, help;
     juce::ComboBox portBox, channelBox, ccBox;

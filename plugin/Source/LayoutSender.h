@@ -17,6 +17,8 @@ public:
 
     // Ask for layout `index` (1-based). If a send is running, only the last request is kept.
     void request (int index);
+    // Send any other messages (e.g. a pad scale) the same way, after the pending layout.
+    void requestMessages (Job job);
     void setPortName (const juce::String& name);   // empty = find the keyboard by itself
     juce::String getPortName() const;
 
@@ -29,10 +31,12 @@ public:
 private:
     void run() override;
     void setStatus (const juce::String& s);
+    void sendJob (const Job& job, int index);
 
     Provider provider;
     std::atomic<int> pending { 0 }, lastApplied { 0 };
     juce::WaitableEvent wake;
     mutable juce::CriticalSection lock;
     juce::String portName, status { "Ready" };
+    std::unique_ptr<Job> pendingCustom;
 };

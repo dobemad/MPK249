@@ -78,12 +78,33 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
     if (! l.live)
     {
         job.messages = { mpk::selectPresetMessage (l.slot) };
+        if (scaleAfterLayout)
+            for (auto& m : mpk::padScaleMessages (padScale)) job.messages.push_back (std::move (m));
         return true;
     }
     mpk::Bytes dump ((const uint8_t*) l.dump.getData(), (const uint8_t*) l.dump.getData() + l.dump.getSize());
     if (l.display.isNotEmpty()) dump = mpk::withDisplayName (dump, l.display.toStdString());
     job.messages = mpk::liveMessages (dump);
-    return ! job.messages.empty();
+    if (job.messages.empty()) return false;
+    if (scaleAfterLayout)
+        for (auto& m : mpk::padScaleMessages (padScale)) job.messages.push_back (std::move (m));
+    return true;
+}
+
+mpk::PadScale MPKLayoutsProcessor::getPadScale() const { const juce::ScopedLock sl (layoutLock); return padScale; }
+void MPKLayoutsProcessor::setPadScale (const mpk::PadScale& p) { const juce::ScopedLock sl (layoutLock); padScale = p; }
+
+juce::String MPKLayoutsProcessor::describe (const mpk::PadScale& p)
+{
+    static const char* banks[] = { "bank A", "bank B", "bank C", "bank D", "all banks" };
+    return juce::String (mpk::kNoteNames[p.root]) + " " + mpk::scales()[(size_t) p.scale].name + " on the pads ("
+           + banks[juce::jlimit (0, 4, p.bank)] + ")";
+}
+
+void MPKLayoutsProcessor::sendPadScale()
+{
+    const auto p = getPadScale();
+    sender.requestMessages ({ describe (p), mpk::padScaleMessages (p) });
 }
 
 juce::Array<Layout> MPKLayoutsProcessor::getLayouts() const { const juce::ScopedLock sl (layoutLock); return layouts; }
@@ -128,6 +149,14 @@ void MPKLayoutsProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setAttribute ("cc", ccNumber.load());
     root.setAttribute ("sendOnLoad", sendOnLoad.load());
     root.setAttribute ("port", sender.getPortName());
+    {
+        const auto p = getPadScale();
+        auto* e = root.createNewChildElement ("PadScale");
+        e->setAttribute ("root", p.root); e->setAttribute ("scale", p.scale); e->setAttribute ("octave", p.octave);
+        e->setAttribute ("bank", p.bank); e->setAttribute ("colours", p.colours);
+        e->setAttribute ("rootColour", p.rootColour); e->setAttribute ("scaleColour", p.scaleColour);
+        e->setAttribute ("onColour", p.onColour); e->setAttribute ("afterLayout", scaleAfterLayout.load());
+    }
     for (const auto& l : getLayouts())
     {
         auto* e = root.createNewChildElement ("Layout");
@@ -153,6 +182,20 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
     ccNumber = juce::jlimit (-1, 127, xml->getIntAttribute ("cc", -1));
     sendOnLoad = xml->getBoolAttribute ("sendOnLoad", true);
     sender.setPortName (xml->getStringAttribute ("port"));
+    if (auto* e = xml->getChildByName ("PadScale"))
+    {
+        mpk::PadScale p;
+        p.root = juce::jlimit (0, 11, e->getIntAttribute ("root"));
+        p.scale = juce::jlimit (0, (int) mpk::scales().size() - 1, e->getIntAttribute ("scale"));
+        p.octave = juce::jlimit (-1, 8, e->getIntAttribute ("octave", 2));
+        p.bank = juce::jlimit (0, 4, e->getIntAttribute ("bank"));
+        p.colours = e->getBoolAttribute ("colours", true);
+        p.rootColour = juce::jlimit (0, 16, e->getIntAttribute ("rootColour", 1));
+        p.scaleColour = juce::jlimit (0, 16, e->getIntAttribute ("scaleColour", 9));
+        p.onColour = juce::jlimit (0, 16, e->getIntAttribute ("onColour", 16));
+        setPadScale (p);
+        scaleAfterLayout = e->getBoolAttribute ("afterLayout", false);
+    }
     juce::Array<Layout> list;
     for (auto* e : xml->getChildWithTagNameIterator ("Layout"))
     {

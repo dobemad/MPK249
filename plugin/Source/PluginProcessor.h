@@ -63,6 +63,13 @@ public:
     std::atomic<bool> usePC { true }, sendOnLoad { true };
     std::atomic<int> channel { 0 };     // 0 = any
     std::atomic<int> ccNumber { -1 };   // -1 = off; else CC value n selects layout n
+    // --- pad scale (message thread) ---
+    mpk::PadScale getPadScale() const;
+    void setPadScale (const mpk::PadScale&);
+    void sendPadScale();                                 // put the scale on the pads now
+    std::atomic<bool> scaleAfterLayout { false };        // add the scale to every layout sent
+    static juce::String describe (const mpk::PadScale&);
+
     LayoutSender sender;
     juce::AudioProcessorValueTreeState params;
 
@@ -73,6 +80,7 @@ private:
 
     mutable juce::CriticalSection layoutLock;
     juce::Array<Layout> layouts;
+    mpk::PadScale padScale;
     std::atomic<int> midiRequest { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MPKLayoutsProcessor)
