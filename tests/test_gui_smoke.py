@@ -56,7 +56,17 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(g.messagebox, "askokcancel", lambda *a, **k: True)
     errors = []
     monkeypatch.setattr(g.messagebox, "showerror", lambda *a, **k: errors.append(a))
-    a = g.App(); a.geometry("1200x800+0+0")
+    # On Windows a new Tk() in the same process sometimes fails with
+    # "invalid command name tcl_findLibrary" (a Tcl init race). Try again.
+    for attempt in range(3):
+        try:
+            a = g.App()
+            break
+        except tk.TclError:
+            if attempt == 2:
+                raise
+            time.sleep(0.5)
+    a.geometry("1200x800+0+0")
     a.report_callback_exception = lambda *exc: errors.append(exc)
     a.driver, a.errors, a.g = driver, errors, g
     pump(a, 0.5)
