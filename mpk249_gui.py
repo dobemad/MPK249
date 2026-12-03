@@ -781,7 +781,7 @@ class App(ctk.CTk):
         self.listen_port = port
         self.assembler.reset()
         self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled"); self.get_live_button.configure(state="disabled")
-        self.cancel_button.pack(side="left", padx=4, pady=6, after=self.send_button)
+        self.cancel_button.pack(side="left", padx=4, pady=6, after=self.send_button.master)
         self.show_status("Waiting... On the keyboard: GLOBAL > SysEx > Send Program, pick ONE preset (not All), push the encoder.", "#4aa8ff")
         self._poll_job = self.after(10, self._poll_midi)
 
