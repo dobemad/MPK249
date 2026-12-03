@@ -38,7 +38,7 @@ class MidiMap(MidiMapBase):
 class MPK249MX(ControlSurface):
     def __init__(self, *a, **k):
         super(MPK249MX, self).__init__(*a, **k)
-        self.show_message("----------= MPK249 HYBRID (Refactored + Nav) LOADING =----------")
+        self.show_message("----------= MPK249 HYBRID (Refactored + Nav) + LAYOUT FOLLOW LOADING =----------")
         
         self._is_arrangement_view_active = False
 
@@ -195,7 +195,10 @@ class MPK249MX(ControlSurface):
         track = self.song().view.selected_track
         parameter = self._layouts_send_parameter(track) if track else None
         if parameter is None:
+            names = ', '.join('%s/%s' % (d.class_name, d.name) for d in track.devices) if track else ''
+            self.log_message('MPK249MX layout follow: no MPK249 Layouts on %s [%s]' % (track.name if track else '-', names))
             return
+        self.show_message('MPK249MX: sending layout of track %s' % track.name)
         # Live does not allow changes from inside a listener: do it on the next tick.
         self.schedule_message(1, self._press_send, parameter)
 
