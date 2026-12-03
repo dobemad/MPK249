@@ -153,3 +153,26 @@ def test_drawing_and_photo(app):
     assert v.style == "vector" and v.find_withtag("lcd")
     assert len(v.find_withtag("box")) == 8 + 8 + 8 + 16 + 4 + 3 + 5
     assert not app.errors
+
+
+def test_preset_settings_and_type_fields(app):
+    """Preset Settings edits the preset-wide bytes; the control editor greys out fields the Type ignores."""
+    dump = bytearray(open(os.path.join(os.path.dirname(__file__), "data", "preset01.syx"), "rb").read())
+    app.load_preset_from_data(bytes(dump))
+    w = app.g.PresetSettingsWindow(app); pump(app, 0.3)
+    f, _label, widget = w.rows["mw_cc"]
+    widget.delete(0, "end"); widget.insert(0, "7")
+    w.rows["fs1_type"][2].set("Sustain"); w.update_states()
+    assert w.rows["fs1_cc"][2].cget("state") == "disabled"
+    w.save(); pump(app, 0.2)
+    assert app.preset.get_settings()["mw_cc"] == 7
+    assert app.preset.get_settings()["fs1_type"] == "Sustain"
+
+    e = app.g.ControlEditor(app, "switch", 1, "A1"); pump(app, 0.3)
+    e.widgets["type"].set("Keystroke"); e.update_states()
+    assert e.widgets["key1"].cget("state") == "normal"
+    assert e.widgets["cc"].cget("state") == "disabled"
+    e.widgets["type"].set("CC"); e.update_states()
+    assert e.widgets["cc"].cget("state") == "normal" and e.widgets["key1"].cget("state") == "disabled"
+    e.destroy()
+    assert not app.errors

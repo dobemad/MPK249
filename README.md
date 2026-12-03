@@ -97,11 +97,9 @@ Set all parameters for the 4 daw buttons
 
 Bulk functions (midi channels, note settings, etc.)
 
-### Missing:
-Transport 
-Arpeggiator
-Keyboard
-Pitchebend / Modwheel
+**Preset Settings**: keyboard (channel, octave, transpose, MIDI to DIN), transport type, pitch bend, mod wheel, expression pedal, footswitches 1 and 2, tempo, note repeat, arpeggiator (type, gate, swing, pattern) and keyboard split. Fields marked "(?)" sit at their probable place in the preset but are not yet confirmed on a keyboard. These settings reach the keyboard with **Send to Keyboard** (Send live only sends the controls).
+
+In the control editors, only the fields used by the selected **Type** can be edited (e.g. a Keystroke switch only uses Key 1 and Key 2); the others are greyed out and left unchanged, as in the parameter tables of the MPK249 User Guide.
 
 
 ## Troubleshooting
