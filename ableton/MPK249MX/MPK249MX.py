@@ -1,0 +1,229 @@
+# Custom script for the Akai MPK249 in AbletonLive
+# HYBRID v7 (Live 11) + LOOP functionality + Navigation - REFACTORED
+# + Layout follow: selecting a track that holds the "MPK249 Layouts" plugin puts its layout on the keyboard
+
+from __future__ import with_statement
+import Live
+from _Framework.ControlSurface import ControlSurface
+from _Framework.Layer import Layer
+from _Framework.InputControlElement import MIDI_CC_TYPE, MIDI_NOTE_TYPE
+from _Framework.SliderElement import SliderElement
+from _Framework.EncoderElement import EncoderElement
+from _Framework.ButtonElement import ButtonElement
+from _Framework.ButtonMatrixElement import ButtonMatrixElement
+from _Framework.MixerComponent import MixerComponent
+from _Framework.DeviceComponent import DeviceComponent
+from _Framework.TransportComponent import TransportComponent
+from _Framework.DrumRackComponent import DrumRackComponent
+from _Framework.MidiMap import MidiMap as MidiMapBase
+from _Framework.MidiMap import make_button, make_encoder
+
+# Global variable to track overdub state
+_overdub_flag = 0
+
+# Custom make_encoder function to use RELATIVE knobs
+def make_encoder(name, channel, number, midi_message_type):
+    return EncoderElement(midi_message_type, channel, number, Live.MidiMap.MapMode.relative_two_compliment, name=name)
+
+class MidiMap(MidiMapBase):
+    def __init__(self, *a, **k):
+        super(MidiMap, self).__init__(*a, **k)
+        self.add_button('Play', 0, 118, MIDI_CC_TYPE)
+        self.add_button('Record', 0, 119, MIDI_CC_TYPE)
+        self.add_button('Stop', 0, 117, MIDI_CC_TYPE)
+        self.add_button('Loop', 0, 114, MIDI_CC_TYPE)
+        self.add_matrix('Encoders', make_encoder, 0, [[22, 23, 24, 25, 26, 27, 28, 29]], MIDI_CC_TYPE)
+        self.add_matrix('Drum_Pads', make_button, 1, [[81, 83, 84, 86],[74, 76, 77, 79], [67, 69, 71, 72],[60, 62, 64, 65]], MIDI_NOTE_TYPE)
+
+class MPK249MX(ControlSurface):
+    def __init__(self, *a, **k):
+        super(MPK249MX, self).__init__(*a, **k)
+        self.show_message("----------= MPK249 HYBRID (Refactored + Nav) LOADING =----------")
+        
+        self._is_arrangement_view_active = False
+
+        with self.component_guard():
+            midimap = MidiMap()
+            mixer_size = 24
+            
+            # --- Pulsanti di navigazione ---
+            self._UpButton = ButtonElement(False, MIDI_CC_TYPE, 0, 88, name='UpButton')
+            self._DownButton = ButtonElement(False, MIDI_CC_TYPE, 0, 89, name='DownButton')
+            self._LeftButton = ButtonElement(False, MIDI_CC_TYPE, 0, 20, name='LeftButton')
+            self._RightButton = ButtonElement(False, MIDI_CC_TYPE, 0, 21, name='RightButton')
+            
+            # Listeners per la navigazione
+            self._UpButton.add_value_listener(self._move_up)
+            self._DownButton.add_value_listener(self._move_down)
+            self._LeftButton.add_value_listener(self._move_left)
+            self._RightButton.add_value_listener(self._move_right)
+
+            # --- DEFINIZIONE CONTROLLI HARDWARE (Refactored) ---
+            encoders = [EncoderElement(MIDI_CC_TYPE, bank + 1, 22 + i, Live.MidiMap.MapMode.relative_two_compliment, name='Encoder_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
+            arm_buttons = [ButtonElement(False, MIDI_CC_TYPE, bank + 1, 32 + i, name='Arm_Button_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
+            volume_sliders = [SliderElement(MIDI_CC_TYPE, bank, 12 + i, name='Volume_Slider_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
+
+            # --- INIZIALIZZAZIONE COMPONENTI ---
+            drum_rack = DrumRackComponent(name='Drum_Rack', is_enabled=False, layer=Layer(pads=midimap['Drum_Pads']))
+            drum_rack.set_enabled(True)
+            
+            transport = TransportComponent(name='Transport', is_enabled=False, layer=Layer(play_button=midimap['Play'], stop_button=midimap['Stop'], loop_button=midimap['Loop']))
+            transport.set_enabled(True)
+            
+            self._BackButton = ButtonElement(False, MIDI_CC_TYPE, 0, 116, name='BackButton')
+            self._FwdButton = ButtonElement(False, MIDI_CC_TYPE, 0, 115, name='FwdButton')
+            self._BackButton.add_value_listener(self._on_arrangement_view_button_pressed)
+            self._FwdButton.add_value_listener(self._on_session_view_button_pressed)
+            
+            self._device = DeviceComponent(name='Device', is_enabled=False, layer=Layer(parameter_controls=midimap['Encoders']), device_selection_follows_track_selection=True)
+            self.set_device_component(self._device)
+            self._device.set_enabled(True)
+            
+            self._mixer = MixerComponent(mixer_size, name='Mixer', is_enabled=False)
+            
+            self._record_button = midimap['Record']
+            self._record_button.add_value_listener(self._on_record_button_pressed)
+
+            # --- ASSEGNAZIONE LAYER AL MIXER (Refactored with a loop) ---
+            for i in range(mixer_size):
+                self._mixer.channel_strip(i).layer = Layer(
+                    volume_control=volume_sliders[i],
+                    arm_button=arm_buttons[i],
+                    pan_control=encoders[i]
+                )
+            
+            self._mixer.set_enabled(True)
+
+        # --- LAYOUT FOLLOW (MPK249 Layouts plugin) ---
+        self.song().view.add_selected_track_listener(self._on_selected_track_changed)
+
+    # Funzioni per cambiare vista
+    def _on_arrangement_view_button_pressed(self, value):
+        if value != 0:
+            self._is_arrangement_view_active = True
+            self.application().view.show_view('Arranger')
+
+    def _on_session_view_button_pressed(self, value):
+        if value != 0:
+            self._is_arrangement_view_active = False
+            self.application().view.show_view('Session')
+
+    # Funzione IBRIDA per il tasto Record
+    def _on_record_button_pressed(self, value):
+        global _overdub_flag
+        if value != 0:
+            if self._is_arrangement_view_active:
+                self.song().record_mode = not self.song().record_mode
+            else:
+                _current_slot = self.song().view.highlighted_clip_slot
+                if _current_slot:
+                    if not _current_slot.is_playing and not _current_slot.is_recording:
+                        _current_slot.fire()
+                    elif _current_slot.is_playing and not _current_slot.is_recording:
+                        self.song().overdub = True
+                        _overdub_flag = 1
+                    elif _current_slot.is_playing and _current_slot.is_recording and _overdub_flag == 1:
+                        self.song().overdub = False
+                        _overdub_flag = 0
+                    else:
+                         _current_slot.fire()
+    
+    # --- METODI PER LA NAVIGAZIONE (Aggiunti) ---
+    def _move_clipslot(self, up):
+        scene = self.song().view.selected_scene
+        scenes = self.song().scenes
+        max_scenes = len(scenes)
+        for i in range(max_scenes):
+            if scene == scenes[i]:
+                if up and i > 0: # Aggiunto controllo per non andare "fuori" dalla lista
+                    self.song().view.selected_scene = scenes[i-1]
+                elif not up and i < max_scenes - 1: # Aggiunto controllo
+                    self.song().view.selected_scene = scenes[i+1]
+                break # Trovato, usciamo dal ciclo
+
+    def _move_track(self, left):
+        track = self.song().view.selected_track
+        tracks = self.get_all_tracks(only_visible=True)
+        max_tracks = len(tracks)
+        for i in range(max_tracks):
+            if track == tracks[i]:
+                if left and i > 0: # Aggiunto controllo
+                    self.song().view.selected_track = tracks[i-1]
+                elif not left and i < max_tracks - 1: # Aggiunto controllo
+                    self.song().view.selected_track = tracks[i+1]
+                break
+
+    def get_all_tracks(self, only_visible=False):
+        tracks = []
+        for track in self.song().tracks:
+            if not only_visible or track.is_visible:
+                tracks.append(track)
+        return tracks
+        
+    def _move_up(self, value):
+        if value > 0:
+            self._move_clipslot(True)
+            
+    def _move_down(self, value):
+        if value > 0:
+            self._move_clipslot(False)
+            
+    def _move_left(self, value):
+        if value > 0:
+            self._move_track(True)
+    
+    def _move_right(self, value):
+        if value > 0:
+            self._move_track(False)
+
+    # --- LAYOUT FOLLOW ---------------------------------------------------------
+    # When a track is selected, look for the MPK249 Layouts plugin on it and press its
+    # "Send now" parameter: the plugin sends that track's layout to the keyboard (port 4).
+    # Tracks without the plugin leave the keyboard as it is.
+    def _layouts_send_parameter(self, track):
+        for device in track.devices:
+            if device.class_name not in ('PluginDevice', 'AuPluginDevice'):
+                continue
+            if 'MPK249 LAYOUTS' not in (device.class_display_name + ' ' + device.name).upper():
+                continue
+            for parameter in device.parameters:
+                if parameter.name == 'Send now':
+                    return parameter
+        return None
+
+    def _on_selected_track_changed(self):
+        track = self.song().view.selected_track
+        parameter = self._layouts_send_parameter(track) if track else None
+        if parameter is None:
+            return
+        # Live does not allow changes from inside a listener: do it on the next tick.
+        self.schedule_message(1, self._press_send, parameter)
+
+    def _press_send(self, parameter):
+        try:
+            # Off then on: the plugin reacts to the change to "on".
+            parameter.value = parameter.min
+            parameter.value = parameter.max
+            self.schedule_message(2, self._release_send, parameter)
+        except Exception as e:
+            self.log_message('MPK249MX layout follow: %s' % e)
+
+    def _release_send(self, parameter):
+        try:
+            parameter.value = parameter.min
+        except Exception:
+            pass
+
+    def disconnect(self):
+        self.song().view.remove_selected_track_listener(self._on_selected_track_changed)
+        self._record_button.remove_value_listener(self._on_record_button_pressed)
+        self._BackButton.remove_value_listener(self._on_arrangement_view_button_pressed)
+        self._FwdButton.remove_value_listener(self._on_session_view_button_pressed)
+        
+        # Aggiunta la disconnessione per i pulsanti di navigazione
+        self._UpButton.remove_value_listener(self._move_up)
+        self._DownButton.remove_value_listener(self._move_down)
+        self._LeftButton.remove_value_listener(self._move_left)
+        self._RightButton.remove_value_listener(self._move_right)
+
+        super(MPK249MX, self).disconnect()

@@ -3,8 +3,12 @@
 
 static juce::AudioProcessorValueTreeState::ParameterLayout makeParams()
 {
-    return { std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "layout", 1 }, "Layout", 0,
-                                                        MPKLayoutsProcessor::kMaxLayouts, 0) };
+    juce::AudioProcessorValueTreeState::ParameterLayout l;
+    l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "layout", 1 }, "Layout", 0, MPKLayoutsProcessor::kMaxLayouts, 0));
+    // "Send now": going from off to on sends the current layout again (used by the Ableton
+    // script when you select the track, and by anyone who maps it to a button).
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "send", 1 }, "Send now", false));
+    return l;
 }
 
 juce::String Layout::describe() const
@@ -20,11 +24,13 @@ MPKLayoutsProcessor::MPKLayoutsProcessor()
       params (*this, nullptr, "MPK249Layouts", makeParams())
 {
     params.addParameterListener ("layout", this);
+    params.addParameterListener ("send", this);
 }
 
 MPKLayoutsProcessor::~MPKLayoutsProcessor()
 {
     params.removeParameterListener ("layout", this);
+    params.removeParameterListener ("send", this);
     cancelPendingUpdate();
 }
 
@@ -61,8 +67,14 @@ void MPKLayoutsProcessor::selectLayout (int index)
         apply (index);                        // same value again (e.g. the same Program Change): send anyway
 }
 
-void MPKLayoutsProcessor::parameterChanged (const juce::String&, float value)
+void MPKLayoutsProcessor::parameterChanged (const juce::String& id, float value)
 {
+    if (id == "send")
+    {
+        if (value > 0.5f)
+            sender.request (juce::roundToInt (params.getRawParameterValue ("layout")->load()));
+        return;
+    }
     const int index = juce::roundToInt (value);
     if (index > 0) sender.request (index);
 }

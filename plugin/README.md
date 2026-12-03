@@ -66,6 +66,12 @@ cannot open the port. On macOS ports are shared, nothing to do.
    *Envelopes*, choose *MPK249 Layouts > Layout* and draw the value (for example 3).
    In Arrangement view, automate the **Layout** parameter.
 4. Or map the Layout parameter to a control of your choice (Configure, then MIDI Map).
+5. **Follow the selected track**: with the MPK249MX Remote Script ([../ableton](../ableton/README.md)),
+   selecting a track that holds the plugin puts that track's layout on the keyboard.
+   Put one instance on each track that needs its own layout and set its Layout parameter.
+
+The **Send now** parameter sends the current layout again when it goes from off to on:
+map it to a button if you want to restore the layout by hand.
 
 ## Other hosts
 
@@ -88,7 +94,7 @@ JUCE and is checked against the Python editor by `tests/core_test.cpp`.
 
 ## Not yet
 
-- Following the selected track in Ableton (needs a Control Surface script).
+- Following the selected track in other DAWs than Live.
 - The keyboard-wide part of a preset (keyboard zones, arpeggiator, transport) is not
   changed by a live layout.
 - Live layouts have been measured on the MPK249 only.
