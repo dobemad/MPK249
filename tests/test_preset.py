@@ -28,3 +28,19 @@ def test_edit_only_touches_its_bytes():
     assert len(p.sysex_data) == len(dump)
     assert all(0x3D <= i < 0x3D + 11 or 0x2FD + 23 * 9 <= i < 0x2FD + 24 * 9 for i in changed)
     assert p.get_pad(1)["off_color"] == "Red" and p.get_knob(24)["cc"] == 74
+
+
+def test_blank_end_table_is_repaired():
+    import os
+    from mpk2_preset import tail_is_blank, repair_tail, STANDARD_TAIL, TAIL_OFFSET
+    here = os.path.join(os.path.dirname(__file__), "data")
+    old = open(os.path.join(here, "preset01.syx"), "rb").read()      # written by an early editor
+    good = open(os.path.join(here, "preset30.syx"), "rb").read()     # factory-shaped table
+    assert tail_is_blank(old) and not tail_is_blank(good)
+    fixed = repair_tail(old)
+    assert len(fixed) == len(old) and not tail_is_blank(fixed)
+    assert fixed[TAIL_OFFSET:TAIL_OFFSET + 24] == STANDARD_TAIL == good[TAIL_OFFSET:TAIL_OFFSET + 24]
+    assert fixed[:TAIL_OFFSET] == old[:TAIL_OFFSET] and fixed[TAIL_OFFSET + 24:] == old[TAIL_OFFSET + 24:]
+    assert repair_tail(good) == good
+    other_model = bytearray(old); other_model[3] = 0x25
+    assert not tail_is_blank(other_model)
