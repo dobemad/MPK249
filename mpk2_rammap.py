@@ -58,3 +58,38 @@ def live_messages(dump, model_id=0x24, chunk=64):
         msgs.append([0xF0, 0x47, 0x00, model_id, 0x31, ((n + 3) >> 7) & 0x7F, (n + 3) & 0x7F, n,
                      (start >> 7) & 0x7F, start & 0x7F] + data + [0xF7])
     return msgs
+
+
+def ram_to_dump(ram, template, slot=None):
+    """Rebuild a preset dump from the active preset's RAM (bytes 0x000-0x5FF).
+
+    Name and controls come from the RAM; everything not mapped (header, preset-wide
+    settings) comes from `template`, a real dump. `slot` (1-30) sets byte 7.
+    """
+    dump = bytearray(template)
+    for a, p in RAM_MAP.items():
+        dump[p] = ram[a]
+    if slot is not None:
+        dump[7] = slot
+    return bytes(dump)
+
+
+def read_request(addr, n=64, model_id=0x24):
+    """SysEx cmd 0x21: read n bytes of the active preset's RAM. Answer: cmd 0x31 + data."""
+    return [0xF0, 0x47, 0x00, model_id, 0x21, 0x00, 0x03, n, (addr >> 7) & 0x7F, addr & 0x7F, 0xF7]
+
+
+def read_global_request(addr, n=64, model_id=0x24):
+    """SysEx cmd 0x20: read global RAM. Byte 0x0001 = active preset (0 = preset 1)."""
+    return [0xF0, 0x47, 0x00, model_id, 0x20, 0x00, 0x03, n, (addr >> 7) & 0x7F, addr & 0x7F, 0xF7]
+
+
+def parse_read_answer(msg):
+    """(address, data) from a RAM read answer F0 47 00 mm 30/31 hh ll nn ah al data F7, or None."""
+    if len(msg) < 11 or msg[0] != 0xF0 or msg[1] != 0x47 or msg[4] not in (0x30, 0x31) or msg[-1] != 0xF7:
+        return None
+    n = msg[7]
+    data = bytes(msg[10:-1])
+    if len(data) != n:
+        return None
+    return (msg[8] << 7) | msg[9], data

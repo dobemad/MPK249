@@ -28,7 +28,7 @@ try:
 except ImportError:  # the editor still works on files without MIDI
     rtmidi = None
 
-from mpk2_rammap import live_messages
+from mpk2_rammap import live_messages, ram_to_dump, read_request, read_global_request, parse_read_answer, RAM_SIZE
 from mpk2_preset import (MPK2Preset, note_map, color_map, channel_map, key1_map_rev,
                          key2_map_rev, daw_names, note_map_rev)
 from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS
@@ -641,6 +641,8 @@ class App(ctk.CTk):
         midi = ctk.CTkFrame(self); midi.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
         self.get_button = ctk.CTkButton(midi, text="Get from Keyboard", command=self.get_preset_from_keyboard, width=140)
         self.get_button.pack(side="left", padx=4, pady=6)
+        self.get_live_button = ctk.CTkButton(midi, text="Get live", command=self.get_live, width=90)
+        self.get_live_button.pack(side="left", padx=4, pady=6)
         self.send_button = ctk.CTkButton(midi, text="Send to Keyboard", command=self.send_preset_to_keyboard, width=140)
         self.send_button.pack(side="left", padx=4, pady=6)
         self.live_button = ctk.CTkButton(midi, text="Send live", command=self.send_live, width=100)
@@ -775,7 +777,7 @@ class App(ctk.CTk):
         # Nothing is sent to the keyboard: the preset dump is started from the keyboard itself.
         self.listen_port = port
         self.assembler.reset()
-        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled")
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled"); self.get_live_button.configure(state="disabled")
         self.cancel_button.pack(side="left", padx=4, pady=6, after=self.send_button)
         self.show_status("Waiting... On the keyboard: GLOBAL > SysEx > Send Program, pick ONE preset (not All), push the encoder.", "#4aa8ff")
         self._poll_job = self.after(10, self._poll_midi)
@@ -807,7 +809,7 @@ class App(ctk.CTk):
             self.input_closed.clear()
             threading.Thread(target=self._close_input, args=(port,), daemon=True).start()
         if self.sending is None:
-            self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal")
+            self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal"); self.get_live_button.configure(state="normal")
         self.cancel_button.pack_forget()
         self.set_ports(self.midi_in_name, self.midi_out_name)
 
@@ -828,7 +830,25 @@ class App(ctk.CTk):
         except OSError:
             log.exception("cannot save %s", name)
 
-    def load_preset_from_data(self, sysex_bytes):
+    def remember_slot_dump(self, data):
+        """Keep the last real dump of each slot: Get live takes the preset-wide settings from it."""
+        try:
+            folder = os.path.join(self.config_dir, "slots"); os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, f"slot_{data[7]:02d}.syx"), "wb") as fh: fh.write(bytes(data))
+        except OSError:
+            log.exception("cannot keep the slot dump")
+
+    def slot_template(self, slot):
+        path = os.path.join(self.config_dir, "slots", f"slot_{slot:02d}.syx")
+        try:
+            with open(path, "rb") as fh: data = fh.read()
+            if is_preset_dump(data): return data
+        except OSError:
+            pass
+        return None
+
+    def load_preset_from_data(self, sysex_bytes, remember=True):
+        if remember and is_preset_dump(sysex_bytes): self.remember_slot_dump(sysex_bytes)
         self.received_data = bytes(sysex_bytes)
         self.save_debug_copy("last_received.syx", sysex_bytes)
         self.preset = MPK2Preset(data=sysex_bytes)
@@ -836,6 +856,85 @@ class App(ctk.CTk):
         self.after(1000, lambda: log.info("GUI alive 1 s after the preset was shown"))
         self.after(5000, lambda: log.info("GUI alive 5 s after the preset was shown"))
         self.show_status(f"Preset received ({len(sysex_bytes)} bytes).", "#3fbf3f")
+
+    # --- get live (RAM read) ----------------------------------------------------
+    # Reads the active preset's RAM with SysEx 0x21. Unlike Get, this needs MIDIIN4 and
+    # MIDIOUT4 open together for a moment (send a request, read the answer).
+    def get_live(self):
+        log.info("Get live: button pressed")
+        if self.listen_port is not None or self.sending is not None: return
+        if not (self.midi_in_name and self.midi_out_name): self.detect_ports()
+        if not (self.midi_in_name and self.midi_out_name):
+            messagebox.showerror("MIDI Error", "MPK keyboard ports not found."); return
+        self.sending = {"done": False, "error": None, "start": time.monotonic(), "in": self.midi_in_name,
+                        "out": self.midi_out_name, "ram": None, "slot": None}
+        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button): b.configure(state="disabled")
+        self.show_status("Reading the active preset from the keyboard...", "#4aa8ff")
+        threading.Thread(target=self._get_live_worker, args=(self.sending, self.input_closed), daemon=True).start()
+        self.after(50, self._get_live_check)
+
+    @staticmethod
+    def _get_live_worker(job, input_closed):
+        mi = mo = None
+        try:
+            if not input_closed.wait(5): log.warning("Get live: input still closing")
+            mi = rtmidi.MidiIn(); mi.ignore_types(sysex=False, timing=True, active_sense=True)
+            mi.open_port(mi.get_ports().index(job["in"])); job["in_open"] = True
+            mo = rtmidi.MidiOut()
+            mo.open_port(mo.get_ports().index(job["out"])); job["out_open"] = True
+            log.info("Get live: ports open (input and output)")
+            asm = SysexAssembler()
+
+            def ask(req, addr):
+                mo.send_message(req)
+                end = time.monotonic() + 0.6
+                while time.monotonic() < end:
+                    msg = mi.get_message()
+                    if not msg: time.sleep(0.002); continue
+                    for sx in asm.feed(msg[0]):
+                        ans = parse_read_answer(sx)
+                        if ans and ans[0] == addr: return ans[1]
+                raise RuntimeError(f"no answer from the keyboard (address 0x{addr:03X})")
+
+            job["slot"] = ask(read_global_request(0), 0)[1] + 1
+            ram = bytearray()
+            for addr in range(0, RAM_SIZE, 64):
+                ram += ask(read_request(addr), addr)
+            job["ram"] = bytes(ram)
+            log.info("Get live: slot %d, %d bytes of RAM", job["slot"], len(ram))
+        except Exception as e:
+            log.exception("Get live: error"); job["error"] = e
+        finally:
+            for port, key in ((mo, "out_open"), (mi, "in_open")):
+                if port is not None and job.get(key):
+                    try: port.close_port()
+                    except Exception: log.exception("Get live: error closing a port")
+            log.info("Get live: ports closed")
+            job["done"] = True
+
+    def _get_live_check(self):
+        job = self.sending
+        if not job["done"]:
+            self.after(50, self._get_live_check); return
+        self.sending = None
+        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button): b.configure(state="normal")
+        if job["error"] is not None:
+            self.set_ports(self.midi_in_name, self.midi_out_name)
+            messagebox.showerror("MIDI Error", f"Get live failed: {job['error']}\n\nDetails: {LOG_FILE}"); return
+        slot = job["slot"]
+        template = self.slot_template(slot)
+        note = ""
+        if template is None:
+            cur = bytes(self.preset.sysex_data) if self.preset.sysex_data else b""
+            if is_preset_dump(cur):
+                template, note = cur, " Preset-wide settings (channel, octave, arp...) taken from the open preset: do a normal Get once for this slot to have the real ones."
+            else:
+                messagebox.showinfo("Get live", f"Do a normal 'Get from Keyboard' of preset #{slot} once: "
+                                    "Get live needs it for the preset-wide settings (channel, octave, arp...)."); return
+        dump = ram_to_dump(job["ram"], template, slot)
+        self.load_preset_from_data(dump, remember=False)
+        log.info("Get live: preset #%d shown", slot)
+        self.show_status(f"Active preset #{slot} '{self.preset.get_preset_name()}' read from the keyboard.{note}", "#3fbf3f")
 
     # --- send --------------------------------------------------------------
     def send_preset_to_keyboard(self):
@@ -858,6 +957,7 @@ class App(ctk.CTk):
             log.info("Send: cancelled"); return
         log.info("Send: %d bytes, preset '%s' #%d, model byte %02X, to '%s'", len(data), name, num, data[3], self.midi_out_name)
         self.save_debug_copy("last_sent.syx", data)
+        self.remember_slot_dump(data)
         ref = getattr(self, "received_data", None)
         if ref is not None and len(ref) == len(data):
             diff = [i for i in range(len(data)) if data[i] != ref[i]]
@@ -867,7 +967,7 @@ class App(ctk.CTk):
         # window never freezes, whatever the driver does.
         self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic(),
                         "select": [select_preset_message(n, data[3]) for n in (num % 30 + 1, num)] if load else []}
-        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled")
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled"); self.get_live_button.configure(state="disabled")
         self.show_status(f"Sending '{name}' to slot #{num}...", "#4aa8ff")
         threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, list(data)), daemon=True).start()
         self.after(50, self._send_check, name, num)
@@ -894,7 +994,7 @@ class App(ctk.CTk):
         self.save_debug_copy("last_sent_live.syx", data)
         self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic(),
                         "select": [], "live": True}
-        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled")
+        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled"); self.get_live_button.configure(state="disabled")
         self.show_status(f"Sending '{name}' live...", "#4aa8ff")
         threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, msgs), daemon=True).start()
         self.after(50, self._send_check, name, None)
@@ -942,7 +1042,7 @@ class App(ctk.CTk):
                     job["logged"] = True; log.warning("Send: driver still busy after 5 s")
             self.after(200, self._send_check, name, num); return
         self.sending = None
-        self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal")
+        self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal"); self.get_live_button.configure(state="normal")
         if job["error"] is not None:
             self.set_ports(self.midi_in_name, self.midi_out_name)
             if not job.get("opened"):

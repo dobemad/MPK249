@@ -30,3 +30,21 @@ def test_live_messages():
     assert sum(m[7] for m in msgs) == len(RAM_MAP)
     assert len(msgs) == 24
     assert all(b <= 0x7F for m in msgs for b in m[1:-1])
+
+
+def test_ram_to_dump_round_trip():
+    from mpk2_rammap import ram_to_dump
+    dump, ram = load("preset30.syx"), load("preset30_ram.bin")
+    assert ram_to_dump(ram, dump) == dump
+    other = bytearray(dump)
+    for p in range(0x3D, 0x3D + 64 * 11):
+        other[p] = 0
+    assert ram_to_dump(ram, bytes(other), slot=30) == dump
+
+
+def test_parse_read_answer():
+    from mpk2_rammap import parse_read_answer, read_request
+    assert read_request(0x40) == [0xF0, 0x47, 0x00, 0x24, 0x21, 0x00, 0x03, 0x40, 0x00, 0x40, 0xF7]
+    ans = [0xF0, 0x47, 0x00, 0x24, 0x31, 0x00, 0x43, 0x40, 0x00, 0x40] + list(range(64)) + [0xF7]
+    assert parse_read_answer(ans) == (0x40, bytes(range(64)))
+    assert parse_read_answer([0xF0, 0x47, 0x00, 0x24, 0x31, 0x00, 0x03, 0x00, 0x0C, 0x00, 0xF7]) == (0x600, b"")
