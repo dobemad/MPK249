@@ -219,3 +219,187 @@ class MPK2Preset:
     def set_switch(self, index, **kwargs): self._write_control(SWITCH_OFFSET, index, **kwargs)
     def get_daw(self, name): return self._get_control(DAW_OFFSET, daw_names.index(name) + 1)
     def set_daw(self, name, **kwargs): self._write_control(DAW_OFFSET, daw_names.index(name) + 1, **kwargs)
+
+
+# --- PRESET-WIDE SETTINGS -------------------------------------------------------
+# Keyboard, wheels, pedals, tempo, note repeat, arpeggiator, transport and split live in
+# two areas of the dump: 0x10-0x3C (before the pads) and 0x5DE-0x5F9 (after the DAW
+# buttons). Offsets found by comparing the 30 factory presets of an MPK249 with the
+# parameter lists of the Akai MPK249 User Guide (pp. 11, 19-22, 39-40) and nsmith-/mpk2.
+# Fields marked verify=True are the probable byte but have not been confirmed on a
+# keyboard yet: the editor shows them with a "?".
+TIME_DIVISIONS = ["1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T"]
+ARP_TYPES = ["Up", "Up Double", "Down", "Down Double", "Inclusive", "Inclusive Double", "Exclusive",
+             "Exclusive Double", "Random", "Random Double", "Chord"]
+TRANSPORT_TYPES = ["MMC", "MMC/MIDI Clock", "MIDI Real Time", "MIDI CC", "Pro Tools Express"]
+FOOTSWITCH_TYPES = ["MIDI CC", "Tap Tempo", "Play", "Record", "Stop", "Play/Stop", "Arp/Seq", "Sustain"]
+SPLIT_TARGETS = ["Pitch Bend", "Mod Wheel", "Footswitch 1", "Footswitch 2", "Expression", "Arpeggiator", "Aftertouch"]
+SPLIT_ZONES = ["Off", "A", "B", "A+B"]
+
+
+def _field(key, label, offset, kind, **extra):
+    return dict(key=key, label=label, offset=offset, kind=kind, **extra)
+
+
+def _footswitch(n, base):
+    return [
+        _field(f"fs{n}_type", "Type", base, "choice", options=FOOTSWITCH_TYPES),
+        _field(f"fs{n}_channel", "MIDI channel", base + 1, "channel"),
+        _field(f"fs{n}_cc", "CC", base + 2, "int", lo=0, hi=127, only={f"fs{n}_type": ["MIDI CC"]}),
+        _field(f"fs{n}_mode", "Mode", base + 3, "choice", options=["Momentary", "Toggle"], verify=True),
+        _field(f"fs{n}_midi_to_din", "MIDI to DIN", base + 5, "onoff"),
+    ]
+
+
+# (section title, [fields]). kind: channel | choice | int | signed | onoff | note | tempo | steps | zone
+SETTINGS = [
+    ("Keyboard", [
+        _field("kb_channel", "MIDI channel", 0x1D, "channel"),
+        _field("kb_octave", "Octave", 0x1E, "signed", lo=-3, hi=3, bias=4),
+        _field("kb_transpose", "Transpose", 0x22, "signed", lo=-36, hi=36, bias=36),
+        _field("kb_midi_to_din", "MIDI to DIN", 0x21, "onoff"),
+        _field("transport", "Transport", 0x23, "choice", options=TRANSPORT_TYPES),
+    ]),
+    ("Pitch bend", [
+        _field("pb_channel", "MIDI channel", 0x29, "channel"),
+        _field("pb_midi_to_din", "MIDI to DIN", 0x2A, "onoff"),
+    ]),
+    ("Mod wheel", [
+        _field("mw_channel", "MIDI channel", 0x24, "channel"),
+        _field("mw_cc", "CC", 0x25, "int", lo=0, hi=127),
+        _field("mw_min", "Min", 0x26, "int", lo=0, hi=127),
+        _field("mw_max", "Max", 0x27, "int", lo=0, hi=127),
+        _field("mw_midi_to_din", "MIDI to DIN", 0x28, "onoff"),
+    ]),
+    ("Expression pedal", [
+        _field("exp_channel", "MIDI channel", 0x2C, "channel"),
+        _field("exp_cc", "CC", 0x2D, "int", lo=0, hi=127),
+        _field("exp_min", "Min", 0x2E, "int", lo=0, hi=127),
+        _field("exp_max", "Max", 0x2F, "int", lo=0, hi=127),
+        _field("exp_midi_to_din", "MIDI to DIN", 0x30, "onoff"),
+    ]),
+    ("Footswitch 1", _footswitch(1, 0x31)),
+    ("Footswitch 2", _footswitch(2, 0x37)),
+    ("Tempo & Note Repeat", [
+        _field("tempo", "Tempo (BPM)", 0x11, "tempo", lo=30, hi=300),
+        _field("time_division", "Time division", 0x14, "choice", options=TIME_DIVISIONS),
+        _field("nr_mode", "Note repeat mode", 0x15, "choice", options=["Momentary", "Toggle"], verify=True),
+        _field("nr_gate", "Note repeat gate %", 0x16, "int", lo=0, hi=99),
+        _field("nr_swing", "Note repeat swing %", 0x17, "int", lo=50, hi=75),
+    ]),
+    ("Arpeggiator", [
+        _field("arp_type", "Type", 0x5DE, "choice", options=ARP_TYPES, verify=True),
+        _field("arp_gate", "Gate %", 0x5E1, "int", lo=0, hi=99),
+        _field("arp_swing", "Swing %", 0x5E2, "int", lo=50, hi=75),
+        _field("arp_pattern", "Pattern", 0x5E3, "onoff"),
+        _field("arp_length", "Pattern length", 0x5E4, "int", lo=1, hi=16, only={"arp_pattern": ["On"]}),
+        _field("arp_steps", "Pattern steps", 0x5E5, "steps", only={"arp_pattern": ["On"]}, verify=True),
+    ]),
+    ("Keyboard split", [
+        _field("split", "Split", 0x5F7, "onoff", verify=True),
+        _field("split_note", "Split note", 0x5F8, "note", only={"split": ["On"]}),
+        _field("split_b_channel", "Zone B channel", 0x5F9, "channel", only={"split": ["On"]}),
+    ] + [_field(f"split_{i}", t, 0x5E9 + i, "zone", only={"split": ["On"]}) for i, t in enumerate(SPLIT_TARGETS)]),
+]
+
+SETTINGS_BY_KEY = {f["key"]: f for _, fields in SETTINGS for f in fields}
+
+
+def setting_options(field):
+    """Values the editor offers for a field (None = free number)."""
+    k = field["kind"]
+    if k == "channel": return list(channel_map.keys())
+    if k == "choice": return list(field["options"])
+    if k == "onoff": return ["Off", "On"]
+    if k == "note": return list(note_map.keys())
+    if k == "zone": return list(SPLIT_ZONES)
+    return None
+
+
+def _get_setting(data, f):
+    k, o = f["kind"], f["offset"]
+    if k == "channel": return channel_map_rev.get(data[o], data[o])
+    if k == "choice": return f["options"][data[o]] if data[o] < len(f["options"]) else data[o]
+    if k == "onoff": return "On" if data[o] else "Off"
+    if k == "note": return note_map_rev.get(data[o], data[o])
+    if k == "signed": return data[o] - f["bias"]
+    if k == "tempo": return (data[o] << 7) | data[o + 1]
+    if k == "steps": return "".join("x" if data[o + i // 4] >> (i % 4) & 1 else "-" for i in range(16))
+    if k == "zone": return SPLIT_ZONES[(1 if data[o] else 0) | (2 if data[o + 7] else 0)]
+    return data[o]
+
+
+def _set_setting(data, f, v):
+    k, o = f["kind"], f["offset"]
+    if k == "channel": data[o] = channel_map[v]
+    elif k == "choice": data[o] = f["options"].index(v)
+    elif k == "onoff": data[o] = 1 if str(v).upper() == "ON" else 0
+    elif k == "note": data[o] = note_map[v]
+    elif k in ("int", "signed", "tempo"):
+        n = int(v)
+        if not f["lo"] <= n <= f["hi"]: raise ValueError(f"{f['label']}: use a value from {f['lo']} to {f['hi']}")
+        if k == "signed": data[o] = n + f["bias"]
+        elif k == "tempo": data[o], data[o + 1] = n >> 7, n & 0x7F
+        else: data[o] = n
+    elif k == "steps":
+        s = str(v).strip()
+        if len(s) != 16 or set(s) - set("x-"): raise ValueError(f"{f['label']}: 16 characters, x = on, - = off")
+        for b in range(4):
+            data[o + b] = sum(1 << i for i in range(4) if s[b * 4 + i] == "x")
+    elif k == "zone":
+        z = SPLIT_ZONES.index(v)
+        data[o], data[o + 7] = z & 1, (z >> 1) & 1
+
+
+def _preset_settings(self):
+    """{key: value} of every preset-wide setting, empty without a full MPK249 dump."""
+    if not self.sysex_data or len(self.sysex_data) < 0x5FA: return {}
+    return {key: _get_setting(self.sysex_data, f) for key, f in SETTINGS_BY_KEY.items()}
+
+
+def _set_preset_settings(self, **values):
+    """Write settings by key. Values are checked first: on any error nothing is changed."""
+    if not self.sysex_data or len(self.sysex_data) < 0x5FA: return
+    data = bytearray(self.sysex_data)
+    for key, v in values.items():
+        _set_setting(data, SETTINGS_BY_KEY[key], v)
+    self.sysex_data[:] = data
+
+
+MPK2Preset.get_settings = _preset_settings
+MPK2Preset.set_settings = _set_preset_settings
+
+
+# --- WHICH FIELDS COUNT FOR EACH TYPE -------------------------------------------
+# From the parameter tables of the MPK249 User Guide (pp. 35-38). Fields not listed for
+# a type are ignored by the keyboard: the editor greys them out and leaves their bytes alone.
+FIELDS_BY_TYPE = {
+    "knob": {
+        "MIDI_CC": ["channel", "cc", "min", "max", "midi_to_din"],
+        "AFTERTOUCH": ["channel", "min", "max", "midi_to_din"],
+        "INC_DEC1": ["channel", "msb", "lsb", "value", "midi_to_din"],
+        "INC_DEC2": ["channel", "cc", "midi_to_din"],
+    },
+    "fader": {
+        "MIDI_CC": ["channel", "cc", "min", "max", "midi_to_din"],
+        "AFTERTOUCH": ["channel", "min", "max", "midi_to_din"],
+    },
+    "pad": {
+        "Note": ["channel", "note", "aftertouch", "mode", "off_color", "on_color", "midi_to_din"],
+        "ProgramChange": ["channel", "program", "off_color", "on_color", "midi_to_din"],
+        "ProgramBank": ["channel", "program", "msb", "lsb", "off_color", "on_color", "midi_to_din"],
+    },
+    "switch": {
+        "CC": ["channel", "cc", "mode", "invert", "midi_to_din"],
+        "Note": ["channel", "note", "velocity", "mode", "midi_to_din"],
+        "ProgChange": ["channel", "program", "midi_to_din"],
+        "ProgBank": ["channel", "program", "msb", "lsb", "midi_to_din"],
+        "Keystroke": ["key1", "key2"],
+    },
+}
+
+
+def fields_for(kind, type_name):
+    """Fields that matter for a control of this kind ('daw' = 'switch') and type."""
+    table = FIELDS_BY_TYPE["switch" if kind == "daw" else kind]
+    return ["type"] + table.get(type_name, sorted({f for v in table.values() for f in v}))

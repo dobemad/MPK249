@@ -30,7 +30,7 @@ except ImportError:  # the editor still works on files without MIDI
 
 from mpk2_rammap import live_messages, ram_to_dump, default_template, read_request, read_global_request, parse_read_answer, RAM_SIZE
 from mpk2_preset import (MPK2Preset, tail_is_blank, repair_tail, note_map, color_map, channel_map, key1_map_rev,
-                         key2_map_rev, daw_names, note_map_rev)
+                         key2_map_rev, daw_names, note_map_rev, SETTINGS, setting_options, fields_for)
 from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS
 from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json, save_json,
                          SETTINGS_FILE)
@@ -246,6 +246,83 @@ class PresetInfoWindow(ctk.CTkToplevel):
         self.destroy()
 
 
+LABEL_ON, LABEL_OFF = ("gray10", "gray90"), ("gray60", "gray40")
+
+
+def set_field_enabled(label, widgets, on):
+    """Grey out a field the keyboard ignores (its value stays as it is in the preset)."""
+    for w in widgets:
+        w.configure(state="normal" if on else "disabled")
+    if label is not None:
+        label.configure(text_color=LABEL_ON if on else LABEL_OFF)
+
+
+class PresetSettingsWindow(ctk.CTkToplevel):
+    """Preset-wide settings: keyboard, wheels, pedals, tempo, note repeat, arpeggiator, split."""
+    TABS = [("Keyboard", [["Keyboard"], ["Pitch bend", "Mod wheel"]]),
+            ("Pedals", [["Expression pedal"], ["Footswitch 1"], ["Footswitch 2"]]),
+            ("Tempo & Arp", [["Tempo & Note Repeat"], ["Arpeggiator"]]),
+            ("Split", [["Keyboard split"]])]
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent = parent
+        self.title("Preset Settings")
+        self.rows = {}   # key -> (field, label, widget)
+        sections = dict(SETTINGS)
+        values = self.values = parent.preset.get_settings()
+        tabs = ctk.CTkTabview(self); tabs.pack(padx=10, pady=(10, 0), fill="both", expand=True)
+        for tab_name, columns in self.TABS:
+            tab = tabs.add(tab_name)
+            for col, titles in enumerate(columns):
+                box = ctk.CTkFrame(tab); box.grid(row=0, column=col, padx=6, pady=6, sticky="n")
+                r = 0
+                for title in titles:
+                    ctk.CTkLabel(box, text=title, font=ctk.CTkFont(weight="bold")).grid(
+                        row=r, column=0, columnspan=2, padx=8, pady=(8, 2), sticky="w"); r += 1
+                    for f in sections[title]:
+                        text = f["label"] + (" (?)" if f.get("verify") else "") + ":"
+                        label = ctk.CTkLabel(box, text=text); label.grid(row=r, column=0, padx=8, pady=3, sticky="w")
+                        options = setting_options(f)
+                        if options:
+                            w = ctk.CTkOptionMenu(box, values=options, width=150, command=lambda _v: self.update_states())
+                            w.set(str(values.get(f["key"], options[0])))
+                        else:
+                            w = ctk.CTkEntry(box, width=150)
+                            w.insert(0, str(values.get(f["key"], "")))
+                        w.grid(row=r, column=1, padx=8, pady=3, sticky="ew"); r += 1
+                        self.rows[f["key"]] = (f, label, w)
+        ctk.CTkLabel(self, text="(?) = probable position in the preset, not yet confirmed on a keyboard.   "
+                                "Pattern steps: x = on, - = off.\nThese settings reach the keyboard with "
+                                "Send to Keyboard (Send live only sends the controls).",
+                     text_color="gray", justify="left").pack(padx=12, pady=(6, 0), anchor="w")
+        buttons = ctk.CTkFrame(self); buttons.pack(padx=10, pady=10, fill="x")
+        ctk.CTkButton(buttons, text="Save", command=self.save).pack(side="left", expand=True, padx=5)
+        ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
+        self.update_states()
+        self.bind("<Escape>", lambda e: self.destroy())
+        modal(self, parent)
+
+    def is_active(self, f):
+        return all(self.rows[k][2].get() in allowed for k, allowed in f.get("only", {}).items())
+
+    def update_states(self):
+        for f, label, w in self.rows.values():
+            set_field_enabled(label, [w], self.is_active(f))
+
+    def save(self):
+        # Only what was changed is written: bytes the editor does not understand stay as they are.
+        new = {key: w.get().strip() for key, (f, _l, w) in self.rows.items()
+               if self.is_active(f) and w.get().strip() != str(self.values.get(key, ""))}
+        try:
+            self.parent.preset.set_settings(**new)
+        except (ValueError, KeyError) as e:
+            messagebox.showerror("Error", f"Invalid value: {e}", parent=self); return
+        log.info("Preset settings saved")
+        self.parent.show_status("Preset settings changed. Use Send to Keyboard to store them.", "#3fbf3f")
+        self.destroy()
+
+
 def open_folder(path):
     import subprocess
     if sys.platform == "win32": os.startfile(path)
@@ -350,19 +427,32 @@ class ControlEditor(ctk.CTkToplevel):
         self.control_type, self.absolute_index, self.name = control_type, absolute_index, name
         self.kind = "switch" if control_type == "daw" else control_type
         self.title(f"Edit {control_type.capitalize()} {name or absolute_index}")
-        self.widgets = {}
+        self.widgets, self.labels = {}, {}
         frame = ctk.CTkFrame(self); frame.pack(padx=10, pady=10, fill="both", expand=True)
         self.build_fields(frame, self.FIELDS[self.kind])
         buttons = ctk.CTkFrame(self); buttons.pack(padx=10, pady=(0, 10), fill="x")
         ctk.CTkButton(buttons, text="Save", command=self.save_changes).pack(side="left", expand=True, padx=5)
         ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
         self.populate_data()
+        self.update_states()
         self.bind("<Escape>", lambda e: self.destroy())
         modal(self, parent)
 
+    def active_fields(self):
+        return fields_for(self.kind, self.widgets["type"].get())
+
+    def update_states(self):
+        """Enable only the fields the selected Type uses; the others are greyed out and left unchanged."""
+        active = self.active_fields()
+        for field, label in self.labels.items():
+            ws = [self.widgets["note_name"], self.widgets["note_octave"]] if field == "note" else [self.widgets[field]]
+            set_field_enabled(label, ws, field in active)
+
     def build_fields(self, parent, field_names):
         for i, field in enumerate(field_names):
-            ctk.CTkLabel(parent, text=f"{field.replace('_', ' ').capitalize()}:").grid(row=i, column=0, padx=5, pady=4, sticky="w")
+            label = ctk.CTkLabel(parent, text=f"{field.replace('_', ' ').capitalize()}:")
+            label.grid(row=i, column=0, padx=5, pady=4, sticky="w")
+            self.labels[field] = label
             if field == "note":
                 note_frame = ctk.CTkFrame(parent, fg_color="transparent"); note_frame.grid(row=i, column=1, padx=5, pady=4, sticky="ew")
                 self.widgets["note_name"] = ctk.CTkOptionMenu(note_frame, values=self.NOTE_NAMES, width=70)
@@ -370,7 +460,7 @@ class ControlEditor(ctk.CTkToplevel):
                 self.widgets["note_octave"] = ctk.CTkOptionMenu(note_frame, values=[str(o) for o in range(-1, 10)], width=70)
                 self.widgets["note_octave"].pack(side="left", expand=True, fill="x")
                 continue
-            if field == "type": widget = ctk.CTkOptionMenu(parent, values=self.TYPES[self.kind])
+            if field == "type": widget = ctk.CTkOptionMenu(parent, values=self.TYPES[self.kind], command=lambda _v: self.update_states())
             elif field == "channel": widget = ctk.CTkOptionMenu(parent, values=list(channel_map.keys()))
             elif field == "mode": widget = ctk.CTkOptionMenu(parent, values=["Toggle", "Momentary"])
             elif field in ("midi_to_din", "invert"): widget = ctk.CTkOptionMenu(parent, values=["On", "Off"])
@@ -398,10 +488,11 @@ class ControlEditor(ctk.CTkToplevel):
 
     def save_changes(self):
         new_data = {}
-        if "note_name" in self.widgets:
+        active = self.active_fields()
+        if "note_name" in self.widgets and "note" in active:
             new_data["note"] = f"{self.widgets['note_name'].get()}{self.widgets['note_octave'].get()}"
         for field, widget in self.widgets.items():
-            if field in ("note_name", "note_octave"): continue
+            if field in ("note_name", "note_octave") or field not in active: continue
             value = widget.get()
             if isinstance(widget, ctk.CTkEntry):
                 if value == "": continue
@@ -700,7 +791,7 @@ class App(ctk.CTk):
 
         top = ctk.CTkFrame(self); top.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 4))
         for text, cmd in [("Load from File...", self.load_preset_from_file), ("Save to File...", self.save_preset_to_file),
-                          ("Preset Info", self.edit_preset_info), ("Set Pads", self.open_pad_mapper),
+                          ("Preset Info", self.edit_preset_info), ("Preset Settings", self.edit_preset_settings), ("Set Pads", self.open_pad_mapper),
                           ("Set MIDI Chn", self.open_channel_mapper), ("Clone Bank", self.open_bank_cloner)]:
             ctk.CTkButton(top, text=text, command=cmd, width=110).pack(side="left", padx=4, pady=6)
         self.preset_label = ctk.CTkLabel(top, text="No preset loaded", font=ctk.CTkFont(size=14, weight="bold"))
@@ -1344,6 +1435,9 @@ class App(ctk.CTk):
 
     def edit_preset_info(self):
         if self.require_preset(): PresetInfoWindow(self)
+
+    def edit_preset_settings(self):
+        if self.require_preset(): PresetSettingsWindow(self)
 
     def toggle_load_after_send(self):
         self.settings["load_after_send"] = bool(self.load_after_send_var.get())
