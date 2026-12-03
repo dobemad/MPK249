@@ -29,7 +29,7 @@ except ImportError:  # the editor still works on files without MIDI
     rtmidi = None
 
 from mpk2_rammap import live_messages, ram_to_dump, default_template, read_request, read_global_request, parse_read_answer, RAM_SIZE
-from mpk2_preset import (MPK2Preset, note_map, color_map, channel_map, key1_map_rev,
+from mpk2_preset import (MPK2Preset, tail_is_blank, repair_tail, note_map, color_map, channel_map, key1_map_rev,
                          key2_map_rev, daw_names, note_map_rev)
 from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS
 from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json, save_json,
@@ -856,6 +856,12 @@ class App(ctk.CTk):
         self.after(1000, lambda: log.info("GUI alive 1 s after the preset was shown"))
         self.after(5000, lambda: log.info("GUI alive 5 s after the preset was shown"))
         self.show_status(f"Preset received ({len(sysex_bytes)} bytes).", "#3fbf3f")
+        self.warn_blank_tail()
+
+    def warn_blank_tail(self):
+        if tail_is_blank(self.preset.sysex_data):
+            log.warning("Preset '%s' has a blank end table", self.preset.get_preset_name())
+            self.show_status("The end table of this preset is blank (written by an older editor): Send to Keyboard will repair it.", "orange")
 
     # --- get live (RAM read) ----------------------------------------------------
     # Reads the active preset's RAM with SysEx 0x21. Unlike Get, this needs MIDIIN4 and
@@ -930,6 +936,7 @@ class App(ctk.CTk):
         self.load_preset_from_data(dump, remember=False)
         log.info("Get live: preset #%d shown", slot)
         self.show_status(f"Active preset #{slot} '{self.preset.get_preset_name()}' read from the keyboard.{note}", "#3fbf3f")
+        self.warn_blank_tail()
 
     # --- send --------------------------------------------------------------
     def send_preset_to_keyboard(self):
@@ -946,10 +953,16 @@ class App(ctk.CTk):
         num, name = self.preset.get_preset_number(), self.preset.get_preset_name()
         log.info("Send: asking confirmation for preset '%s' #%d", name, num)
         load = bool(self.load_after_send_var.get())
+        blank = tail_is_blank(data)
         if not messagebox.askokcancel("Send to Keyboard", f"Write preset '{name}' into slot #{num} of the keyboard?\n"
                                                           f"The preset now in slot #{num} will be replaced."
-                                                          + (f"\nThen preset #{num} becomes the active one." if load else ""), parent=self):
+                                                          + (f"\nThen preset #{num} becomes the active one." if load else "")
+                                                          + ("\n\nIts end table is blank (written by an older editor): "
+                                                             "it will be repaired with the factory values." if blank else ""), parent=self):
             log.info("Send: cancelled"); return
+        if blank:
+            data = repair_tail(data); self.preset.sysex_data = bytearray(data)
+            log.info("Send: blank end table repaired")
         log.info("Send: %d bytes, preset '%s' #%d, model byte %02X, to '%s'", len(data), name, num, data[3], self.midi_out_name)
         self.save_debug_copy("last_sent.syx", data)
         self.remember_slot_dump(data)
@@ -1219,6 +1232,7 @@ class App(ctk.CTk):
         self.preset = MPK2Preset(data=data)
         self.update_preset_label(); self.refresh_view()
         self.show_status(f"Loaded {os.path.basename(path)}", "#3fbf3f")
+        self.warn_blank_tail()
 
     def save_preset_to_file(self):
         if not self.preset.sysex_data: messagebox.showerror("Error", "No data to save."); return
