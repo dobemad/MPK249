@@ -106,6 +106,10 @@ Tick **Detailed log (debug)** to record every MIDI chunk and mouse/redraw event 
 The log also records crashes, and if the window stops responding for 8 seconds it writes where the program is stuck.
 Log file: Windows `%APPDATA%\MPK249 Visual Editor\mpk249_editor.log`, Mac `~/Library/Application Support/MPK249 Visual Editor/mpk249_editor.log`.
 
+If **Send** says the preset was sent but the keyboard does not change, turn the MPK249 off and on again.
+After an app crash or an interrupted transfer the keyboard can stop applying incoming presets until it is restarted.
+`last_received.syx` and `last_sent.syx` in the same folder as the log hold the last preset received and sent, to compare them or resend them.
+
 ## Running the source code in your own python environment
 If you prefer running the GUI source code in your python environment, instead of using the executables above.
 
