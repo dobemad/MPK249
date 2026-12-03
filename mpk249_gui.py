@@ -885,6 +885,9 @@ class App(ctk.CTk):
         if not self.midi_out_name: self.detect_ports()
         if not self.midi_out_name:
             messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
+        if data[3] != 0x24:
+            messagebox.showinfo("Send live", f"Send live has only been measured on the MPK249; this preset is for the "
+                                f"{MODEL_IDS.get(data[3], 'unknown model')}. Use Send to Keyboard (with Load after Send)."); return
         name = self.preset.get_preset_name()
         msgs = live_messages(data, data[3])
         log.info("Send live: preset '%s', %d messages, to '%s'", name, len(msgs), self.midi_out_name)

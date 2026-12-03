@@ -3,7 +3,8 @@
 The keyboard keeps the active preset in RAM as one array per field ("structure of
 arrays"): e.g. the note of pads 1..64 at 0x3BC..0x3FB. Writing that RAM with SysEx
 cmd 0x31 changes the keyboard at once and saves nothing (re-selecting the preset or
-switching off brings back the stored copy). Map measured on an MPK249 on 3 Dec 2026.
+switching off brings back the stored copy). Map measured on an MPK249 on 3 Dec 2026;
+the MPK261 and MPK225 may differ, so the app only offers Send live for the MPK249.
 
 Not mapped: the preset-wide settings at RAM 0x008-0x05A (dump 0x10-0x3C). A live send
 leaves them as they are in the active preset.
