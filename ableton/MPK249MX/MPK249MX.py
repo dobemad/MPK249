@@ -95,7 +95,7 @@ class MPK249MX(ControlSurface):
             self._mixer.set_enabled(True)
 
         # --- LAYOUT FOLLOW (MPK249 Layouts plugin) ---
-        self.song().view.add_selected_track_listener(self._on_selected_track_changed)
+        self.song().view.add_selected_track_listener(self._mx_on_selected_track_changed)
 
     # Funzioni per cambiare vista
     def _on_arrangement_view_button_pressed(self, value):
@@ -201,7 +201,7 @@ class MPK249MX(ControlSurface):
             return False
         return None
 
-    def _on_selected_track_changed(self):
+    def _mx_on_selected_track_changed(self):
         track = self.song().view.selected_track
         if track is None:
             return
@@ -233,7 +233,7 @@ class MPK249MX(ControlSurface):
             pass
 
     def disconnect(self):
-        self.song().view.remove_selected_track_listener(self._on_selected_track_changed)
+        self.song().view.remove_selected_track_listener(self._mx_on_selected_track_changed)
         self._record_button.remove_value_listener(self._on_record_button_pressed)
         self._BackButton.remove_value_listener(self._on_arrangement_view_button_pressed)
         self._FwdButton.remove_value_listener(self._on_session_view_button_pressed)
