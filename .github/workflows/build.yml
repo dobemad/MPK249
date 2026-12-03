@@ -2,7 +2,13 @@ name: Build Windows and macOS apps
 
 # Builds the Windows exe and two Mac dmg files (Apple Silicon and Intel, macOS 12
 # Monterey and newer) from the same source. Download them from the run's
-# "Artifacts" section, or publish a GitHub release to get them attached to it.
+# "Artifacts" section.
+#
+# To publish a release: push a tag like v2.0.0 (git tag v2.0.0 && git push origin v2.0.0).
+# The workflow builds everything and creates the GitHub release with the exe and the
+# two dmg files attached. The tag must match APP_VERSION in mpk249_gui.py.
+# A tag with a dash (v2.1.0-beta1) becomes a pre-release.
+# Publishing a release by hand on GitHub also works: the files get attached to it.
 on:
   workflow_dispatch:
     inputs:
@@ -23,6 +29,7 @@ on:
       - 'tests/**'
       - '.github/workflows/build.yml'
   push:
+    tags: ['v*']
     branches: [main]
     paths:
       - '*.py'
@@ -37,6 +44,15 @@ on:
 permissions:
   contents: read
 
+# A release published by hand also creates its tag: never build the same tag twice at once.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_type == 'tag' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  # Release tag (empty for normal builds): tag push, published release or manual run.
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || github.event.release.tag_name || inputs.release_tag }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -45,6 +61,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check that the release tag matches the app version
+        if: env.RELEASE_TAG != ''
+        run: |
+          APP=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' mpk249_gui.py)
+          TAG_VERSION="${RELEASE_TAG#v}"
+          TAG_VERSION="${TAG_VERSION#V}"
+          echo "Tag $RELEASE_TAG, APP_VERSION $APP"
+          if [ "${TAG_VERSION%%-*}" != "$APP" ]; then
+            echo "::error::Tag $RELEASE_TAG does not match APP_VERSION = \"$APP\" in mpk249_gui.py. Update APP_VERSION or use tag v$APP."
+            exit 1
+          fi
       - name: Tests (preset model, MIDI port detection, layout, GUI smoke test under xvfb)
         run: |
           python -m pip install -r requirements-build.txt
@@ -113,10 +140,10 @@ jobs:
           if-no-files-found: error
 
   release:
-    # Attach the exe and dmg files to the release (when a release is published,
-    # or when the workflow is run by hand with a release tag).
+    # Create the GitHub release (tag push) or attach the files to it (release
+    # published by hand, or the workflow run by hand with a release tag).
     needs: [windows, mac]
-    if: github.event_name == 'release' || inputs.release_tag != ''
+    if: github.ref_type == 'tag' || github.event_name == 'release' || inputs.release_tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -125,8 +152,29 @@ jobs:
         with:
           path: files
           merge-multiple: true
-      - name: Upload files to the release
+      - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
-        run: gh release upload "$TAG" files/* --clobber --repo "${{ github.repository }}"
+          REPO: ${{ github.repository }}
+        run: |
+          ls -l files
+          if gh release view "$RELEASE_TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" files/* --clobber --repo "$REPO"
+          else
+            PRE=""
+            case "$RELEASE_TAG" in *-*) PRE="--prerelease" ;; esac
+            cat > notes.md <<'NOTES'
+          ## Download
+
+          - **Windows**: `MPK249_Visual_Editor.exe` (no installation, just run it)
+          - **Mac with Apple Silicon** (M1/M2/M3/M4...): `MPK249_Visual_Editor_AppleSilicon.dmg`
+          - **Mac with Intel processor**: `MPK249_Visual_Editor_Intel.dmg`
+
+          Both Mac versions run on macOS 12 Monterey and newer. The apps are not signed:
+          see the [README](https://github.com/dobemad/MPK249#gui-download--install) for how to open them the first time.
+
+          NOTES
+            gh release create "$RELEASE_TAG" files/* --repo "$REPO" $PRE \
+              --title "MPK249 Visual Editor ${RELEASE_TAG#v}" \
+              --notes-file notes.md --generate-notes
+          fi

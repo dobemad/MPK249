@@ -9,11 +9,13 @@ _Disclaimer:_ Use of this material can possibly void your warranty, corrupt your
 ## GUI Download & Install
 
 Version 2.0 is **one app for Windows and Mac**, built automatically by GitHub Actions from the same source code.
-Download the latest version from the [Releases page](https://github.com/dobemad/MPK249/releases/latest):
+Download the latest version (direct links to the files of the [latest release](https://github.com/dobemad/MPK249/releases/latest)):
 
-- Windows: `MPK249_Visual_Editor.exe` (no installation, just run it)
-- Mac with Apple Silicon (M1/M2/M3/M4...): `MPK249_Visual_Editor_AppleSilicon.dmg`
-- Mac with Intel processor: `MPK249_Visual_Editor_Intel.dmg`
+- Windows: [MPK249_Visual_Editor.exe](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor.exe) (no installation, just run it)
+- Mac with Apple Silicon (M1/M2/M3/M4...): [MPK249_Visual_Editor_AppleSilicon.dmg](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor_AppleSilicon.dmg)
+- Mac with Intel processor: [MPK249_Visual_Editor_Intel.dmg](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor_Intel.dmg)
+
+Older versions are on the [Releases page](https://github.com/dobemad/MPK249/releases).
 
 To know which Mac version you need, click the Apple logo > About This Mac: if it says "Chip Apple M..." use Apple Silicon, if it says "Processor ... Intel" use Intel. Both run on macOS 12 Monterey and newer.
 
@@ -133,7 +135,15 @@ Tests: `pip install -r requirements-build.txt` and then `python -m pytest tests`
 
 ## Building the apps
 
-GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml)) builds the Windows exe and the two Mac dmg files on every change to the app, and attaches them to a release when you publish one. The files are also in the "Artifacts" section of each run.
+GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml)) builds the Windows exe and the two Mac dmg files on every change to the app. The files are in the "Artifacts" section of each run.
+
+To publish a new version:
+
+1. Set `APP_VERSION` in [mpk249_gui.py](mpk249_gui.py) (for example `2.0.1`) and merge it into `main`.
+2. Push a tag with the same version: `git tag v2.0.1 && git push origin v2.0.1`.
+   Or on GitHub: Releases > Draft a new release > choose tag `v2.0.1` > Publish.
+
+The workflow checks that the tag matches `APP_VERSION`, builds the three files and creates the release with the files attached (with a tag pushed by hand) or attaches them to the release you published. A tag with a dash, like `v2.1.0-beta1`, becomes a pre-release. The download links above always point to the newest release that is not a pre-release.
 
 To build by hand: on Windows `pip install -r requirements-build.txt` then `pyinstaller packaging/mpk249_gui.spec`; on Mac see [macos/build_mac.sh](macos/build_mac.sh).
 
