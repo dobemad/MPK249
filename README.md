@@ -53,11 +53,9 @@ Fixed: the preset number you type in the Preset Info dialog (1-30) is now the sa
 
 Plug your keyboard and open the app. The status bar says "Keyboard ready" when the MIDI ports are found.
 
-To load a preset from the keyboard:
+To load a preset from the keyboard, click **Get from Keyboard** and pick the preset (1-30): the app asks the keyboard for it, nothing to do on the keyboard. The preset does not need to be the active one. Like Get live, this opens the keyboard's input and output port together for a moment.
 
-1. Click **Get from Keyboard**: the app starts listening.
-2. On the keyboard go to GLOBAL --> SysEx --> Send Program.
-3. Pick the preset number you want to edit (do not use the 'All' option) and push the encoder to send the preset to the editor.
+The original Get is still there: **Shift+click** Get from Keyboard, or pick **Listen** at the bottom of its menu. The app only listens (input port only); then on the keyboard go to GLOBAL --> SysEx --> Send Program, pick the preset (not 'All') and push the encoder.
 
 Click on any knob, fader, switch, pad or DAW button to edit it. Use the A/B/C and A/B/C/D buttons on the picture to change bank.
 
@@ -73,7 +71,7 @@ Reload your preset on the keyboard to see the actual changes.
 
 **Keyboard...** asks the keyboard directly, with nothing to do on the keyboard itself:
 - **Identify**: model, firmware version and serial number. Firmware older than 1.02 gets a warning: on Apple Silicon Macs (M1/M2...) such keyboards work only through a powered USB hub, and Akai's 1.02 update fixes it.
-- **Get this preset**: any stored preset (1-30) goes into the editor, even if it is not the active one. It is the same dump as GLOBAL > SysEx > Send Program.
+- **Get this preset**: same as Get from Keyboard.
 - **Back up all 30...**: saves the 30 stored presets as `preset_01.syx` ... `preset_30.syx` in a new dated folder.
 - **Global settings**: pad sensitivity, curve and threshold, keyboard curve, gain and key sensitivity, common channel, clock source, tap average, tempo LED, note display, transport to DIN and contrast. **Apply** changes them until the keyboard is switched off; **Apply and save on keyboard** keeps them.
 

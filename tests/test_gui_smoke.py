@@ -201,3 +201,22 @@ def test_keyboard_window(app, tmp_path, monkeypatch):
     assert app.driver.state == {"in": 0, "out": 0, "both": True}   # both open only during the exchanges, then closed
     assert not app.errors
     w.close()
+
+
+def test_get_asks_the_chosen_preset(app):
+    """Get from Keyboard asks for one stored preset; Shift+click still only listens."""
+    app.driver.responder = lambda m: [make_dump(number=m[7])] if m[4] == 0x12 else []
+    app.get_stored_preset(23)
+    assert wait_for(app, lambda: app.sending is None and app.preset.sysex_data is not None)
+    assert app.preset.get_preset_number() == 23
+    assert app.driver.sent[-1] == bytes([0xF0, 0x47, 0x00, 0x24, 0x12, 0x00, 0x01, 23, 0xF7])
+    assert app.driver.state["in"] == 0 and app.driver.state["out"] == 0
+    assert str(app.get_button.cget("state")) == "normal"
+
+    n = len(app.driver.sent)
+    app._get_shift = True; app.get_menu()          # Shift+click: the original Get, input only
+    assert app.listen_port is not None and app.driver.state["out"] == 0
+    app.driver.inputs[-1].queue.append(list(make_dump(number=5)))
+    assert wait_for(app, lambda: app.preset.get_preset_number() == 5)
+    assert len(app.driver.sent) == n, "the listening Get sent something to the keyboard"
+    assert not app.errors
