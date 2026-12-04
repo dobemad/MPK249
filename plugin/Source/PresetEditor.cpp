@@ -100,7 +100,6 @@ void KeyboardView::paint (juce::Graphics& g)
     text ({ 482, 168, 113, 20 }, "MPK249", 11, juce::Colour (0xffe8eeff));
     text ({ 482, 190, 113, 24 }, hasDump ? juce::String (mpk::presetName (*dump)) : juce::String ("No layout"), 15,
           juce::Colour (0xffe8eeff), true);
-    text ({ 70, 150, 120, 20 }, "AKAI", 15, juce::Colour (0xffc41e24), true);
     text ({ 70, 315, 120, 26 }, "MPK249", 19, juce::Colours::white, true);
     text ({ 150, 172, 90, 12 }, "DAW CONTROL", 6, textDim);
     text ({ 240, 135, 60, 12 }, "PAD BANK", 6, textDim);
