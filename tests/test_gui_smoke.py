@@ -240,25 +240,27 @@ def test_keyboard_window(app, tmp_path, monkeypatch):
             return [bytes([0xF0, 0x47, 0, 0x24, 0x38, 0, 4, 1, m[8], m[9], 0, 0xF7])]
         return []
     app.driver.responder = respond
-    w = app.g.KeyboardWindow(app); pump(app, 0.2)
+    monkeypatch.setattr(app.g, "open_folder", lambda p: None)
 
-    w.identify()
-    assert wait_for(app, lambda: w.job is None)
+    w = app.g.KeyboardWindow(app, "identity")      # Setup > Model and firmware: asks at once
+    assert wait_for(app, lambda: w.job is None and "firmware 1" in w.info_label.cget("text"))
     assert "MPK249, firmware 1.02" in w.info_label.cget("text")
+    w.close()
 
-    w.slot_var.set("17"); w.get_preset()
-    assert wait_for(app, lambda: w.job is None and app.preset.sysex_data is not None)
+    app.get_stored_preset(17)                      # Get > From memory > 17
+    assert wait_for(app, lambda: app.sending is None and app.preset.sysex_data is not None)
     assert app.preset.get_preset_number() == 17
 
     monkeypatch.setattr(app.g.filedialog, "askdirectory", lambda **k: str(tmp_path))
-    monkeypatch.setattr(app.g, "open_folder", lambda p: None)
-    w.backup()
-    assert wait_for(app, lambda: w.job is None, timeout=10)
+    app.backup_all(); pump(app, 0.3)               # Get > All 30 memories to a folder
+    w = app.backup_window = [c for c in app.winfo_children() if isinstance(c, app.g.KeyboardWindow)][-1]
+    assert wait_for(app, lambda: w.job is None and any(tmp_path.glob("MPK_backup_*")), timeout=10)
     folder = next(tmp_path.glob("MPK_backup_*"))
     assert len(list(folder.glob("preset_*.syx"))) == 30
+    w.close()
 
-    w.read_globals()
-    assert wait_for(app, lambda: w.job is None)
+    w = app.g.KeyboardWindow(app, "globals")       # Setup > Global settings: reads at once
+    assert wait_for(app, lambda: w.job is None and w.globals_read is not None)
     assert w.global_vars["kb_curve"][0].get() == "10"
     w.global_vars["pad_threshold"][0].set("7")
     w.write_globals(False)
@@ -270,8 +272,37 @@ def test_keyboard_window(app, tmp_path, monkeypatch):
     w.close()
 
 
+def test_menus_and_files(app, tmp_path, monkeypatch):
+    """The menu bar has the six menus; Get and Send are off while the keyboard is busy; File > Save."""
+    labels = [app.menubar.entrycget(i, "label") for i in range(app.menubar.index("end") + 1)]
+    assert labels == ["File", "Get", "Edit", "Send", "Setup", "Help"]
+    app.set_io_state("disabled")
+    assert str(app.get_button.cget("state")) == "disabled"
+    assert app.get_menu.entrycget(0, "state") == "disabled" and app.send_menu.entrycget(0, "state") == "disabled"
+    app.set_io_state("normal")
+    assert app.get_menu.entrycget(0, "state") == "normal"
+
+    src = tmp_path / "verse.syx"; src.write_bytes(make_dump(number=4))
+    monkeypatch.setattr(app.g.filedialog, "askopenfilename", lambda **k: str(src))
+    app.load_preset_from_file()
+    assert app.current_file == str(src) and "verse.syx" in app.title()
+    assert "memory 4" in app.preset_label.cget("text")
+    app.preset.set_preset_number(9)
+    app.save_preset()                                  # File > Save: back into the same file, no dialog
+    assert src.read_bytes()[7] == 9
+    app.load_preset_from_data(make_dump(number=2))     # a preset from the keyboard has no file
+    assert app.current_file is None
+    out = tmp_path / "new.syx"
+    monkeypatch.setattr(app.g.filedialog, "asksaveasfilename", lambda **k: str(out))
+    app.save_preset()                                  # ...so Save asks for a name
+    assert out.exists() and app.current_file == str(out)
+    app._fill_send(app.send_menu)
+    assert app.send_menu.entrycget(0, "label") == "To memory 2"
+    assert not app.errors
+
+
 def test_get_asks_the_chosen_preset(app):
-    """Get from Keyboard asks for one stored preset; Shift+click still only listens."""
+    """Get > From memory asks for one stored preset; Shift+click on Get still only listens."""
     app.driver.responder = lambda m: [make_dump(number=m[7])] if m[4] == 0x12 else []
     app.get_stored_preset(23)
     assert wait_for(app, lambda: app.sending is None and app.preset.sysex_data is not None)
@@ -281,7 +312,7 @@ def test_get_asks_the_chosen_preset(app):
     assert str(app.get_button.cget("state")) == "normal"
 
     n = len(app.driver.sent)
-    app._get_shift = True; app.get_menu()          # Shift+click: the original Get, input only
+    app._get_shift = True; app.get_dropdown()          # Shift+click: the original Get, input only
     assert app.listen_port is not None and app.driver.state["out"] == 0
     app.driver.inputs[-1].queue.append(list(make_dump(number=5)))
     assert wait_for(app, lambda: app.preset.get_preset_number() == 5)

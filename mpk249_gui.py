@@ -368,13 +368,13 @@ class PresetInfoWindow(ctk.CTkToplevel):
     def __init__(self, parent):
         super().__init__(parent)
         self.parent = parent
-        self.title("Preset Info")
+        self.title("Name and memory")
         frame = ctk.CTkFrame(self); frame.pack(padx=20, pady=20, fill="both", expand=True)
         ctk.CTkLabel(frame, text="Name (max 8 characters):").grid(row=0, column=0, padx=5, pady=8, sticky="w")
         self.name_entry = ctk.CTkEntry(frame, width=140)
         self.name_entry.insert(0, parent.preset.get_preset_name())
         self.name_entry.grid(row=0, column=1, padx=5, pady=8, sticky="ew")
-        ctk.CTkLabel(frame, text="Preset number (1-30):").grid(row=1, column=0, padx=5, pady=8, sticky="w")
+        ctk.CTkLabel(frame, text="Memory (1-30):").grid(row=1, column=0, padx=5, pady=8, sticky="w")
         num = parent.preset.get_preset_number()
         self.num_var = ctk.StringVar(value=str(num if 1 <= num <= 30 else 1))
         ctk.CTkOptionMenu(frame, variable=self.num_var, values=[str(i) for i in range(1, 31)], width=140).grid(
@@ -471,7 +471,7 @@ class PresetSettingsWindow(ctk.CTkToplevel):
                         self.rows[f["key"]] = (f, label, w)
         tk.Label(self, text="(?) = probable position in the preset, not yet confirmed on a keyboard.   "
                             "Pattern steps: x = on, - = off.\nThese settings reach the keyboard with "
-                            "Send to Keyboard (Send live only sends the controls). Rest the mouse on a name to see what it does.",
+                            "Send > To memory (Send > To active preset only sends the controls). Rest the mouse on a name to see what it does.",
                  bg=bg, fg="gray50", justify="left", font=(family, -12)).pack(padx=12, pady=(6, 0), anchor="w")
         buttons = tk.Frame(self, bg=bg); buttons.pack(padx=10, pady=10, fill="x")
         ctk.CTkButton(buttons, text="Save", command=self.save).pack(side="left", expand=True, padx=5)
@@ -519,7 +519,7 @@ class PresetSettingsWindow(ctk.CTkToplevel):
         except (ValueError, KeyError) as e:
             messagebox.showerror("Error", f"Invalid value: {e}", parent=self); return
         log.info("Preset settings saved")
-        self.parent.show_status("Preset settings changed. Use Send to Keyboard to store them.", "#3fbf3f")
+        self.parent.show_status("Preset settings changed. Use Send > To memory to store them.", "#3fbf3f")
         self.destroy()
 
 
@@ -559,58 +559,58 @@ class DiagnosticsWindow(ctk.CTkToplevel):
 
 
 class KeyboardWindow(ctk.CTkToplevel):
-    """Asks the keyboard directly: model and firmware, any stored preset, a backup of all 30,
-    and the global settings. Each question opens the 4th port's input and output together
-    for the exchange only (like Get live), then closes them."""
+    """Asks the keyboard directly. One window per question, opened from the menus:
+    Setup > Model and firmware, Setup > Global settings, Get > All 30 memories (backup).
+    Each question opens the 4th port's input and output together for the exchange only
+    (like Get > Active preset), then closes them."""
 
-    def __init__(self, parent):
+    TITLES = {"identity": "Model and firmware", "globals": "Global settings", "backup": "Back up all 30 memories"}
+
+    def __init__(self, parent, section, folder=None):
         super().__init__(parent)
         self.parent = parent
-        self.title("Keyboard")
+        self.section = section
+        self.title(self.TITLES[section])
         self.model_id = 0x24
         self.job = None
         self.global_vars = {}
         self.globals_read = None
-        f = ctk.CTkFrame(self); f.pack(padx=16, pady=(16, 8), fill="x")
-        ctk.CTkLabel(f, text="Keyboard", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, padx=5, sticky="w")
-        self.info_label = ctk.CTkLabel(f, text="Model and firmware: not read yet", justify="left")
-        self.info_label.grid(row=1, column=0, columnspan=3, padx=5, sticky="w")
-        self.identify_button = ctk.CTkButton(f, text="Identify", width=110, command=self.identify)
-        self.identify_button.grid(row=0, column=2, padx=5, pady=4, sticky="e")
-        f.grid_columnconfigure(1, weight=1)
-
-        p = ctk.CTkFrame(self); p.pack(padx=16, pady=8, fill="x")
-        ctk.CTkLabel(p, text="Stored presets", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=3, padx=5, sticky="w")
-        ctk.CTkLabel(p, text="Preset:").grid(row=1, column=0, padx=5, pady=4, sticky="w")
-        self.slot_var = ctk.StringVar(value="1")
-        ctk.CTkOptionMenu(p, variable=self.slot_var, values=[str(i) for i in range(1, 31)], width=70).grid(row=1, column=1, padx=5, sticky="w")
-        self.get_button = ctk.CTkButton(p, text="Get this preset", width=130, command=self.get_preset)
-        self.get_button.grid(row=1, column=2, padx=5, pady=4)
-        self.backup_button = ctk.CTkButton(p, text="Back up all 30...", width=130, command=self.backup)
-        self.backup_button.grid(row=2, column=2, padx=5, pady=4)
-        ctk.CTkLabel(p, text="Nothing is touched on the keyboard: it sends a copy\nof the saved preset, even if it is not the active one.",
-                     justify="left", text_color="gray60").grid(row=2, column=0, columnspan=2, padx=5, sticky="w")
-
-        g = ctk.CTkFrame(self); g.pack(padx=16, pady=8, fill="x")
-        ctk.CTkLabel(g, text="Global settings", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, padx=5, sticky="w")
-        self.read_globals_button = ctk.CTkButton(g, text="Read", width=80, command=self.read_globals)
-        self.read_globals_button.grid(row=0, column=1, padx=5, pady=4, sticky="e")
-        for i, (key, label, _, kind, extra) in enumerate(GLOBAL_FIELDS):
-            r, c = 1 + i // 2, (i % 2) * 2
-            ctk.CTkLabel(g, text=label + ":").grid(row=r, column=c, padx=5, pady=2, sticky="w")
-            var = ctk.StringVar(value="")
-            if kind == "choice":
-                w = ctk.CTkOptionMenu(g, variable=var, values=list(extra["options"]), width=130, state="disabled")
-            else:
-                w = ctk.CTkEntry(g, textvariable=var, width=60, state="disabled")
-            w.grid(row=r, column=c + 1, padx=5, pady=2, sticky="w")
-            self.global_vars[key] = (var, w)
-        row = 2 + len(GLOBAL_FIELDS) // 2
-        gb = ctk.CTkFrame(g, fg_color="transparent"); gb.grid(row=row, column=0, columnspan=4, pady=(8, 2), sticky="ew")
-        self.write_globals_button = ctk.CTkButton(gb, text="Apply (until power off)", command=lambda: self.write_globals(False), state="disabled")
-        self.write_globals_button.pack(side="left", padx=5)
-        self.store_globals_button = ctk.CTkButton(gb, text="Apply and save on keyboard", command=lambda: self.write_globals(True), state="disabled")
-        self.store_globals_button.pack(side="left", padx=5)
+        self.identify_button = self.backup_button = self.read_globals_button = None
+        self.write_globals_button = self.store_globals_button = None
+        if section == "identity":
+            f = ctk.CTkFrame(self); f.pack(padx=16, pady=(16, 8), fill="x")
+            self.info_label = ctk.CTkLabel(f, text="Asking the keyboard...", justify="left", wraplength=480)
+            self.info_label.grid(row=0, column=0, padx=5, pady=4, sticky="w")
+            self.identify_button = ctk.CTkButton(f, text="Read again", width=110, command=self.identify)
+            self.identify_button.grid(row=0, column=1, padx=5, pady=4, sticky="ne")
+            f.grid_columnconfigure(0, weight=1)
+        elif section == "backup":
+            p = ctk.CTkFrame(self); p.pack(padx=16, pady=(16, 8), fill="x")
+            ctk.CTkLabel(p, text="Each memory is saved as preset_01.syx ... preset_30.syx in a new folder.\n"
+                                 "Nothing is changed on the keyboard: it sends a copy of every stored preset.",
+                         justify="left", text_color="gray70").pack(padx=5, pady=4, anchor="w")
+        else:
+            g = ctk.CTkFrame(self); g.pack(padx=16, pady=(16, 8), fill="x")
+            ctk.CTkLabel(g, text="Settings of the whole keyboard, not of a preset.", text_color="gray70").grid(
+                row=0, column=0, columnspan=3, padx=5, sticky="w")
+            self.read_globals_button = ctk.CTkButton(g, text="Read again", width=100, command=self.read_globals)
+            self.read_globals_button.grid(row=0, column=3, padx=5, pady=4, sticky="e")
+            for i, (key, label, _, kind, extra) in enumerate(GLOBAL_FIELDS):
+                r, c = 1 + i // 2, (i % 2) * 2
+                ctk.CTkLabel(g, text=label + ":").grid(row=r, column=c, padx=5, pady=2, sticky="w")
+                var = ctk.StringVar(value="")
+                if kind == "choice":
+                    w = ctk.CTkOptionMenu(g, variable=var, values=list(extra["options"]), width=130, state="disabled")
+                else:
+                    w = ctk.CTkEntry(g, textvariable=var, width=60, state="disabled")
+                w.grid(row=r, column=c + 1, padx=5, pady=2, sticky="w")
+                self.global_vars[key] = (var, w)
+            row = 2 + len(GLOBAL_FIELDS) // 2
+            gb = ctk.CTkFrame(g, fg_color="transparent"); gb.grid(row=row, column=0, columnspan=4, pady=(8, 2), sticky="ew")
+            self.write_globals_button = ctk.CTkButton(gb, text="Apply (until power off)", command=lambda: self.write_globals(False), state="disabled")
+            self.write_globals_button.pack(side="left", padx=5)
+            self.store_globals_button = ctk.CTkButton(gb, text="Apply and save on keyboard", command=lambda: self.write_globals(True), state="disabled")
+            self.store_globals_button.pack(side="left", padx=5)
 
         self.status = ctk.CTkLabel(self, text="", justify="left", wraplength=520)
         self.status.pack(padx=16, pady=(4, 4), anchor="w")
@@ -619,17 +619,21 @@ class KeyboardWindow(ctk.CTkToplevel):
         model = port_model(parent.midi_out_name or "")
         self.model_id = {v: k for k, v in MODEL_IDS.items()}.get(model, 0x24)
         modal(self, parent)
+        # The window was opened to ask this question: ask it at once.
+        if section == "identity": self.after(100, self.identify)
+        elif section == "globals": self.after(100, self.read_globals)
+        else: self.after(100, lambda: self.backup(folder))
 
     # --- plumbing ---
     def say(self, text, color="gray80"):
         self.status.configure(text=text, text_color=color)
 
     def buttons(self, state):
-        for b in (self.identify_button, self.get_button, self.backup_button, self.read_globals_button):
-            b.configure(state=state)
+        for b in (self.identify_button, self.read_globals_button):
+            if b is not None: b.configure(state=state)
         on = state == "normal" and self.globals_read is not None
         for b in (self.write_globals_button, self.store_globals_button):
-            b.configure(state="normal" if on else "disabled")
+            if b is not None: b.configure(state="normal" if on else "disabled")
 
     def run(self, label, work, done):
         """work(exchange) runs in a thread with both ports open; done(result) back in the GUI."""
@@ -639,7 +643,7 @@ class KeyboardWindow(ctk.CTkToplevel):
             self.say("Wait for Get / Send to finish first.", "orange"); return
         if not (par.midi_in_name and par.midi_out_name): par.detect_ports()
         if not (par.midi_in_name and par.midi_out_name):
-            self.say("MPK keyboard ports not found: connect it or pick them in MIDI Ports...", "orange"); return
+            self.say("MPK keyboard ports not found: connect it or pick them in Setup > MIDI ports.", "orange"); return
         log.info("Keyboard: %s", label)
         self.job = {"done": False, "result": None, "error": None, "progress": ""}
         job, in_name, out_name, closed = self.job, par.midi_in_name, par.midi_out_name, par.input_closed
@@ -668,7 +672,7 @@ class KeyboardWindow(ctk.CTkToplevel):
         except tk.TclError: return   # window closed meanwhile
         if job["error"] is not None:
             e = job["error"]
-            self.say(f"No answer from the keyboard ({e}). Check the ports in MIDI Ports..., or switch the "
+            self.say(f"No answer from the keyboard ({e}). Check Setup > MIDI ports, or switch the "
                      "keyboard off and on." if isinstance(e, TimeoutError) else f"Error: {e}", "orange"); return
         done(job["result"])
 
@@ -692,17 +696,7 @@ class KeyboardWindow(ctk.CTkToplevel):
         self.say("Keyboard identified.", "#3fbf3f")
 
     # --- presets ---
-    def get_preset(self):
-        slot = int(self.slot_var.get())
-        self.run(f"Getting preset {slot}", lambda ex, job: ex.preset(slot, self.model_id), self._got_preset)
-
-    def _got_preset(self, data):
-        self.parent.load_preset_from_data(data)
-        self.say(f"Preset {data[7]} '{data[8:16].decode('ascii', 'replace').rstrip()}' is in the editor.", "#3fbf3f")
-
-    def backup(self):
-        folder = filedialog.askdirectory(parent=self, title="Folder for the backup")
-        if not folder: return
+    def backup(self, folder):
         folder = os.path.join(folder, "MPK_backup_" + time.strftime("%Y%m%d_%H%M%S"))
         model_id = self.model_id
 
@@ -710,12 +704,12 @@ class KeyboardWindow(ctk.CTkToplevel):
             os.makedirs(folder, exist_ok=True)
             names = []
             for slot in range(1, 31):
-                job["progress"] = f"Backing up preset {slot} of 30..."
+                job["progress"] = f"Backing up memory {slot} of 30..."
                 data = ex.preset(slot, model_id)
                 with open(os.path.join(folder, f"preset_{slot:02d}.syx"), "wb") as fh: fh.write(data)
                 names.append(data[8:16].decode("ascii", "replace").rstrip())
             return names
-        self.run("Backing up 30 presets", work, lambda names: self._backed_up(folder, names))
+        self.run("Backing up 30 memories", work, lambda names: self._backed_up(folder, names))
 
     def _backed_up(self, folder, names):
         log.info("Keyboard: backup in %s", folder)
@@ -1206,50 +1200,50 @@ class App(ctk.CTk):
         self.assembler = SysexAssembler()
         self._poll_job = self._rescan_job = None
         self.view = None
+        self.current_file = None     # the .syx the preset came from (File > Save writes it back)
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
 
-        top = ctk.CTkFrame(self); top.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 4))
-        for text, cmd, key in [("Load from File...", self.load_preset_from_file, "load_file"),
-                               ("Save to File...", self.save_preset_to_file, "save_file"),
-                               ("Preset Info", self.edit_preset_info, "preset_info"),
-                               ("Preset Settings", self.edit_preset_settings, "preset_settings"),
-                               ("Set Pads", self.open_pad_mapper, "set_pads"),
-                               ("Set MIDI Chn", self.open_channel_mapper, "set_channel"),
-                               ("Clone Bank", self.open_bank_cloner, "clone_bank")]:
-            tip(ctk.CTkButton(top, text=text, command=cmd, width=110), HELP[key]).pack(side="left", padx=4, pady=6)
-        self.help_window = None
-        tip(ctk.CTkButton(top, text="Help", command=self.open_help, width=70, fg_color="gray30"),
-            HELP["help"]).pack(side="right", padx=4, pady=6)
-        self.preset_label = ctk.CTkLabel(top, text="No preset loaded", font=ctk.CTkFont(size=14, weight="bold"))
-        self.preset_label.pack(side="left", padx=16, pady=6)
+        # --- one bar, in the order of the work: Get a preset, Edit it, Send it --------------
+        bar = ctk.CTkFrame(self); bar.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 4))
+        self.bar = bar
 
-        midi = ctk.CTkFrame(self); midi.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
-        self.get_button = ctk.CTkButton(midi, text="Get from Keyboard", command=self.get_menu, width=140)
-        self.get_button.pack(side="left", padx=4, pady=6)
+        def area(text):
+            ctk.CTkLabel(bar, text=text, text_color="gray60", font=ctk.CTkFont(size=11)).pack(side="left", padx=(8, 2), pady=6)
+
+        def separator():
+            ctk.CTkFrame(bar, width=2, height=26, fg_color="gray35").pack(side="left", padx=8, pady=6)
+
+        area("Get")
+        self.get_button = ctk.CTkButton(bar, text="Get ▾", command=self.get_dropdown, width=90)
+        self.get_button.pack(side="left", padx=4, pady=6); tip(self.get_button, HELP["get"])
         self._get_shift = False
         self.get_button.bind("<Button-1>", lambda e: setattr(self, "_get_shift", bool(e.state & 0x1)), add="+")
-        self.get_live_button = ctk.CTkButton(midi, text="Get live", command=self.get_live, width=90)
-        self.get_live_button.pack(side="left", padx=4, pady=6); tip(self.get_live_button, HELP["get_live"])
-        # Send to Keyboard and its "and load" option sit in one box: the option only affects that button.
-        send_box = ctk.CTkFrame(midi, border_width=1, border_color="gray45", corner_radius=8)
-        send_box.pack(side="left", padx=4, pady=4)
-        self.send_button = ctk.CTkButton(send_box, text="Send to Keyboard", command=self.send_preset_to_keyboard, width=140)
-        self.send_button.pack(side="left", padx=(4, 6), pady=4); tip(self.send_button, HELP["send"])
-        self.load_after_send_var = ctk.BooleanVar(value=self.settings.get("load_after_send", True))
-        tip(ctk.CTkCheckBox(send_box, text="and load", variable=self.load_after_send_var, checkbox_width=18, checkbox_height=18,
-                            command=self.toggle_load_after_send), HELP["load_after_send"]).pack(side="left", padx=(0, 8), pady=4)
-        self.live_button = ctk.CTkButton(midi, text="Send live", command=self.send_live, width=100)
-        self.live_button.pack(side="left", padx=4, pady=6); tip(self.live_button, HELP["send_live"])
-        self.cancel_button = tip(ctk.CTkButton(midi, text="Cancel", command=self.stop_listening, fg_color="gray", width=80), HELP["cancel"])
-        self.calib_button = ctk.CTkButton(midi, text="Align boxes", command=self.toggle_calibration, width=100, fg_color="gray30")
-        self.calib_button.pack(side="right", padx=4, pady=6)
-        ctk.CTkButton(midi, text="Diagnostics", command=lambda: DiagnosticsWindow(self), width=90, fg_color="gray30").pack(side="right", padx=4, pady=6)
-        ctk.CTkButton(midi, text="MIDI Ports...", command=lambda: MidiPortsWindow(self), width=100).pack(side="right", padx=4, pady=6)
-        ctk.CTkButton(midi, text="Keyboard...", command=lambda: KeyboardWindow(self), width=100).pack(side="right", padx=4, pady=6)
-        self.status_label = ctk.CTkLabel(midi, text="Looking for the keyboard...", text_color="gray", anchor="w")
-        self.status_label.pack(side="left", padx=10, pady=6, fill="x", expand=True)
+        self.cancel_button = tip(ctk.CTkButton(bar, text="Cancel", command=self.stop_listening, fg_color="gray", width=80), HELP["cancel"])
+        separator(); area("Edit")
+        self.preset_label = ctk.CTkButton(bar, text="No preset", command=self.edit_preset_info, width=190,
+                                          fg_color="transparent", border_width=1, border_color=("gray60", "gray40"),
+                                          hover_color=("gray80", "gray25"), text_color=("gray10", "gray90"),
+                                          font=ctk.CTkFont(size=14, weight="bold"))
+        self.preset_label.pack(side="left", padx=4, pady=6); tip(self.preset_label, HELP["preset_info"])
+        tip(ctk.CTkButton(bar, text="Settings", command=self.edit_preset_settings, width=80, fg_color="gray30"),
+            HELP["preset_settings"]).pack(side="left", padx=4, pady=6)
+        self.pads_button = ctk.CTkButton(bar, text="Pads & banks ▾", command=self.pads_dropdown, width=120, fg_color="gray30")
+        self.pads_button.pack(side="left", padx=4, pady=6); tip(self.pads_button, HELP["pads_banks"])
+        separator(); area("Send")
+        self.send_button = ctk.CTkButton(bar, text="Send ▾", command=self.send_dropdown, width=90)
+        self.send_button.pack(side="left", padx=4, pady=6); tip(self.send_button, HELP["send"])
+        self.help_window = None
+        tip(ctk.CTkButton(bar, text="?", command=self.open_help, width=32, fg_color="gray30"),
+            HELP["help"]).pack(side="right", padx=6, pady=6)
+        self.autoselect_var = tk.BooleanVar(value=self.settings.get("load_after_send", True))
+
+        status = ctk.CTkFrame(self, height=28, corner_radius=0, fg_color="transparent")
+        status.grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 6))
+        self.status_label = ctk.CTkLabel(status, text="Looking for the keyboard...", text_color="gray", anchor="w")
+        self.status_label.pack(side="left", padx=4, fill="x", expand=True)
+        self.build_menus()
 
         try:
             self.layout, self.layout_is_custom = Layout.load(self.config_dir)
@@ -1264,7 +1258,7 @@ class App(ctk.CTk):
             self.view = KeyboardView(self, image, self.layout, self.on_hotspot, self.describe, self.show_status,
                                      style=self.settings.get("keyboard_style", "vector"), display=self.display_lines)
             self.view.on_toggle_style = self.toggle_keyboard_style
-            self.view.grid(row=2, column=0, sticky="nsew", padx=10, pady=(4, 10))
+            self.view.grid(row=2, column=0, sticky="nsew", padx=10, pady=(4, 2))
         except (FileNotFoundError, OSError, ValueError, KeyError, TypeError) as e:
             ctk.CTkLabel(self, text=f"Cannot load layout.json: {e}", text_color="orange",
                          font=ctk.CTkFont(size=16)).grid(row=2, column=0, sticky="nsew")
@@ -1342,9 +1336,9 @@ class App(ctk.CTk):
         if in_name and out_name:
             self.show_status(f"Keyboard ready  -  in: {in_name}   out: {out_name}", "#3fbf3f")
         elif in_name or out_name:
-            self.show_status(f"Only one MPK port found (in: {in_name or '-'}, out: {out_name or '-'}). Use MIDI Ports...", "orange")
+            self.show_status(f"Only one MPK port found (in: {in_name or '-'}, out: {out_name or '-'}). Use Setup > MIDI ports.", "orange")
         else:
-            self.show_status("MPK keyboard not found. Connect it (USB) or choose the ports in MIDI Ports...", "orange")
+            self.show_status("MPK keyboard not found. Connect it (USB) or choose the ports in Setup > MIDI ports.", "orange")
 
     def _open_error(self, port, e):
         hint = ("\n\nOn Windows a MIDI port can be used by one program at a time: close Ableton or other "
@@ -1356,35 +1350,143 @@ class App(ctk.CTk):
     # nothing to do on the keyboard. Like Get live it opens the 4th port's input and output
     # together for the exchange only. Shift+click, or the last menu item, is the original Get:
     # input only, the preset is sent from the keyboard (GLOBAL > SysEx > Send Program).
-    def get_menu(self):
+    def get_dropdown(self):
+        """The Get button: the 30 memories, the active preset, or wait for the keyboard."""
         shift, self._get_shift = self._get_shift, False
         if self.listen_port is not None or self.sending is not None: return
         if shift:
             self.get_preset_from_keyboard(); return
         menu = tk.Menu(self, tearoff=0)
+        self._fill_memories(menu)
+        menu.add_separator()
+        menu.add_command(label="Active preset", accelerator=self.accel("Shift+G"), command=self.get_live)
+        menu.add_command(label="Wait for the keyboard to send...", command=self.get_preset_from_keyboard)
+        self._popup(menu, self.get_button)
+
+    def _fill_memories(self, menu):
+        menu.delete(0, "end")
         current = self.preset.get_preset_number() if self.preset.sysex_data else -1
         for slot in range(1, 31):
-            menu.add_command(label=f"Preset {slot}" + ("  •" if slot == current else ""),
+            menu.add_command(label=f"Memory {slot}" + ("  \u2022" if slot == current else ""),
                              command=lambda n=slot: self.get_stored_preset(n), columnbreak=(slot in (11, 21)))
+
+    def send_dropdown(self):
+        if self.listen_port is not None or self.sending is not None: return
+        menu = tk.Menu(self, tearoff=0)
+        self._fill_send(menu)
+        self._popup(menu, self.send_button)
+
+    def _fill_send(self, menu):
+        menu.delete(0, "end")
+        num = self.preset.get_preset_number() if self.preset.sysex_data else None
+        state = "disabled" if self.sending is not None or self.listen_port is not None else "normal"
+        menu.add_command(label=f"To memory {num}" if num else "To memory", accelerator=self.accel("Enter"),
+                         command=self.send_preset_to_keyboard, state=state)
+        menu.add_checkbutton(label="Autoselect after send", variable=self.autoselect_var, command=self.toggle_load_after_send)
         menu.add_separator()
-        menu.add_command(label="Listen: send it from the keyboard (GLOBAL > SysEx)...", command=self.get_preset_from_keyboard)
-        b = self.get_button
+        menu.add_command(label="To active preset (not saved)", accelerator=self.accel("Shift+Enter"), command=self.send_live,
+                         state=state)
+
+    def pads_dropdown(self):
+        menu = tk.Menu(self, tearoff=0)
+        self._fill_pads(menu)
+        self._popup(menu, self.pads_button)
+
+    def _fill_pads(self, menu):
+        menu.add_command(label="Pad notes...", command=self.open_pad_mapper)
+        menu.add_command(label="MIDI channel...", command=self.open_channel_mapper)
+        menu.add_command(label="Copy bank...", command=self.open_bank_cloner)
+
+    def _popup(self, menu, button):
         try:
-            menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+            menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
         finally:
             menu.grab_release()
+
+    def accel(self, keys):
+        """Shortcut text shown in the menus: Ctrl on Windows, Cmd on the Mac."""
+        return ("Cmd+" if sys.platform == "darwin" else "Ctrl+") + keys
+
+    def build_menus(self):
+        """The menu bar (the Mac's own menu bar on macOS): File, Get, Edit, Send, Setup, Help."""
+        bar = tk.Menu(self, tearoff=0)
+        m = tk.Menu(bar, tearoff=0); bar.add_cascade(label="File", menu=m)
+        m.add_command(label="Open...", accelerator=self.accel("O"), command=self.load_preset_from_file)
+        m.add_command(label="Save", accelerator=self.accel("S"), command=self.save_preset)
+        m.add_command(label="Save as...", accelerator=self.accel("Shift+S"), command=self.save_preset_to_file)
+        if sys.platform != "darwin":   # the Mac has Quit in the application menu
+            m.add_separator()
+            m.add_command(label="Quit", accelerator=self.accel("Q"), command=self.on_closing)
+
+        self.get_menu = m = tk.Menu(bar, tearoff=0); bar.add_cascade(label="Get", menu=m)
+        mem = tk.Menu(m, tearoff=0, postcommand=lambda: self._fill_memories(mem))
+        m.add_cascade(label="From memory", menu=mem)
+        m.add_command(label="Active preset", accelerator=self.accel("Shift+G"), command=self.get_live)
+        m.add_command(label="Wait for the keyboard to send...", command=self.get_preset_from_keyboard)
+        m.add_separator()
+        m.add_command(label="All 30 memories to a folder (backup)...", command=self.backup_all)
+
+        m = tk.Menu(bar, tearoff=0); bar.add_cascade(label="Edit", menu=m)
+        m.add_command(label="Name and memory...", command=self.edit_preset_info)
+        m.add_command(label="Preset settings (keys, wheels, pedals, arp)...", command=self.edit_preset_settings)
+        m.add_separator()
+        self._fill_pads(m)
+
+        self.send_menu = m = tk.Menu(bar, tearoff=0, postcommand=lambda: self._fill_send(self.send_menu))
+        bar.add_cascade(label="Send", menu=m)
+        self._fill_send(m)
+
+        m = tk.Menu(bar, tearoff=0); bar.add_cascade(label="Setup", menu=m)
+        m.add_command(label="Global settings...", command=lambda: self.keyboard_window("globals"))
+        m.add_command(label="Model and firmware...", command=lambda: self.keyboard_window("identity"))
+        m.add_command(label="MIDI ports...", command=lambda: MidiPortsWindow(self))
+        m.add_separator()
+        self.calib_var = tk.BooleanVar(value=False)
+        m.add_checkbutton(label="Align boxes", accelerator="F12", variable=self.calib_var, command=self.toggle_calibration)
+
+        m = tk.Menu(bar, tearoff=0); bar.add_cascade(label="Help", menu=m)
+        m.add_command(label="Help", accelerator="F1", command=self.open_help)
+        m.add_command(label="Diagnostics and log...", command=lambda: DiagnosticsWindow(self))
+        self.configure(menu=bar)
+        self.menubar = bar
+
+        mod = "Command" if sys.platform == "darwin" else "Control"
+        for seq, fn in [("o", self.load_preset_from_file), ("s", self.save_preset), ("S", self.save_preset_to_file),
+                        ("g", self.get_dropdown), ("G", self.get_live), ("Return", self.send_preset_to_keyboard),
+                        ("Shift-Return", self.send_live)] + ([] if sys.platform == "darwin" else [("q", self.on_closing)]):
+            self.bind(f"<{mod}-{seq}>", lambda e, f=fn: (f(), "break")[1])
+        if sys.platform == "darwin":
+            self.createcommand("tk::mac::Quit", self.on_closing)
+
+    def set_io_state(self, state):
+        """Get and Send (buttons and menus) are off while the keyboard is busy."""
+        self.get_button.configure(state=state); self.send_button.configure(state=state)
+        for menu in (self.get_menu, self.send_menu):
+            for i in range(menu.index("end") + 1):
+                if menu.type(i) != "separator": menu.entryconfigure(i, state=state)
+
+    def keyboard_window(self, section, folder=None):
+        if self.listen_port is not None or self.sending is not None:
+            self.show_status("Wait for Get / Send to finish first.", "orange"); return
+        KeyboardWindow(self, section, folder)
+
+    def backup_all(self):
+        if self.listen_port is not None or self.sending is not None:
+            self.show_status("Wait for Get / Send to finish first.", "orange"); return
+        folder = filedialog.askdirectory(parent=self, title="Folder for the backup of the 30 memories")
+        if folder: self.keyboard_window("backup", folder)
 
     def get_stored_preset(self, slot):
         log.info("Get: asking the keyboard for preset %d", slot)
         if self.listen_port is not None or self.sending is not None: return
         if not (self.midi_in_name and self.midi_out_name): self.detect_ports()
         if not (self.midi_in_name and self.midi_out_name):
-            messagebox.showerror("MIDI Error", "MPK keyboard ports not found.\nConnect the keyboard or pick the ports in MIDI Ports..."); return
+            messagebox.showerror("MIDI Error", "MPK keyboard ports not found.\nConnect the keyboard or pick the ports in Setup > MIDI ports."); return
         model = port_model(self.midi_out_name) or port_model(self.midi_in_name)
         model_id = {v: k for k, v in MODEL_IDS.items()}.get(model, 0x24)
         self.sending = job = {"done": False, "error": None, "data": None}
-        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button): b.configure(state="disabled")
-        self.show_status(f"Getting preset {slot} from the keyboard...", "#4aa8ff")
+        self.set_io_state("disabled")
+        self.show_status(f"Getting memory {slot} from the keyboard...", "#4aa8ff")
         in_name, out_name, closed = self.midi_in_name, self.midi_out_name, self.input_closed
 
         def worker():
@@ -1404,11 +1506,11 @@ class App(ctk.CTk):
         if not job["done"]:
             self.after(50, self._get_stored_check); return
         self.sending = None
-        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button): b.configure(state="normal")
+        self.set_io_state("normal")
         if job["error"] is not None:
             e = job["error"]
             if isinstance(e, TimeoutError):
-                self.show_status("No answer from the keyboard. Check MIDI Ports..., or use Get > Listen and send "
+                self.show_status("No answer from the keyboard. Check Setup > MIDI ports, or use Get > Wait for the keyboard to send and send "
                                  "the preset from the keyboard.", "orange")
             else:
                 self.show_status(f"Get failed: {e}", "orange")
@@ -1424,7 +1526,7 @@ class App(ctk.CTk):
         if self.listen_port is not None or self.sending is not None: return
         if not self.midi_in_name: self.detect_ports()
         if not self.midi_in_name:
-            messagebox.showerror("MIDI Error", "MPK keyboard input port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
+            messagebox.showerror("MIDI Error", "MPK keyboard input port not found.\nConnect the keyboard or pick the port in Setup > MIDI ports."); return
         if not self.input_closed.wait(3):
             log.warning("Get: previous input still closing")
         ins, _ = self.list_ports()
@@ -1441,8 +1543,8 @@ class App(ctk.CTk):
         # Nothing is sent to the keyboard: the preset dump is started from the keyboard itself.
         self.listen_port = port
         self.assembler.reset()
-        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled"); self.get_live_button.configure(state="disabled")
-        self.cancel_button.pack(side="left", padx=4, pady=6, after=self.send_button.master)
+        self.set_io_state("disabled")
+        self.cancel_button.pack(side="left", padx=4, pady=6, after=self.get_button)
         self.show_status("Waiting... On the keyboard: GLOBAL > SysEx > Send Program, pick ONE preset (not All), push the encoder.", "#4aa8ff")
         self._poll_job = self.after(10, self._poll_midi)
 
@@ -1473,7 +1575,7 @@ class App(ctk.CTk):
             self.input_closed.clear()
             threading.Thread(target=self._close_input, args=(port,), daemon=True).start()
         if self.sending is None:
-            self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal"); self.get_live_button.configure(state="normal")
+            self.set_io_state("normal")
         self.cancel_button.pack_forget()
         self.set_ports(self.midi_in_name, self.midi_out_name)
 
@@ -1516,6 +1618,7 @@ class App(ctk.CTk):
         self.received_data = bytes(sysex_bytes)
         self.save_debug_copy("last_received.syx", sysex_bytes)
         self.preset = MPK2Preset(data=sysex_bytes)
+        self.current_file = None
         self.update_preset_label(); self.refresh_view()
         self.after(1000, lambda: log.info("GUI alive 1 s after the preset was shown"))
         self.after(5000, lambda: log.info("GUI alive 5 s after the preset was shown"))
@@ -1525,7 +1628,7 @@ class App(ctk.CTk):
     def warn_blank_tail(self):
         if tail_is_blank(self.preset.sysex_data):
             log.warning("Preset '%s' has a blank end table", self.preset.get_preset_name())
-            self.show_status("The end table of this preset is blank (written by an older editor): Send to Keyboard will repair it.", "orange")
+            self.show_status("The end table of this preset is blank (written by an older editor): Send > To memory will repair it.", "orange")
 
     # --- get live (RAM read) ----------------------------------------------------
     # Reads the active preset's RAM with SysEx 0x21. Unlike Get, this needs MIDIIN4 and
@@ -1538,7 +1641,7 @@ class App(ctk.CTk):
             messagebox.showerror("MIDI Error", "MPK keyboard ports not found."); return
         self.sending = {"done": False, "error": None, "start": time.monotonic(), "in": self.midi_in_name,
                         "out": self.midi_out_name, "ram": None, "slot": None}
-        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button): b.configure(state="disabled")
+        self.set_io_state("disabled")
         self.show_status("Reading the active preset from the keyboard...", "#4aa8ff")
         threading.Thread(target=self._get_live_worker, args=(self.sending, self.input_closed), daemon=True).start()
         self.after(50, self._get_live_check)
@@ -1587,19 +1690,19 @@ class App(ctk.CTk):
         if not job["done"]:
             self.after(50, self._get_live_check); return
         self.sending = None
-        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button): b.configure(state="normal")
+        self.set_io_state("normal")
         if job["error"] is not None:
             self.set_ports(self.midi_in_name, self.midi_out_name)
-            messagebox.showerror("MIDI Error", f"Get live failed: {job['error']}\n\nDetails: {LOG_FILE}"); return
+            messagebox.showerror("MIDI Error", f"Get active preset failed: {job['error']}\n\nDetails: {LOG_FILE}"); return
         slot = job["slot"]
         template, note = self.slot_template(slot), ""
         if template is None:
             template = default_template()
-            note = " (a few preset-wide settings could not be read and are defaults: a normal Get of this slot brings them)"
+            note = " (a few preset-wide settings could not be read and are defaults: Get > From memory brings them)"
         dump = ram_to_dump(job["ram"], template, slot)
         self.load_preset_from_data(dump, remember=False)
         log.info("Get live: preset #%d shown", slot)
-        self.show_status(f"Active preset #{slot} '{self.preset.get_preset_name()}' read from the keyboard.{note}", "#3fbf3f")
+        self.show_status(f"Active preset (memory {slot}) '{self.preset.get_preset_name()}' read from the keyboard.{note}", "#3fbf3f")
         self.warn_blank_tail()
 
     # --- send --------------------------------------------------------------
@@ -1613,13 +1716,13 @@ class App(ctk.CTk):
             messagebox.showerror("Error", "This is not a valid single-preset dump, it will not be sent."); return
         if not self.midi_out_name: self.detect_ports()
         if not self.midi_out_name:
-            messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
+            messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in Setup > MIDI ports."); return
         num, name = self.preset.get_preset_number(), self.preset.get_preset_name()
         log.info("Send: asking confirmation for preset '%s' #%d", name, num)
-        load = bool(self.load_after_send_var.get())
+        load = bool(self.autoselect_var.get())
         blank = tail_is_blank(data)
-        if not messagebox.askokcancel("Send to Keyboard", f"Write preset '{name}' into slot #{num} of the keyboard?\n"
-                                                          f"The preset now in slot #{num} will be replaced."
+        if not messagebox.askokcancel("Send to memory", f"Write preset '{name}' into memory {num} of the keyboard?\n"
+                                                          f"The preset now in memory {num} will be replaced."
                                                           + (f"\nThen preset #{num} becomes the active one." if load else "")
                                                           + ("\n\nIts end table is blank (written by an older editor): "
                                                              "it will be repaired with the factory values." if blank else ""), parent=self):
@@ -1639,8 +1742,8 @@ class App(ctk.CTk):
         # window never freezes, whatever the driver does.
         self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic(),
                         "select": [select_preset_message(n, data[3]) for n in (num % 30 + 1, num)] if load else []}
-        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled"); self.get_live_button.configure(state="disabled")
-        self.show_status(f"Sending '{name}' to slot #{num}...", "#4aa8ff")
+        self.set_io_state("disabled")
+        self.show_status(f"Sending '{name}' to memory {num}...", "#4aa8ff")
         threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, list(data)), daemon=True).start()
         self.after(50, self._send_check, name, num)
 
@@ -1656,18 +1759,18 @@ class App(ctk.CTk):
             messagebox.showerror("Error", "This is not a valid single-preset dump, it will not be sent."); return
         if not self.midi_out_name: self.detect_ports()
         if not self.midi_out_name:
-            messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in MIDI Ports..."); return
+            messagebox.showerror("MIDI Error", "MPK keyboard output port not found.\nConnect the keyboard or pick the port in Setup > MIDI ports."); return
         if data[3] != 0x24:
-            messagebox.showinfo("Send live", f"Send live has only been measured on the MPK249; this preset is for the "
-                                f"{MODEL_IDS.get(data[3], 'unknown model')}. Use Send to Keyboard (with Load after Send)."); return
+            messagebox.showinfo("Send to active preset", f"Sending to the active preset has only been measured on the MPK249; this preset is for the "
+                                f"{MODEL_IDS.get(data[3], 'unknown model')}. Use Send > To memory (with Autoselect after send)."); return
         name = self.preset.get_preset_name()
         msgs = live_messages(data, data[3])
         log.info("Send live: preset '%s', %d messages, to '%s'", name, len(msgs), self.midi_out_name)
         self.save_debug_copy("last_sent_live.syx", data)
         self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic(),
                         "select": [], "live": True}
-        self.get_button.configure(state="disabled"); self.send_button.configure(state="disabled"); self.live_button.configure(state="disabled"); self.get_live_button.configure(state="disabled")
-        self.show_status(f"Sending '{name}' live...", "#4aa8ff")
+        self.set_io_state("disabled")
+        self.show_status(f"Sending '{name}' to the active preset...", "#4aa8ff")
         threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, msgs), daemon=True).start()
         self.after(50, self._send_check, name, None)
 
@@ -1714,7 +1817,7 @@ class App(ctk.CTk):
                     job["logged"] = True; log.warning("Send: driver still busy after 5 s")
             self.after(200, self._send_check, name, num); return
         self.sending = None
-        self.get_button.configure(state="normal"); self.send_button.configure(state="normal"); self.live_button.configure(state="normal"); self.get_live_button.configure(state="normal")
+        self.set_io_state("normal")
         if job["error"] is not None:
             self.set_ports(self.midi_in_name, self.midi_out_name)
             if not job.get("opened"):
@@ -1728,8 +1831,8 @@ class App(ctk.CTk):
             self.show_status(f"Preset '{name}' is now playing on the keyboard (not saved: to keep it, PRESET > "
                              f"Store Program on the keyboard) ({took:.1f} s).", "#3fbf3f")
             return
-        loaded = " and loaded" if job["select"] else ""
-        self.show_status(f"Preset '{name}' sent to slot #{num}{loaded} on {job['port_name']} ({took:.1f} s).", "#3fbf3f")
+        loaded = " and selected" if job["select"] else ""
+        self.show_status(f"Preset '{name}' sent to memory {num}{loaded} on {job['port_name']} ({took:.1f} s).", "#3fbf3f")
 
     # --- drawing or photo ----------------------------------------------------------
     def toggle_keyboard_style(self):
@@ -1752,8 +1855,7 @@ class App(ctk.CTk):
         if not self.view: return
         on = not self.view.calibrating
         self.view.set_calibrating(on)
-        self.calib_button.configure(text="Done aligning" if on else "Align boxes", fg_color=CALIB_OUTLINE if on else "gray30",
-                                    text_color="black" if on else "white")
+        self.calib_var.set(on)
         if on: self.show_status("Click a box to select its group, then drag it. Shift+drag changes the spacing.", CALIB_OUTLINE)
         else: self.set_ports(self.midi_in_name, self.midi_out_name)
 
@@ -1910,24 +2012,43 @@ class App(ctk.CTk):
             messagebox.showerror("Error", "This file is not a single-preset dump of an MPK2 keyboard.\n"
                                           "(Dumps made with the 'All' option are not supported.)"); return
         self.preset = MPK2Preset(data=data)
+        self.current_file = path
         self.update_preset_label(); self.refresh_view()
-        self.show_status(f"Loaded {os.path.basename(path)}", "#3fbf3f")
+        self.show_status(f"Opened {os.path.basename(path)}", "#3fbf3f")
         self.warn_blank_tail()
 
+    def save_preset(self):
+        """File > Save: back into the file it was opened from; a preset from the keyboard asks for a name."""
+        if self.current_file and self.preset.sysex_data:
+            self.write_preset_file(self.current_file)
+        else:
+            self.save_preset_to_file()
+
     def save_preset_to_file(self):
+        """File > Save as..."""
         if not self.preset.sysex_data: messagebox.showerror("Error", "No data to save."); return
-        default = (self.preset.get_preset_name().strip() or "preset") + ".syx"
-        path = filedialog.asksaveasfilename(defaultextension=".syx", initialfile=default, filetypes=[("SysEx files", "*.syx")])
-        if not path: return
+        if self.current_file:
+            folder, default = os.path.split(self.current_file)
+        else:
+            folder, default = None, (self.preset.get_preset_name().strip() or "preset") + ".syx"
+        path = filedialog.asksaveasfilename(defaultextension=".syx", initialfile=default, initialdir=folder,
+                                            filetypes=[("SysEx files", "*.syx")])
+        if path: self.write_preset_file(path)
+
+    def write_preset_file(self, path):
         try:
             with open(path, "wb") as fh: fh.write(self.preset.sysex_data)
-            self.show_status(f"Saved {os.path.basename(path)}", "#3fbf3f")
         except OSError as e:
-            messagebox.showerror("Error", f"Cannot save the file: {e}")
+            messagebox.showerror("Error", f"Cannot save the file: {e}"); return
+        self.current_file = path
+        self.update_preset_label()
+        self.show_status(f"Saved {os.path.basename(path)}", "#3fbf3f")
 
     def update_preset_label(self):
         p = self.preset
-        self.preset_label.configure(text=f"'{p.get_preset_name()}'  #{p.get_preset_number()}  ({p.get_model()})")
+        self.preset_label.configure(text=f"{p.get_preset_name().strip() or '-'}  \u00b7  memory {p.get_preset_number()}")
+        name = os.path.basename(self.current_file) if self.current_file else None
+        self.title(f"{APP_TITLE} - {name}" if name else APP_TITLE)
 
     def edit_preset_info(self):
         if self.require_preset(): PresetInfoWindow(self)
@@ -1944,7 +2065,7 @@ class App(ctk.CTk):
         if self.require_preset(): PresetSettingsWindow(self)
 
     def toggle_load_after_send(self):
-        self.settings["load_after_send"] = bool(self.load_after_send_var.get())
+        self.settings["load_after_send"] = bool(self.autoselect_var.get())
         try: save_json(os.path.join(self.config_dir, SETTINGS_FILE), self.settings)
         except OSError: pass
 
