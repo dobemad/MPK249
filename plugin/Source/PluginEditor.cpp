@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "AbletonScript.h"
 
 namespace
 {
@@ -346,7 +347,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     for (auto* c : std::initializer_list<juce::Component*> { &title, &help, &portLabel, &portBox, &refreshPorts, &list, &addFile,
                                                              &addSlot, &remove, &up, &down, &tryButton, &editable, &labelLabel, &labelEdit,
                                                              &displayLabel, &displayEdit, &pcToggle, &channelBox, &ccBox,
-                                                             &loadToggle, &paramToggle, &status })
+                                                             &loadToggle, &paramToggle, &installScript, &status })
         addAndMakeVisible (c);
 
     for (auto* t : { &layoutsTab, &scalesTab })
@@ -406,6 +407,8 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
 
     addFile.onClick = [this] { addFiles(); };
     addSlot.onClick = [this] { addStored(); };
+    installScript.onClick = [this] { installAbletonScript(); };
+    installScript.setTooltip ("Copies the MPK249MX Remote Script into Ableton's User Library (only needed with Ableton Live)");
     remove.onClick = [this] { removeSelected(); };
     up.onClick = [this] { move (-1); };
     down.onClick = [this] { move (1); };
@@ -449,7 +452,7 @@ void MPKLayoutsEditor::showTab (int t)
     tab = t;
     for (auto* c : std::initializer_list<juce::Component*> { &help, &list, &addFile, &addSlot, &remove, &up, &down, &tryButton, &editable,
                                                              &labelLabel, &labelEdit, &displayLabel, &displayEdit, &pcToggle,
-                                                             &channelBox, &ccBox, &loadToggle, &paramToggle })
+                                                             &channelBox, &ccBox, &loadToggle, &paramToggle, &installScript })
         c->setVisible (t == 0);
     pcToggle.setVisible (t == 0 && midiOptions);
     channelBox.setVisible (t == 0 && midiOptions);
@@ -634,7 +637,9 @@ void MPKLayoutsEditor::resized()
     pcToggle.setBounds (opts.removeFromLeft (opts.getWidth() / 2));
     channelBox.setBounds (opts.reduced (2, 0));
     r.removeFromBottom (4);
-    paramToggle.setBounds (r.removeFromBottom (28));
+    auto scriptRow = r.removeFromBottom (28);
+    installScript.setBounds (scriptRow.removeFromRight (200));
+    paramToggle.setBounds (scriptRow);
     r.removeFromBottom (8);
     auto fields = r.removeFromBottom (28);
     labelLabel.setBounds (fields.removeFromLeft (50));
@@ -658,4 +663,129 @@ void MPKLayoutsEditor::resized()
     down.setBounds (buttons.reduced (2, 0));
     r.removeFromBottom (8);
     list.setBounds (r);
+}
+
+//==============================================================================
+// "Install Ableton script...": copies the MPK249MX Remote Script (embedded in the plugin)
+// into <User Library>/Remote Scripts/MPK249MX. Looks in the usual places first; if Live's
+// User Library is not there, it says where it usually is and lets the user choose it.
+static juce::String usualUserLibraryText()
+{
+   #if JUCE_WINDOWS
+    return "Documents\\Ableton\\User Library\\Remote Scripts";
+   #else
+    return "~/Music/Ableton/User Library/Remote Scripts";
+   #endif
+}
+
+static juce::File findRemoteScriptsFolder()
+{
+    juce::Array<juce::File> candidates;
+    auto docs = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+   #if JUCE_WINDOWS
+    candidates.add (docs.getChildFile ("Ableton/User Library"));
+    candidates.add (home.getChildFile ("Documents/Ableton/User Library"));
+    candidates.add (home.getChildFile ("OneDrive/Documents/Ableton/User Library"));
+    candidates.add (home.getChildFile ("OneDrive/Documenti/Ableton/User Library"));
+   #else
+    candidates.add (home.getChildFile ("Music/Ableton/User Library"));
+    candidates.add (docs.getChildFile ("Ableton/User Library"));
+   #endif
+    for (auto& c : candidates)
+        if (c.isDirectory())
+            return c.getChildFile ("Remote Scripts");
+    return {};
+}
+
+void MPKLayoutsEditor::installAbletonScript()
+{
+    auto target = findRemoteScriptsFolder();
+    if (target == juce::File())
+    {
+        juce::Component::SafePointer<MPKLayoutsEditor> safe (this);
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                          .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                          .withTitle ("Install the Ableton script")
+                                          .withMessage ("Ableton's User Library was not found in the usual place.\n\n"
+                                                        "It is usually here:\n" + usualUserLibraryText() + "\n\n"
+                                                        "If you moved it, you can see where it is in Live: Settings > Library > "
+                                                        "Location of User Library.\n\nChoose the User Library folder (or its "
+                                                        "Remote Scripts folder) in the next window.")
+                                          .withButton ("Choose folder...")
+                                          .withButton ("Cancel"),
+                                      [safe] (int result) { if (safe != nullptr && result == 1) safe->chooseRemoteScriptsFolder(); });
+        return;
+    }
+    juce::Component::SafePointer<MPKLayoutsEditor> safe (this);
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                      .withTitle ("Install the Ableton script")
+                                      .withMessage ("The MPK249MX script will be copied to:\n" + target.getChildFile ("MPK249MX").getFullPathName()
+                                                    + "\n\nAn older copy there is replaced.")
+                                      .withButton ("Install")
+                                      .withButton ("Other folder...")
+                                      .withButton ("Cancel"),
+                                  [safe, target] (int result)
+                                  {
+                                      if (safe == nullptr) return;
+                                      if (result == 1) safe->writeAbletonScript (target);
+                                      else if (result == 2) safe->chooseRemoteScriptsFolder();
+                                  });
+}
+
+void MPKLayoutsEditor::chooseRemoteScriptsFolder()
+{
+    auto start = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+   #if ! JUCE_WINDOWS
+    start = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+   #endif
+    if (start.getChildFile ("Ableton").isDirectory())
+        start = start.getChildFile ("Ableton");
+    chooser = std::make_unique<juce::FileChooser> ("Choose Ableton's User Library (usually " + usualUserLibraryText() + ")", start);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              auto dir = fc.getResult();
+                              if (dir == juce::File() || ! dir.isDirectory())
+                                  return;
+                              if (dir.getFileName().equalsIgnoreCase ("MPK249MX"))
+                                  dir = dir.getParentDirectory();
+                              if (! dir.getFileName().equalsIgnoreCase ("Remote Scripts"))
+                                  dir = dir.getChildFile ("Remote Scripts");
+                              writeAbletonScript (dir);
+                          });
+}
+
+void MPKLayoutsEditor::writeAbletonScript (juce::File remoteScripts)
+{
+    auto folder = remoteScripts.getChildFile ("MPK249MX");
+    juce::String error;
+    if (! folder.createDirectory())
+        error = "Could not create " + folder.getFullPathName();
+    folder.getChildFile ("__pycache__").deleteRecursively();   // Live rebuilds it from the new .py
+    for (int i = 0; error.isEmpty() && i < AbletonScript::namedResourceListSize; ++i)
+    {
+        int size = 0;
+        auto* data = AbletonScript::getNamedResource (AbletonScript::namedResourceList[i], size);
+        auto file = folder.getChildFile (AbletonScript::getNamedResourceOriginalFilename (AbletonScript::namedResourceList[i]));
+        if (data == nullptr || ! file.replaceWithData (data, (size_t) size))
+            error = "Could not write " + file.getFullPathName();
+    }
+    if (error.isNotEmpty())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Install the Ableton script",
+                                                error + "\n\nCheck that the folder is writable, or copy the MPK249MX folder "
+                                                        "from the release zip by hand.");
+        return;
+    }
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Ableton script installed",
+        "MPK249MX is in:\n" + folder.getFullPathName() + "\n\n"
+        "In Ableton Live:\n"
+        "1. Restart Live (or open it).\n"
+        "2. Settings (Preferences) > Link, Tempo & MIDI.\n"
+        "3. In a free Control Surface row choose MPK249MX, Input: MPK249, Output: MPK249 "
+        "(the first MPK249 port, not port 4: port 4 stays with this plugin).\n"
+        "4. Put this plugin on a track and turn on \"Ableton script link\" to see the knob you turn on the "
+        "keyboard screen and the clip colours on pad bank D.");
 }

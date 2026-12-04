@@ -51,11 +51,15 @@ target_sources(MPK249Layouts PRIVATE Source/PluginProcessor.cpp Source/PluginEdi
 # Templates for "New layout" in the editor (BinaryData::LiveSuit_MPK249MX_syx ...).
 juce_add_binary_data(MPKTemplates SOURCES templates/LiveSuit_MPK249MX.syx templates/Generic.syx)
 set_target_properties(MPKTemplates PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# The MPK249MX Remote Script for Ableton Live, copied by the "Install Ableton script..." button.
+juce_add_binary_data(MPKAbletonScript HEADER_NAME AbletonScript.h NAMESPACE AbletonScript
+    SOURCES ../ableton/MPK249MX/__init__.py ../ableton/MPK249MX/MPK249MX.py)
+set_target_properties(MPKAbletonScript PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_definitions(MPK249Layouts PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0
     # Without this JUCE adds 2048 hidden MIDI CC parameters to the VST3, and Live then
     # stops showing the plugin parameters ("Send now" included) to Remote Scripts.
     JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
 target_link_libraries(MPK249Layouts
-    PRIVATE mpk_core MPKTemplates juce::juce_audio_utils
+    PRIVATE mpk_core MPKTemplates MPKAbletonScript juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)

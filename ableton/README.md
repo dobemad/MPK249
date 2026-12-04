@@ -22,6 +22,12 @@ without the plugin leave the keyboard as it is.
 
 ## Install
 
+Get `MPK249MX-for-Ableton-Live.zip` from the [release](https://github.com/dobemad/MPK249/releases)
+(only Ableton Live users need it), or press **Install Ableton script...** in the MPK249 Layouts
+plugin (Layouts tab): it finds the User Library, or asks you where it is, and copies the script.
+
+By hand:
+
 1. Copy the `MPK249MX` folder into `Documents\Ableton\User Library\Remote Scripts`
    (Windows) or `~/Music/Ableton/User Library/Remote Scripts` (macOS).
 2. Restart Live. *Settings > Link, Tempo & MIDI*: choose **MPK249MX** as Control Surface,

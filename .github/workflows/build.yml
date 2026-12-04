@@ -168,6 +168,10 @@ jobs:
           - **Mac with Apple Silicon** (M1/M2/M3/M4...): `MPK249_Visual_Editor_AppleSilicon.dmg`
           - **Mac with Intel processor**: `MPK249_Visual_Editor_Intel.dmg`
 
+          - **MPK249 Layouts plugin** (VST3/AU/Standalone): `MPK249-Layouts-Windows.zip`, `MPK249-Layouts-macOS.zip`
+          - **Ableton Live users only**: `MPK249MX-for-Ableton-Live.zip`, the Remote Script (instructions inside;
+            the plugin's "Install Ableton script..." button installs it too)
+
           Both Mac versions run on macOS 12 Monterey and newer. The apps are not signed:
           see the [README](https://github.com/dobemad/MPK249#gui-download--install) for how to open them the first time.
 

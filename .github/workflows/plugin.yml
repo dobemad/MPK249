@@ -3,16 +3,30 @@ name: Build the MPK249 Layouts plugin
 # VST3 + Standalone for Windows, VST3 + AU + Standalone for macOS (Apple Silicon and
 # Intel in one universal build). Download them from the run's "Artifacts" section.
 # The plugin is not signed: see plugin/README.md for how to install it.
+#
+# On a release tag (vX.Y.Z, the same tag that releases the Python app) the plugin zips and
+# "MPK249MX-for-Ableton-Live.zip" (the Remote Script, only for Ableton Live users) are
+# attached to the same GitHub release.
 on:
   workflow_dispatch:
+  release:
+    types: [published]
   pull_request:
-    paths: ['plugin/**', 'tests/data/**', '.github/workflows/plugin.yml']
+    paths: ['plugin/**', 'ableton/**', 'tests/data/**', '.github/workflows/plugin.yml']
   push:
+    tags: ['v*']
     branches: [main]
-    paths: ['plugin/**', 'tests/data/**', '.github/workflows/plugin.yml']
+    paths: ['plugin/**', 'ableton/**', 'tests/data/**', '.github/workflows/plugin.yml']
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_type == 'tag' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || github.event.release.tag_name }}
 
 jobs:
   core-test:
@@ -66,3 +80,44 @@ jobs:
         with:
           name: MPK249-Layouts-${{ matrix.name }}
           path: out
+
+  release:
+    # Attach the plugin and the Ableton script to the release of the tag. build.yml creates
+    # the release (with its notes) from the same tag: wait for it, create it only if it never comes.
+    needs: build
+    if: github.ref_type == 'tag' || github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Zip the plugin builds and the Ableton script
+        run: |
+          mkdir -p files
+          for d in artifacts/MPK249-Layouts-*; do
+            (cd "$d" && zip -qry "../../files/$(basename "$d").zip" .)
+          done
+          mkdir -p script
+          cp -R ableton/MPK249MX script/
+          rm -rf script/MPK249MX/__pycache__
+          cp ableton/INSTALL.txt script/
+          (cd script && zip -qr ../files/MPK249MX-for-Ableton-Live.zip .)
+          ls -l files
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for i in $(seq 1 60); do
+            gh release view "$RELEASE_TAG" --repo "$REPO" > /dev/null 2>&1 && break
+            sleep 30
+          done
+          if ! gh release view "$RELEASE_TAG" --repo "$REPO" > /dev/null 2>&1; then
+            PRE=""
+            case "$RELEASE_TAG" in *-*) PRE="--prerelease" ;; esac
+            gh release create "$RELEASE_TAG" --repo "$REPO" $PRE --title "MPK249 ${RELEASE_TAG#v}" --generate-notes || true
+          fi
+          gh release upload "$RELEASE_TAG" files/* --clobber --repo "$REPO"

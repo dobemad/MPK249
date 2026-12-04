@@ -74,6 +74,9 @@ private:
     void removeSelected();
     void move (int delta);
     void storeSelectedFields();
+    void installAbletonScript();
+    void chooseRemoteScriptsFolder();
+    void writeAbletonScript (juce::File remoteScripts);
 
     MPKLayoutsProcessor& proc;
     juce::Array<Layout> layouts;
@@ -92,7 +95,7 @@ private:
     juce::ComboBox portBox, channelBox, ccBox;
     juce::TextButton refreshPorts { "Refresh" }, addFile { "Add preset files..." }, addSlot { "Add stored preset..." },
                      remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },
-                     editable { "Make editable" };
+                     editable { "Make editable" }, installScript { "Install Ableton script..." };
     juce::ToggleButton pcToggle { "Program Change selects layout" }, loadToggle { "Send the layout when the project opens" },
                       paramToggle { "Ableton script link: knob you turn on the screen, clip colours on pad bank D" };
     juce::TextEditor labelEdit, displayEdit;

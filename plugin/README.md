@@ -90,7 +90,8 @@ cannot open the port. On macOS ports are shared, nothing to do.
    *Envelopes*, choose *MPK249 Layouts > Layout* and draw the value (for example 3).
    In Arrangement view, automate the **Layout** parameter.
 4. Or map the Layout parameter to a control of your choice (Configure, then MIDI Map).
-5. **Follow the selected track**: with the MPK249MX Remote Script ([../ableton](../ableton/README.md)),
+5. **Follow the selected track**: with the MPK249MX Remote Script ([../ableton](../ableton/README.md);
+   the **Install Ableton script...** button in the Layouts tab copies it into Live's User Library),
    selecting a track that holds the plugin puts that track's layout on the keyboard.
    Put one instance on each track that needs its own layout and set its Layout parameter.
 
