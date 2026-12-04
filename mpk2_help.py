@@ -106,6 +106,7 @@ SETTINGS = {
     "kb_channel": "MIDI channel of the keys. Controls set to 'Common' use this channel too.",
     "kb_octave": "Octave shift of the keys, -3 to +3 (the Octave buttons on the keyboard).",
     "kb_transpose": "Transpose of the keys in semitones, -36 to +36.",
+    "kb_aftertouch": "Aftertouch of the keys: Off, or Channel (pressing harder on a held key sends channel pressure).",
     "kb_midi_to_din": "On: notes also go out of the MIDI Out socket (USB always receives them).",
     "transport": "What the transport buttons (Rewind, Forward, Stop, Play, Record) send: MMC, MMC and MIDI Clock, "
                  "MIDI Real Time, MIDI CC or Pro Tools Express. Choose the one your DAW expects.",
@@ -254,6 +255,7 @@ Settings that belong to the whole preset. They reach the keyboard only with **Se
 ## Keyboard
 - **MIDI channel**: channel of the keys, also used by controls set to Common.
 - **Octave** (-3 to +3) and **Transpose** (-36 to +36 semitones).
+- **Aftertouch**: Off or Channel (pressure on held keys).
 - **MIDI to DIN**: also send the notes to the MIDI Out socket.
 - **Transport**: what the transport buttons send: MMC, MMC/MIDI Clock, MIDI Real Time, MIDI CC or Pro Tools Express. Pick the one your DAW expects.
 
