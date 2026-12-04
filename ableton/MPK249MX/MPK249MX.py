@@ -13,6 +13,7 @@
 from __future__ import with_statement
 import Live
 import socket
+import traceback
 import colorsys
 from _Framework.ControlSurface import ControlSurface
 from _Framework.Layer import Layer
@@ -114,6 +115,8 @@ class MPK249MX(ControlSurface):
         self._mx_seen = {}
         self._mx_socket = None
         self._mx_error_logged = False
+        self._mx_watch_error_logged = False
+        self._mx_grid_error_logged = False
 
         # --- CLIP GRID (pad bank D) ---
         self._mx_grid_buttons = []
@@ -211,28 +214,45 @@ class MPK249MX(ControlSurface):
         super(MPK249MX, self).update_display()
         try:
             self._mx_watch_parameters()
-            if self.CLIP_GRID:
-                self._mx_update_grid_colours()
         except Exception as e:
             if not self._mx_error_logged:
                 self._mx_error_logged = True
-                self.log_message('MPK249MX parameter display: %s' % e)
+                self.log_message('MPK249MX parameter display: %s' % traceback.format_exc())
+        try:
+            if self.CLIP_GRID:
+                self._mx_update_grid_colours()
+        except Exception as e:
+            if not self._mx_grid_error_logged:
+                self._mx_grid_error_logged = True
+                self.log_message('MPK249MX clip grid: %s' % traceback.format_exc())
 
     def _mx_watch_parameters(self):
         moved = None
         for i, element in enumerate(self._mx_watched):
-            getter = getattr(element, 'mapped_parameter', None)
-            parameter = getter() if getter is not None else getattr(element, '_parameter_to_map_to', None)
-            if parameter is None:
+            try:
+                getter = getattr(element, 'mapped_parameter', None)
+                parameter = getter() if getter is not None else getattr(element, '_parameter_to_map_to', None)
+                if parameter is None:
+                    self._mx_seen.pop(i, None)
+                    continue
+                key = getattr(parameter, '_live_ptr', id(parameter))
+                value = parameter.value
+            except Exception as e:
+                # One odd control must not stop the others (nor the clip grid colours).
                 self._mx_seen.pop(i, None)
+                if not self._mx_watch_error_logged:
+                    self._mx_watch_error_logged = True
+                    self.log_message('MPK249MX parameter display, control %d: %s' % (i, e))
                 continue
-            key = getattr(parameter, '_live_ptr', id(parameter))
-            value = parameter.value
             old = self._mx_seen.get(i)
             self._mx_seen[i] = (key, value)
             if old is None or old[0] != key or old[1] == value:
                 continue          # new mapping (bank or device changed) or no change
-            if getattr(parameter, 'automation_state', 0) == 1:
+            try:
+                automated = getattr(parameter, 'automation_state', 0) == 1
+            except Exception:
+                automated = False
+            if automated:
                 continue          # moved by its automation, not by you
             moved = parameter
         if moved is not None:
