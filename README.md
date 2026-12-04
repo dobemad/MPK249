@@ -60,13 +60,13 @@ The original Get is still there: **Shift+click** Get from Keyboard, or pick **Li
 Click on any knob, fader, switch, pad or DAW button to edit it. Use the A/B/C and A/B/C/D buttons on the picture to change bank.
 
 When you are done, click **Send to Keyboard**: the preset is written into the slot shown next to its name (change it in Preset Info).
-With **and load** ticked (the box next to the button, on by default) the keyboard then switches to that slot, so you hear the new version at once.
+With **and load** ticked (the box next to the button, on by default) the keyboard then switches to that slot, so you hear the new version at once. To do it without stepping through another preset, the app first reads which preset is active (input and output port open together for a moment): if the slot is already the active one, its working memory is refreshed instead. If the keyboard does not answer, it steps to the next slot and back as before.
 
 Presets saved by early versions of this editor can have a blank end table (the last 24 bytes before F7 are zeros instead of `04 00 00 … 04 00 07`). Get and Load warn about it, and Send to Keyboard puts the factory table back before sending.
 
 **Send live** writes the preset straight into the keyboard's working memory, in less than a second: the active preset changes immediately and nothing is saved. Selecting the preset again on the keyboard, or switching it off, brings back the stored version (pressing SAVE on the keyboard would store the live version in the active slot). The preset-wide settings (keyboard channel, octave, transpose, arpeggiator...) stay those of the active preset.
 
-**Get live** reads the preset that is active on the keyboard, without going through GLOBAL > SysEx: it reads the keyboard's working memory, so it also shows changes not yet saved. Name and controls come from the keyboard; the preset-wide settings (channel, octave, arpeggiator...) come from the last normal Get or Send of that slot, until a normal Get of that slot defaults are used for them. On Windows this is the only function that opens the keyboard's input and output port together (for less than a second).
+**Get live** reads the preset that is active on the keyboard, without going through GLOBAL > SysEx: it reads the keyboard's working memory, so it also shows changes not yet saved. Name and controls come from the keyboard; the preset-wide settings (channel, octave, arpeggiator...) come from the last normal Get or Send of that slot, until a normal Get of that slot defaults are used for them. On Windows it opens the keyboard's input and output port together for less than a second, like Get from Keyboard, Keyboard... and the active-preset check of Send with *and load*. Send without *and load*, Send live and the Listen Get use one port only.
 Reload your preset on the keyboard to see the actual changes.
 
 **Keyboard...** asks the keyboard directly, with nothing to do on the keyboard itself:
