@@ -175,7 +175,13 @@ def test_preset_settings_and_type_fields(app):
     widget.delete(0, "end"); widget.insert(0, "7")
     w.rows["fs1_type"][2].set("Sustain"); w.update_states()
     assert w.rows["fs1_cc"][2].cget("state") == "disabled"
+    seq = w.rows["arp_steps"][2]
+    seq.toggle(0); assert seq.get()[0] == "x"          # pattern Off: the steps are locked
+    w.rows["arp_pattern"][2].set("On"); w.update_states()
+    seq.toggle(0); seq.toggle(15)
+    assert seq.get() == "-" + "x" * 14 + "-"
     w.save(); pump(app, 0.2)
+    assert app.preset.get_settings()["arp_steps"] == "-" + "x" * 14 + "-"
     assert app.preset.get_settings()["mw_cc"] == 7
     assert app.preset.get_settings()["fs1_type"] == "Sustain"
 
