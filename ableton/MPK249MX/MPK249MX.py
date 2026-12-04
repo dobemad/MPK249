@@ -702,11 +702,24 @@ class MPK249MX(ControlSurface):
         try:
             if not self._mx_session_visible():
                 song.loop = not song.loop
-            elif song.can_capture_midi:
-                song.capture_midi()
-                self._mx_say('Captured: the clip loops on its own', 'Captured')
             else:
+                # Not from inside the MIDI callback: Live 13.0b26 crashed (access violation) once
+                # when Capture ran there. Do it on the next tick, as Live's own button does.
+                self.log_message('MPK249MX capture: Loop pressed, capture on the next tick')
+                self.schedule_message(1, self._mx_do_capture)
+        except Exception:
+            self.log_message('MPK249MX capture: %s' % traceback.format_exc())
+
+    def _mx_do_capture(self):
+        song = self.song()
+        try:
+            if not song.can_capture_midi:
                 self._mx_say('Nothing to capture: play something first', 'Play 1st')
+                return
+            self.log_message('MPK249MX capture: capture_midi on %s' % song.view.selected_track.name)
+            song.capture_midi()
+            self.log_message('MPK249MX capture: done')
+            self._mx_say('Captured: the clip loops on its own', 'Captured')
         except Exception:
             self.log_message('MPK249MX capture: %s' % traceback.format_exc())
 
