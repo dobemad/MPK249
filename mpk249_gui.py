@@ -249,16 +249,31 @@ class PresetInfoWindow(ctk.CTkToplevel):
 LABEL_ON, LABEL_OFF = ("gray10", "gray90"), ("gray60", "gray40")
 
 
+def theme_color(pair):
+    """The light or dark half of a CTk colour pair, for plain Tk widgets."""
+    return pair[1] if isinstance(pair, (tuple, list)) and ctk.get_appearance_mode() == "Dark" else \
+        pair[0] if isinstance(pair, (tuple, list)) else pair
+
+
 def set_field_enabled(label, widgets, on):
     """Grey out a field the keyboard ignores (its value stays as it is in the preset)."""
     for w in widgets:
         w.configure(state="normal" if on else "disabled")
-    if label is not None:
+    if label is None:
+        return
+    if isinstance(label, ctk.CTkLabel):
         label.configure(text_color=LABEL_ON if on else LABEL_OFF)
+    else:
+        label.configure(fg=theme_color(LABEL_ON if on else LABEL_OFF))
 
 
 class PresetSettingsWindow(ctk.CTkToplevel):
-    """Preset-wide settings: keyboard, wheels, pedals, tempo, note repeat, arpeggiator, split."""
+    """Preset-wide settings: keyboard, wheels, pedals, tempo, note repeat, arpeggiator, split.
+
+    Built light on purpose: plain Tk frames and labels, CTk only for the input fields, and
+    only one page mapped at a time. With a CTkTabview and rounded CTk frames the window had
+    ~250 canvases to repaint and on Windows it trailed behind the mouse while dragged.
+    """
     TABS = [("Keyboard", [["Keyboard"], ["Pitch bend", "Mod wheel"]]),
             ("Pedals", [["Expression pedal"], ["Footswitch 1", "Footswitch 2"]]),
             ("Tempo & Arp", [["Tempo & Note Repeat"], ["Arpeggiator"]]),
@@ -271,18 +286,25 @@ class PresetSettingsWindow(ctk.CTkToplevel):
         self.rows = {}   # key -> (field, label, widget)
         sections = dict(SETTINGS)
         values = self.values = parent.preset.get_settings()
-        tabs = self.tabs = ctk.CTkTabview(self); tabs.pack(padx=10, pady=(10, 0), fill="both", expand=True)
+        bg = theme_color(self.cget("fg_color"))
+        fg = theme_color(LABEL_ON)
+        family = ctk.CTkFont().cget("family")
+        self.tab_bar = ctk.CTkSegmentedButton(self, values=[n for n, _ in self.TABS], command=self.show_page)
+        self.tab_bar.pack(padx=10, pady=(10, 4))
+        self.body = tk.Frame(self, bg=bg); self.body.pack(padx=10, pady=0, fill="both", expand=True)
+        self.pages = {}
         for tab_name, columns in self.TABS:
-            tab = tabs.add(tab_name)
+            page = self.pages[tab_name] = tk.Frame(self.body, bg=bg)
             for col, titles in enumerate(columns):
-                box = ctk.CTkFrame(tab); box.grid(row=0, column=col, padx=6, pady=6, sticky="n")
+                box = tk.Frame(page, bg=bg); box.grid(row=0, column=col, padx=10, pady=4, sticky="n")
                 r = 0
                 for title in titles:
-                    ctk.CTkLabel(box, text=title, font=ctk.CTkFont(weight="bold")).grid(
-                        row=r, column=0, columnspan=2, padx=8, pady=(8, 2), sticky="w"); r += 1
+                    tk.Label(box, text=title, bg=bg, fg=fg, font=(family, -14, "bold")).grid(
+                        row=r, column=0, columnspan=2, padx=4, pady=(8, 2), sticky="w"); r += 1
                     for f in sections[title]:
                         text = f["label"] + (" (?)" if f.get("verify") else "") + ":"
-                        label = ctk.CTkLabel(box, text=text); label.grid(row=r, column=0, padx=8, pady=3, sticky="w")
+                        label = tk.Label(box, text=text, bg=bg, fg=fg, font=(family, -13))
+                        label.grid(row=r, column=0, padx=4, pady=3, sticky="w")
                         options = setting_options(f)
                         if options:
                             w = ctk.CTkOptionMenu(box, values=options, width=150, command=lambda _v: self.update_states())
@@ -290,34 +312,41 @@ class PresetSettingsWindow(ctk.CTkToplevel):
                         else:
                             w = ctk.CTkEntry(box, width=150)
                             w.insert(0, str(values.get(f["key"], "")))
-                        w.grid(row=r, column=1, padx=8, pady=3, sticky="ew"); r += 1
+                        w.grid(row=r, column=1, padx=4, pady=3, sticky="ew"); r += 1
                         self.rows[f["key"]] = (f, label, w)
-        ctk.CTkLabel(self, text="(?) = probable position in the preset, not yet confirmed on a keyboard.   "
-                                "Pattern steps: x = on, - = off.\nThese settings reach the keyboard with "
-                                "Send to Keyboard (Send live only sends the controls).",
-                     text_color="gray", justify="left").pack(padx=12, pady=(6, 0), anchor="w")
-        buttons = ctk.CTkFrame(self); buttons.pack(padx=10, pady=10, fill="x")
+        tk.Label(self, text="(?) = probable position in the preset, not yet confirmed on a keyboard.   "
+                            "Pattern steps: x = on, - = off.\nThese settings reach the keyboard with "
+                            "Send to Keyboard (Send live only sends the controls).",
+                 bg=bg, fg="gray50", justify="left", font=(family, -12)).pack(padx=12, pady=(6, 0), anchor="w")
+        buttons = tk.Frame(self, bg=bg); buttons.pack(padx=10, pady=10, fill="x")
         ctk.CTkButton(buttons, text="Save", command=self.save).pack(side="left", expand=True, padx=5)
         ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
         self.update_states()
-        self.fix_size(tabs)
+        self.fix_size()
+        self.show_page(self.TABS[0][0])
         self.bind("<Escape>", lambda e: self.destroy())
         modal(self, parent)
 
-    def fix_size(self, tabs):
-        """Give the window the size of its biggest tab, once.
+    def show_page(self, name):
+        """Map only the chosen page: hidden pages cost nothing while the window is moved."""
+        self.tab_bar.set(name)
+        for n, page in self.pages.items():
+            if n != name: page.place_forget()
+        self.pages[name].place(x=0, y=0, relwidth=1, relheight=1)
+        self.current_page = name
 
-        Otherwise the window resizes itself every time another tab is shown, and on
-        Windows it moved jerkily while dragged after opening the (then wider) Pedals tab.
-        """
-        self.update_idletasks()   # hidden tabs still report the size they need
-        shown = tabs.tab(tabs.get())
-        frames = [tabs.tab(name) for name, _cols in self.TABS]
-        w = self.winfo_reqwidth() + max(f.winfo_reqwidth() for f in frames) - shown.winfo_reqwidth()
-        h = self.winfo_reqheight() + max(f.winfo_reqheight() for f in frames) - shown.winfo_reqheight()
+    def fix_size(self):
+        """One size for all pages, so the window never resizes itself when the page changes."""
+        self.update_idletasks()
+        w = max(p.winfo_reqwidth() for p in self.pages.values())
+        h = max(p.winfo_reqheight() for p in self.pages.values())
+        self.body.configure(width=w, height=h)
+        self.body.pack_propagate(False)
+        self.update_idletasks()
         scale = ctk.ScalingTracker.get_window_scaling(self) or 1
-        self.geometry(f"{round(w / scale)}x{round(h / scale)}")
-        self.minsize(round(w / scale), round(h / scale))
+        W, H = self.winfo_reqwidth(), self.winfo_reqheight()
+        self.geometry(f"{round(W / scale)}x{round(H / scale)}")
+        self.minsize(round(W / scale), round(H / scale))
 
     def is_active(self, f):
         return all(self.rows[k][2].get() in allowed for k, allowed in f.get("only", {}).items())

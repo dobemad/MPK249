@@ -162,9 +162,10 @@ def test_preset_settings_and_type_fields(app):
     w = app.g.PresetSettingsWindow(app); pump(app, 0.3)
     size = (w.winfo_width(), w.winfo_height())
     for name, _cols in w.TABS:     # the window keeps its size whatever tab is shown
-        w.tabs.set(name); pump(app, 0.2)
+        w.show_page(name); pump(app, 0.2)
         assert (w.winfo_width(), w.winfo_height()) == size, name
-    w.tabs.set(w.TABS[0][0]); pump(app, 0.2)
+        assert w.pages[name].winfo_ismapped()
+    w.show_page(w.TABS[0][0]); pump(app, 0.2)
     f, _label, widget = w.rows["mw_cc"]
     widget.delete(0, "end"); widget.insert(0, "7")
     w.rows["fs1_type"][2].set("Sustain"); w.update_states()
