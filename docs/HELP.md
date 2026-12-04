@@ -43,7 +43,7 @@ The MPK2 exchanges presets on its 4th MIDI port (Windows: MIDIIN4 / MIDIOUT4 (MP
 - **Load from File...**: open a .syx file with one preset.
 - **Save to File...**: save the preset in the editor to a .syx file.
 - **Preset Info**: name (up to 8 characters) and slot number (1-30). The slot is where Send to Keyboard writes.
-- **Preset Settings**: keyboard, wheels, pedals, tempo, note repeat, arpeggiator and split (see the Preset Settings page).
+- **Preset Settings**: keyboard, wheels, pedals, tempo, note repeat and arpeggiator (see the Preset Settings page).
 - **Set Pads**: consecutive notes on the 16 pads of a bank, from a starting note, chromatic or white notes only.
 - **Set MIDI Chn**: one MIDI channel for all knobs, faders, switches or pads of a bank, or of all banks.
 - **Clone Bank**: copy a bank of knobs, faders, switches or pads onto another bank.
@@ -122,7 +122,8 @@ Settings that belong to the whole preset. They reach the keyboard only with **Se
 - **Gate** (note length, % of the time division) and **Swing** (50-75%): one value for the arpeggiator and Note Repeat together.
 - **Pattern** On: the arpeggio follows a rhythm of **Pattern length** steps; in **Pattern steps** x = play, - = rest.
 
-### Keyboard split
+### Keyboard split (MPK261 only)
+The MPK249 has no split: the editor shows this page only for MPK261 presets.
 - **Split** On divides the keys in zone A (below **Split note**) and zone B (from Split note up). **Zone B channel** is the channel of zone B.
 - The other lines choose which zone each function applies to (pitch bend, mod wheel, footswitches, expression, arpeggiator, aftertouch): A, B, A+B or Off.
 
