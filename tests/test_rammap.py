@@ -15,6 +15,14 @@ def test_map_is_one_to_one_and_in_range():
     assert all(0 <= a < RAM_SIZE for a in RAM_MAP)
 
 
+def test_settings_match_ram_read_from_keyboard():
+    """The preset-wide settings land where an MPK249 keeps them (two RAM reads, 3 Dec 2026)."""
+    for name in ("preset30", "preset01"):
+        dump, ram = load(name + ".syx"), load(name + "_ram.bin")
+        assert all(ram[a] == v for a, v in dump_to_ram(dump).items()), name
+    assert not set(dump_to_ram(load("preset01.syx"), settings=False)) - set(RAM_MAP)
+
+
 def test_dump_matches_ram_read_from_keyboard():
     # RAM read from an MPK249 with this preset active (3 Dec 2026)
     dump, ram = load("preset30.syx"), load("preset30_ram.bin")
@@ -27,8 +35,7 @@ def test_live_messages():
     msgs = live_messages(dump)
     assert all(m[:5] == [0xF0, 0x47, 0x00, 0x24, 0x31] and m[-1] == 0xF7 for m in msgs)
     assert all(len(m) - 11 == m[7] <= 64 for m in msgs)
-    assert sum(m[7] for m in msgs) == len(RAM_MAP)
-    assert len(msgs) == 24
+    assert sum(m[7] for m in msgs) == len(dump_to_ram(dump)) == len(RAM_MAP) + 36 + 16
     assert all(b <= 0x7F for m in msgs for b in m[1:-1])
 
 
@@ -66,3 +73,13 @@ def test_preset_wide_settings_from_ram():
     for offsets in HEADER_MAP.values():
         for p in offsets:
             assert rebuilt[p] == dump[p]
+
+
+def test_arp_steps_from_ram():
+    from mpk2_rammap import ram_to_dump
+    dump, ram = load("preset30.syx"), bytearray(load("preset30_ram.bin"))
+    ram[0x4B] = 0; ram[0x4B + 9] = 0          # steps 1 and 10 off
+    ram[0x14], ram[0x15] = 1, 12              # pattern on, length 12
+    out = ram_to_dump(bytes(ram), dump)
+    assert out[0x5E5:0x5E9] == bytes([0x0E, 0x0F, 0x0D, 0x0F])
+    assert out[0x5E3] == 1 and out[0x5E4] == 12

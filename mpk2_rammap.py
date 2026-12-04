@@ -6,8 +6,8 @@ cmd 0x31 changes the keyboard at once and saves nothing (re-selecting the preset
 switching off brings back the stored copy). Map measured on an MPK249 on 3 Dec 2026;
 the MPK261 and MPK225 may differ, so the app only offers Send live for the MPK249.
 
-Not mapped: the preset-wide settings at RAM 0x008-0x05A (dump 0x10-0x3C). A live send
-leaves them as they are in the active preset.
+The preset-wide settings (keyboard, wheels, pedals, tempo, arp) are written too, see
+SETTINGS_RAM.
 """
 from mpk2_preset import PAD_OFFSET, PAD_SIZE, KNOB_OFFSET, KNOB_SIZE, FADER_OFFSET, FADER_SIZE, \
     SWITCH_OFFSET, DAW_OFFSET, CONTROL_SIZE
@@ -40,9 +40,33 @@ def ram_to_dump_offsets():
 RAM_MAP = ram_to_dump_offsets()
 
 
-def dump_to_ram(dump):
-    """{RAM address: value} for the mapped bytes of a preset dump."""
-    return {a: dump[p] for a, p in RAM_MAP.items()}
+# Preset-wide settings in the active preset's RAM: RAM address -> dump offset. Layout of the
+# MPK261 preset edit buffer (hypercube-software/Audio-Workshops, MPK-261.mmap), same on the
+# MPK249: checked against a RAM read of an MPK249 (tests/data/preset01_ram.bin) and against
+# HEADER_MAP. Left out: split (an MPK249 ignores it), the unknown flags, and MIDI to DIN of
+# mod wheel and pitch bend (the two sources disagree on their RAM address).
+SETTINGS_RAM = {
+    0x008: 0x11, 0x009: 0x12,                               # tempo (2 x 7 bits)
+    0x00D: 0x14, 0x00E: 0x15, 0x00F: 0x16, 0x010: 0x17,     # time division, note repeat mode, gate, swing
+    0x012: 0x5DE, 0x013: 0x5E0, 0x014: 0x5E3, 0x015: 0x5E4, # arp type, range, pattern, length
+    0x016: 0x1D, 0x017: 0x1E, 0x018: 0x1F, 0x01A: 0x21, 0x01B: 0x23, 0x01C: 0x22,  # keyboard, transport
+    0x028: 0x24, 0x029: 0x25, 0x02A: 0x26, 0x02B: 0x27,     # mod wheel
+    0x030: 0x29,                                            # pitch bend channel
+    0x038: 0x2C, 0x039: 0x2D, 0x03A: 0x2E, 0x03B: 0x2F, 0x03E: 0x30,  # expression pedal
+    0x03F: 0x31, 0x040: 0x37, 0x041: 0x32, 0x042: 0x38, 0x043: 0x33, 0x044: 0x39,  # footswitches
+    0x045: 0x34, 0x046: 0x3A, 0x049: 0x36, 0x04A: 0x3C,
+}
+RAM_STEPS, DUMP_STEPS = 0x04B, 0x5E5   # arp steps: 1 byte per step in RAM, 4 bits per byte in the dump
+
+
+def dump_to_ram(dump, settings=True):
+    """{RAM address: value} for the mapped bytes of a preset dump (controls, name and,
+    with settings=True, the preset-wide settings)."""
+    values = {a: dump[p] for a, p in RAM_MAP.items()}
+    if settings:
+        values.update({a: dump[p] for a, p in SETTINGS_RAM.items()})
+        values.update({RAM_STEPS + i: (dump[DUMP_STEPS + i // 4] >> (i % 4)) & 1 for i in range(16)})
+    return values
 
 
 def live_messages(dump, model_id=0x24, chunk=64):
@@ -72,6 +96,14 @@ HEADER_MAP = {
     0x01A: (0x21,), 0x02E: (0x28,), 0x036: (0x2A,), 0x03E: (0x30,), 0x049: (0x36,), 0x04A: (0x3C,),
     0x028: (0x24,), 0x030: (0x29,), 0x038: (0x2C,), 0x041: (0x32,), 0x042: (0x38,),
 }
+# From the MPK261 memory map (hypercube-software/Audio-Workshops), same layout on the MPK249:
+# note repeat mode, arp pattern on/off and length, keyboard aftertouch, footswitch modes.
+HEADER_MAP.update({0x00E: (0x15,), 0x014: (0x5E3,), 0x015: (0x5E4,), 0x018: (0x1F,),
+                   0x045: (0x34,), 0x046: (0x3A,)})
+# Arp pattern steps: 1 byte per step in RAM (0x04B-0x05A), 1 bit per step in the dump
+# (0x5E5-0x5E8, 4 steps in the low bits of each byte, step 1 = bit 0 as in mpk2_preset).
+RAM_ARP_STEPS = 0x04B
+DUMP_ARP_STEPS = 0x5E5
 
 
 def ram_to_dump(ram, template, slot=None):
@@ -86,6 +118,8 @@ def ram_to_dump(ram, template, slot=None):
     for a, offsets in HEADER_MAP.items():
         for p in offsets:
             dump[p] = ram[a]
+    for b in range(4):
+        dump[DUMP_ARP_STEPS + b] = sum(1 << i for i in range(4) if ram[RAM_ARP_STEPS + b * 4 + i])
     if slot is not None:
         dump[7] = slot
     return bytes(dump)

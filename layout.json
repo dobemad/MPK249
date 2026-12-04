@@ -1,9 +1,8 @@
 {
   "version": 1,
-  "image": "keyboard.jpg",
   "image_size": [1058, 635],
   "view": [28, 118, 1012, 452],
-  "_comment": "Box positions in pixels of keyboard.jpg (1058x635). The app scales everything with one factor, so these numbers are the same on Windows and Mac. Use 'Align boxes' (F12) in the app to move them with the mouse.",
+  "_comment": "Box positions in a 1058x635 drawing space (the drawing of mpk2_vector.py uses the same one). The app scales everything with one factor, so these numbers are the same on Windows and Mac. Use 'Align boxes' (F12) in the app to move them with the mouse.",
   "groups": {
     "knobs":         {"x": 690.0, "y": 150.0, "w": 27, "h": 27, "count": 8, "dx": 39.05, "dy": 0},
     "faders":        {"x": 695.0, "y": 203.0, "w": 17, "h": 77, "count": 8, "dx": 38.8,  "dy": 0},
