@@ -11,6 +11,8 @@
 #   colours (sent to the plugin, which writes them in the pads' RAM on port 4)
 # + Preset - / + (switches 23 and 24, bank C): macro variations of a rack, otherwise the previous /
 #   next Live preset of the same browser folder (hot-swap, as on Push); the name goes on the screen
+# + Simple recording (Session view): Loop = Capture MIDI; REC / Enter = record 1/2/4/8 bars
+#   (switch 22) in the first free slot, quantized to 1/16, metronome only while recording
 
 from __future__ import with_statement
 import Live
@@ -35,6 +37,11 @@ from _Framework.MidiMap import make_button, make_encoder
 PRESET_CHANNEL = 3
 PRESET_PREV_CC = 112
 PRESET_NEXT_CC = 113
+# Recording length button: switch 22 (bank C, USB A4, CC 37). It no longer arms track 22.
+LENGTH_CHANNEL = 3
+LENGTH_CC = 37
+RECORD_LENGTHS = (1, 2, 4, 8)   # bars
+SIMPLE_RECORD = True            # False: REC works as before (fire the highlighted slot, then overdub)
 
 # Global variable to track overdub state
 _overdub_flag = 0
@@ -86,13 +93,14 @@ class MPK249MX(ControlSurface):
             # --- DEFINIZIONE CONTROLLI HARDWARE (Refactored) ---
             encoders = [EncoderElement(MIDI_CC_TYPE, bank + 1, 22 + i, Live.MidiMap.MapMode.relative_two_compliment, name='Encoder_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
             arm_buttons = [ButtonElement(False, MIDI_CC_TYPE, bank + 1, 32 + i, name='Arm_Button_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
+            arm_buttons[21] = None   # switch 22 = recording length (see LENGTH_CC)
             volume_sliders = [SliderElement(MIDI_CC_TYPE, bank, 12 + i, name='Volume_Slider_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
 
             # --- INIZIALIZZAZIONE COMPONENTI ---
             drum_rack = DrumRackComponent(name='Drum_Rack', is_enabled=False, layer=Layer(pads=midimap['Drum_Pads']))
             drum_rack.set_enabled(True)
             
-            transport = TransportComponent(name='Transport', is_enabled=False, layer=Layer(play_button=midimap['Play'], stop_button=midimap['Stop'], loop_button=midimap['Loop']))
+            transport = TransportComponent(name='Transport', is_enabled=False, layer=Layer(play_button=midimap['Play'], stop_button=midimap['Stop']))
             transport.set_enabled(True)
             
             self._BackButton = ButtonElement(False, MIDI_CC_TYPE, 0, 116, name='BackButton')
@@ -109,13 +117,24 @@ class MPK249MX(ControlSurface):
             self._record_button = midimap['Record']
             self._record_button.add_value_listener(self._on_record_button_pressed)
 
+            # --- Simple recording (Session view) ---
+            # Loop = Capture MIDI (Arrangement: loop on/off as before); REC / Enter = record a
+            # clip of fixed length in the first free slot; switch 22 = length 1/2/4/8 bars.
+            self._loop_button = midimap['Loop']
+            self._loop_button.add_value_listener(self._mx_on_loop)
+            self._length_button = ButtonElement(False, MIDI_CC_TYPE, LENGTH_CHANNEL, LENGTH_CC, name='Record_Length')
+            self._length_button.add_value_listener(self._mx_on_length)
+            self._mx_record_bars = 2
+            self._mx_recording_slot = None
+            self._mx_record_ticks = 0
+            self._mx_metronome_was = None
+
             # --- ASSEGNAZIONE LAYER AL MIXER (Refactored with a loop) ---
             for i in range(mixer_size):
-                self._mixer.channel_strip(i).layer = Layer(
-                    volume_control=volume_sliders[i],
-                    arm_button=arm_buttons[i],
-                    pan_control=encoders[i]
-                )
+                controls = dict(volume_control=volume_sliders[i], pan_control=encoders[i])
+                if arm_buttons[i] is not None:
+                    controls['arm_button'] = arm_buttons[i]
+                self._mixer.channel_strip(i).layer = Layer(**controls)
             
             self._mixer.set_enabled(True)
 
@@ -233,6 +252,10 @@ class MPK249MX(ControlSurface):
                 self._mx_error_logged = True
                 self.log_message('MPK249MX parameter display: %s' % traceback.format_exc())
         try:
+            self._mx_watch_recording()
+        except Exception:
+            pass
+        try:
             if self.CLIP_GRID:
                 self._mx_update_grid_colours()
         except Exception as e:
@@ -312,8 +335,10 @@ class MPK249MX(ControlSurface):
     def _on_record_button_pressed(self, value):
         global _overdub_flag
         if value != 0:
-            if self._is_arrangement_view_active:
+            if not self._mx_session_visible():
                 self.song().record_mode = not self.song().record_mode
+            elif SIMPLE_RECORD:
+                self._mx_fixed_record()
             else:
                 _current_slot = self.song().view.highlighted_clip_slot
                 if _current_slot:
@@ -438,6 +463,97 @@ class MPK249MX(ControlSurface):
         except Exception:
             pass
 
+    # --- SIMPLE RECORDING ---
+    def _mx_session_visible(self):
+        try:
+            return self.application().view.focused_document_view == 'Session'
+        except Exception:
+            return not self._is_arrangement_view_active
+
+    def _mx_on_loop(self, value):
+        if not value:
+            return
+        song = self.song()
+        try:
+            if not self._mx_session_visible():
+                song.loop = not song.loop
+            elif song.can_capture_midi:
+                song.capture_midi()
+                self._mx_say('Captured: the clip loops on its own', 'Captured')
+            else:
+                self._mx_say('Nothing to capture: play something first', 'Play 1st')
+        except Exception:
+            self.log_message('MPK249MX capture: %s' % traceback.format_exc())
+
+    def _mx_on_length(self, value):
+        if not value:
+            return
+        bars = RECORD_LENGTHS[(RECORD_LENGTHS.index(self._mx_record_bars) + 1) % len(RECORD_LENGTHS)] \
+            if self._mx_record_bars in RECORD_LENGTHS else 2
+        self._mx_record_bars = bars
+        self._mx_say('Recording length: %d bar%s' % (bars, '' if bars == 1 else 's'), 'Rec %d bar' % bars)
+
+    def _mx_say(self, message, screen):
+        self.show_message('MPK249MX: ' + message)
+        self._mx_send_udp(u'MPK249TEXT\t%s' % screen)
+
+    def _mx_fixed_record(self):
+        song = self.song()
+        track = song.view.selected_track
+        try:
+            slot = self._mx_recording_slot
+            if slot is not None and (slot.is_recording or slot.is_triggered):
+                slot.fire()   # stop early: the clip keeps what you played and loops
+                return
+            if track is None or not getattr(track, 'has_midi_input', False):
+                self._mx_say('Select a MIDI track to record', 'MIDI trk')
+                return
+            if track.can_be_armed and not track.arm:
+                track.arm = True
+            scenes = list(song.scenes)
+            start = list(scenes).index(song.view.selected_scene) if song.view.selected_scene in scenes else 0
+            slots = list(track.clip_slots)
+            free = None
+            for i in list(range(start, len(slots))) + list(range(0, start)):
+                if not slots[i].has_clip:
+                    free = i
+                    break
+            if free is None:
+                song.create_scene(-1)
+                free = len(list(track.clip_slots)) - 1
+            slot = track.clip_slots[free]
+            song.midi_recording_quantization = Live.Song.RecordingQuantization.rec_q_sixtenth
+            if self._mx_metronome_was is None:
+                self._mx_metronome_was = song.metronome
+            song.metronome = True
+            beats = self._mx_record_bars * song.signature_numerator * 4.0 / song.signature_denominator
+            slot.fire(record_length=beats)
+            self._mx_recording_slot = slot
+            self._mx_record_ticks = 0
+            song.view.selected_scene = song.scenes[free]
+            self._mx_say('Recording %d bar%s on %s' % (self._mx_record_bars, '' if self._mx_record_bars == 1 else 's', track.name),
+                         'REC %d' % self._mx_record_bars)
+        except Exception:
+            self.log_message('MPK249MX record: %s' % traceback.format_exc())
+
+    def _mx_watch_recording(self):
+        # Metronome only while recording: put it back when the clip starts looping.
+        slot = self._mx_recording_slot
+        if slot is None:
+            return
+        self._mx_record_ticks += 1
+        if self._mx_record_ticks < 10:
+            return   # give Live a second to start the recording
+        try:
+            busy = slot.is_recording or slot.is_triggered
+        except Exception:
+            busy = False
+        if not busy:
+            self._mx_recording_slot = None
+            if self._mx_metronome_was is not None:
+                self.song().metronome = self._mx_metronome_was
+                self._mx_metronome_was = None
+
     # --- PRESET - / + ---
     # Racks with macro variations: the buttons step through the variations.
     # Anything else: the preset is looked up in Live's browser (User Library first) and the
@@ -546,5 +662,7 @@ class MPK249MX(ControlSurface):
         self._RightButton.remove_value_listener(self._move_right)
         self._mx_preset_buttons[0].remove_value_listener(self._mx_preset_prev)
         self._mx_preset_buttons[1].remove_value_listener(self._mx_preset_next)
+        self._loop_button.remove_value_listener(self._mx_on_loop)
+        self._length_button.remove_value_listener(self._mx_on_length)
 
         super(MPK249MX, self).disconnect()

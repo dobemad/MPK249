@@ -20,6 +20,22 @@ MPK249 with its preset **LiveSuit** (slot 25).
 *Send now* parameter and the plugin puts that track's layout on the keyboard. Tracks
 without the plugin leave the keyboard as it is.
 
+## Simple recording (Session view)
+
+For recording without worrying about playing in time:
+
+- **Loop** (transport): *Capture MIDI*. Play freely, then press Loop: Live makes a clip of
+  what you just played and loops it (with the transport stopped it also guesses the tempo).
+  In Arrangement view Loop still turns the loop on and off.
+- **REC** (and **Enter** of the DAW keypad, set to CC 119 in the LiveSuit preset): records a
+  clip of fixed length in the first free slot of the selected track, then it loops on its own.
+  Notes are quantized to 1/16 while recording, the metronome is on only while recording.
+  Press REC again to stop early. In Arrangement view REC is Live's record button as before.
+- **Switch 22** (bank C): recording length 1, 2, 4 or 8 bars (shown on the screen). This
+  switch no longer arms track 22.
+
+Then move to the next track (Left / Right) and record the next instrument.
+
 ## Preset - / + (switches 23 and 24)
 
 Switches 23 and 24 (bank C, CC 112 and 113 on USB A4 in the LiveSuit preset) step through
