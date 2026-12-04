@@ -267,6 +267,55 @@ def set_field_enabled(label, widgets, on):
         label.configure(fg=theme_color(LABEL_ON if on else LABEL_OFF))
 
 
+class StepSequencer(tk.Frame):
+    """The 16 steps of the arpeggiator pattern as on/off cells (2 rows of 8): only valid
+    values can be entered. Steps past the pattern length are dimmed. Same get/set/
+    configure(state=...) as an entry, so the Preset Settings code treats it like one."""
+    ON, OFF, DIM, OFF_DIM, TEXT = "#1f6aa5", "#4a4a4a", "#2c4a63", "#333333", "#e0e0e0"
+
+    def __init__(self, parent, value, bg, family, on_change=None):
+        super().__init__(parent, bg=bg)
+        self.steps = [c == "x" for c in (value if isinstance(value, str) and len(value) == 16 else "x" * 16)]
+        self.length, self.enabled, self.on_change = 16, True, on_change
+        self.cells = []
+        for i in range(16):
+            c = tk.Label(self, text=str(i + 1), width=2, font=(family, -11), fg=self.TEXT, cursor="hand2")
+            c.grid(row=i // 8, column=i % 8, padx=1, pady=1)
+            c.bind("<Button-1>", lambda e, i=i: self.toggle(i))
+            self.cells.append(c)
+        self.paint()
+
+    def toggle(self, i):
+        if not self.enabled: return
+        self.steps[i] = not self.steps[i]
+        self.paint()
+        if self.on_change: self.on_change()
+
+    def set_length(self, n):
+        self.length = n if isinstance(n, int) and 1 <= n <= 16 else 16
+        self.paint()
+
+    def paint(self):
+        for i, c in enumerate(self.cells):
+            inside = i < self.length
+            colour = (self.ON if inside else self.DIM) if self.steps[i] else (self.OFF if inside else self.OFF_DIM)
+            c.configure(bg=colour, fg=self.TEXT if self.enabled and inside else "gray55",
+                        cursor="hand2" if self.enabled else "")
+
+    def get(self):
+        return "".join("x" if on else "-" for on in self.steps)
+
+    def set(self, value):
+        self.steps = [c == "x" for c in value]; self.paint()
+
+    def configure(self, cnf=None, **kw):
+        if "state" in kw:
+            self.enabled = kw.pop("state") != "disabled"; self.paint()
+        return super().configure(cnf, **kw) if (cnf or kw) else None
+
+    config = configure
+
+
 class PresetSettingsWindow(ctk.CTkToplevel):
     """Preset-wide settings: keyboard, wheels, pedals, tempo, note repeat, arpeggiator, split.
 
@@ -309,16 +358,19 @@ class PresetSettingsWindow(ctk.CTkToplevel):
                         label = tk.Label(box, text=text, bg=bg, fg=fg, font=(family, -13))
                         label.grid(row=r, column=0, padx=4, pady=3, sticky="w")
                         options = setting_options(f)
-                        if options:
+                        if f["kind"] == "steps":
+                            w = StepSequencer(box, values.get(f["key"]), bg, family)
+                        elif options:
                             w = ctk.CTkOptionMenu(box, values=options, width=150, command=lambda _v: self.update_states())
                             w.set(str(values.get(f["key"], options[0])))
                         else:
                             w = ctk.CTkEntry(box, width=150)
                             w.insert(0, str(values.get(f["key"], "")))
-                        w.grid(row=r, column=1, padx=4, pady=3, sticky="ew"); r += 1
+                        w.grid(row=r, column=1, padx=4, pady=3, sticky="w" if f["kind"] == "steps" else "ew"); r += 1
+                        if f["key"] == "arp_length": w.bind("<KeyRelease>", lambda e: self.update_states(), add="+")
                         self.rows[f["key"]] = (f, label, w)
         tk.Label(self, text="(?) = probable position in the preset, not yet confirmed on a keyboard.   "
-                            "Pattern steps: x = on, - = off.\nThese settings reach the keyboard with "
+                            "Pattern steps: click a step to turn it on or off.\nThese settings reach the keyboard with "
                             "Send to Keyboard (Send live only sends the controls).",
                  bg=bg, fg="gray50", justify="left", font=(family, -12)).pack(padx=12, pady=(6, 0), anchor="w")
         buttons = tk.Frame(self, bg=bg); buttons.pack(padx=10, pady=10, fill="x")
@@ -357,6 +409,10 @@ class PresetSettingsWindow(ctk.CTkToplevel):
     def update_states(self):
         for f, label, w in self.rows.values():
             set_field_enabled(label, [w], self.is_active(f))
+        steps, length = self.rows.get("arp_steps"), self.rows.get("arp_length")
+        if steps and length:
+            try: steps[2].set_length(int(length[2].get()))
+            except ValueError: steps[2].set_length(16)
 
     def save(self):
         # Only what was changed is written: bytes the editor does not understand stay as they are.
