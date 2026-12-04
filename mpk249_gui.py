@@ -920,8 +920,10 @@ class App(ctk.CTk):
         self.preset_label.pack(side="left", padx=16, pady=6)
 
         midi = ctk.CTkFrame(self); midi.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
-        self.get_button = ctk.CTkButton(midi, text="Get from Keyboard", command=self.get_preset_from_keyboard, width=140)
+        self.get_button = ctk.CTkButton(midi, text="Get from Keyboard", command=self.get_menu, width=140)
         self.get_button.pack(side="left", padx=4, pady=6)
+        self._get_shift = False
+        self.get_button.bind("<Button-1>", lambda e: setattr(self, "_get_shift", bool(e.state & 0x1)), add="+")
         self.get_live_button = ctk.CTkButton(midi, text="Get live", command=self.get_live, width=90)
         self.get_live_button.pack(side="left", padx=4, pady=6)
         # Send to Keyboard and its "and load" option sit in one box: the option only affects that button.
@@ -1041,6 +1043,70 @@ class App(ctk.CTk):
         hint = ("\n\nOn Windows a MIDI port can be used by one program at a time: close Ableton or other "
                 "MIDI software, or disable this port in its MIDI preferences, then try again.") if sys.platform == "win32" else ""
         messagebox.showerror("MIDI Error", f"Cannot open '{port}': {e}{hint}")
+
+    # --- get a stored preset ---------------------------------------------------
+    # Get from Keyboard asks the keyboard for the chosen preset (QPRESET, 12 00 01 nn):
+    # nothing to do on the keyboard. Like Get live it opens the 4th port's input and output
+    # together for the exchange only. Shift+click, or the last menu item, is the original Get:
+    # input only, the preset is sent from the keyboard (GLOBAL > SysEx > Send Program).
+    def get_menu(self):
+        shift, self._get_shift = self._get_shift, False
+        if self.listen_port is not None or self.sending is not None: return
+        if shift:
+            self.get_preset_from_keyboard(); return
+        menu = tk.Menu(self, tearoff=0)
+        current = self.preset.get_preset_number() if self.preset.sysex_data else -1
+        for slot in range(1, 31):
+            menu.add_command(label=f"Preset {slot}" + ("  •" if slot == current else ""),
+                             command=lambda n=slot: self.get_stored_preset(n), columnbreak=(slot in (11, 21)))
+        menu.add_separator()
+        menu.add_command(label="Listen: send it from the keyboard (GLOBAL > SysEx)...", command=self.get_preset_from_keyboard)
+        b = self.get_button
+        try:
+            menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            menu.grab_release()
+
+    def get_stored_preset(self, slot):
+        log.info("Get: asking the keyboard for preset %d", slot)
+        if self.listen_port is not None or self.sending is not None: return
+        if not (self.midi_in_name and self.midi_out_name): self.detect_ports()
+        if not (self.midi_in_name and self.midi_out_name):
+            messagebox.showerror("MIDI Error", "MPK keyboard ports not found.\nConnect the keyboard or pick the ports in MIDI Ports..."); return
+        model = port_model(self.midi_out_name) or port_model(self.midi_in_name)
+        model_id = {v: k for k, v in MODEL_IDS.items()}.get(model, 0x24)
+        self.sending = job = {"done": False, "error": None, "data": None}
+        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button): b.configure(state="disabled")
+        self.show_status(f"Getting preset {slot} from the keyboard...", "#4aa8ff")
+        in_name, out_name, closed = self.midi_in_name, self.midi_out_name, self.input_closed
+
+        def worker():
+            try:
+                if not closed.wait(5): log.warning("Get: input still closing")
+                with Exchange(rtmidi, in_name, out_name, log) as ex:
+                    job["data"] = ex.preset(slot, model_id)
+            except Exception as e:
+                log.exception("Get: no preset"); job["error"] = e
+            finally:
+                job["done"] = True
+        threading.Thread(target=worker, daemon=True).start()
+        self.after(50, self._get_stored_check)
+
+    def _get_stored_check(self):
+        job = self.sending
+        if not job["done"]:
+            self.after(50, self._get_stored_check); return
+        self.sending = None
+        for b in (self.get_button, self.send_button, self.live_button, self.get_live_button): b.configure(state="normal")
+        if job["error"] is not None:
+            e = job["error"]
+            if isinstance(e, TimeoutError):
+                self.show_status("No answer from the keyboard. Check MIDI Ports..., or use Get > Listen and send "
+                                 "the preset from the keyboard.", "orange")
+            else:
+                self.show_status(f"Get failed: {e}", "orange")
+            return
+        self.load_preset_from_data(job["data"]); log.info("Get: preset %d shown", job["data"][7])
 
     # --- receive -----------------------------------------------------------
     # MIDI on Windows: the MPK249's 4th port must not have its input and its output
