@@ -141,6 +141,18 @@ int main (int argc, char** argv)
         CHECK (m.size() == 19 && m[4] == 0x31 && m[7] == 8 && m[8] == 0 && m[9] == 0 && m[10] == 'A' && m[12] == ' ');
     }
 
+    {   // pad colours
+        int first = 0; mpk::Bytes off, on;
+        CHECK (mpk::parsePadColoursPacket ("MPK249PADS\t48\t1,2,3\t4,5,16", first, off, on));
+        CHECK (first == 48 && off == mpk::Bytes ({ 1, 2, 3 }) && on == mpk::Bytes ({ 4, 5, 16 }));
+        CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t62\t1,2,3\t4,5,6", first, off, on));   // past pad 64
+        CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t0\t1,2\t4", first, off, on));         // lengths differ
+        CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t0\t17\t4", first, off, on));          // colour > 16
+        const auto m = mpk::padColourMessages (48, off, on);
+        CHECK (m.size() == 2 && m[0][4] == 0x31);
+        CHECK ((((int) m[0][8] << 7) | m[0][9]) == 0x57C + 48 && (((int) m[1][8] << 7) | m[1][9]) == 0x5BC + 48);
+    }
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }

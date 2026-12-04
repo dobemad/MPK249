@@ -385,9 +385,21 @@ void MPKLayoutsProcessor::ParameterListener::run()
         {
             char buffer[512];
             const int n = socket->read (buffer, (int) sizeof (buffer) - 1, false);
+            const std::string packet (buffer, (size_t) juce::jmax (0, n));
             std::string name, valueText;
-            int value = 0;
-            if (n > 0 && mpk::parseParameterPacket (std::string (buffer, (size_t) n), name, valueText, value))
+            int value = 0, first = 0;
+            mpk::Bytes off, on;
+            if (mpk::parsePadColoursPacket (packet, first, off, on))
+            {
+                // Pad colours (e.g. the clip colours of the selected track): a normal message,
+                // so a parameter shown on the screen does not replace it.
+                LayoutSender::Job job;
+                job.label = "pad colours";
+                job.quiet = true;
+                job.messages = mpk::padColourMessages (first, off, on);
+                owner.sender.requestMessages (std::move (job));
+            }
+            else if (mpk::parseParameterPacket (packet, name, valueText, value))
             {
                 LayoutSender::Job job;
                 job.label = "parameter";

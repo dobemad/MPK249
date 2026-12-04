@@ -87,6 +87,7 @@ public:
     // The Ableton script sends the name and value of the parameter you turn (UDP, this
     // computer only); the plugin writes them in place of the preset name on the keyboard's
     // screen and puts the name back after a moment. One plugin in the set is enough.
+    // The same channel carries pad colours ("MPK249PADS" packets), written into the pads' RAM.
     std::atomic<bool> showParameters { true };
     juce::String screenNameOnKeyboard() const;           // name to put back ("" = unknown)
 

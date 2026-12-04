@@ -534,4 +534,42 @@ Bytes screenTextMessage (const std::string& text, uint8_t modelId)
     }
     return ramWriteMessage (modelId, 0x000, data);
 }
+
+static std::vector<std::string> splitString (const std::string& text, char sep)
+{
+    std::vector<std::string> parts;
+    size_t start = 0;
+    for (;;)
+    {
+        const auto at = text.find (sep, start);
+        parts.push_back (text.substr (start, at == std::string::npos ? std::string::npos : at - start));
+        if (at == std::string::npos) return parts;
+        start = at + 1;
+    }
+}
+
+bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, Bytes& on)
+{
+    const auto parts = splitString (packet, '\t');
+    if (parts.size() < 4 || parts[0] != "MPK249PADS") return false;
+    auto colours = [] (const std::string& list, Bytes& out) {
+        out.clear();
+        for (const auto& item : splitString (list, ','))
+        {
+            int v = 0;
+            try { v = std::stoi (item); } catch (...) { return false; }
+            if (v < 0 || v > 16) return false;
+            out.push_back ((uint8_t) v);
+        }
+        return true;
+    };
+    try { first = std::stoi (parts[1]); } catch (...) { return false; }
+    if (! colours (parts[2], off) || ! colours (parts[3], on)) return false;
+    return first >= 0 && ! off.empty() && off.size() == on.size() && first + (int) off.size() <= 64;
+}
+
+std::vector<Bytes> padColourMessages (int first, const Bytes& off, const Bytes& on, uint8_t modelId)
+{
+    return { ramWriteMessage (modelId, 0x57C + first, off), ramWriteMessage (modelId, 0x5BC + first, on) };
+}
 } // namespace mpk
