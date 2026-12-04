@@ -63,6 +63,23 @@ int main (int argc, char** argv)
     CHECK (allMsgs.size() == 2 && allMsgs[1][7] == 64 && ((allMsgs[1][8] << 7) | allMsgs[1][9]) == 0x3BC);
     CHECK (allMsgs[0][7] == 64 && allMsgs[0][10] == 0);   // type Note
 
+    // A scale folded into a live layout: same message count, notes changed in place.
+    ps.bank = 4; ps.colours = true;
+    const auto live = mpk::liveMessages (dump);
+    const auto merged = mpk::mergeRamWrites (live, mpk::padScaleMessages (ps));
+    CHECK (merged.size() == live.size());
+    int checkedNotes = 0;
+    for (const auto& m : merged)
+    {
+        const int start = (m[8] << 7) | m[9];
+        for (int i = 0; i < m[7]; ++i)
+            if (start + i >= 0x3BC && start + i < 0x3BC + 64)
+            { CHECK (m[(size_t) (10 + i)] == mpk::scaleNotes (0, 0, 2, 64)[(size_t) (start + i - 0x3BC)]); ++checkedNotes; }
+    }
+    CHECK (checkedNotes == 64);
+    // Not covered at all: appended unchanged.
+    CHECK (mpk::mergeRamWrites ({}, mpk::padScaleMessages (ps)).size() == 4);
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }

@@ -194,6 +194,39 @@ std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t model)
     return msgs;
 }
 
+static bool isRamWrite (const Bytes& m)
+{
+    return m.size() >= 11 && m[4] == 0x31 && (size_t) m[7] + 11 == m.size();
+}
+
+std::vector<Bytes> mergeRamWrites (std::vector<Bytes> base, const std::vector<Bytes>& extra)
+{
+    for (const auto& e : extra)
+    {
+        if (! isRamWrite (e)) { base.push_back (e); continue; }
+        const int addr = (e[8] << 7) | e[9], n = e[7];
+        Bytes rest;          // bytes no base message covers
+        int restStart = -1;
+        bool split = false;
+        for (int i = 0; i < n; ++i)
+        {
+            bool done = false;
+            for (auto& b : base)
+            {
+                if (! isRamWrite (b)) continue;
+                const int start = (b[8] << 7) | b[9];
+                if (addr + i >= start && addr + i < start + b[7]) { b[(size_t) (10 + addr + i - start)] = e[(size_t) (10 + i)]; done = true; break; }
+            }
+            if (done) { if (restStart >= 0) split = true; continue; }
+            if (restStart < 0) restStart = addr + i;
+            if (split) { base.push_back (e); rest.clear(); restStart = -1; break; }   // odd gaps: just send it whole
+            rest.push_back (e[(size_t) (10 + i)]);
+        }
+        if (restStart >= 0) base.push_back (ramWrite (e[3], restStart, rest));
+    }
+    return base;
+}
+
 int programChange (const uint8_t* msg, size_t size, int channel)
 {
     if (size != 2 || (msg[0] & 0xF0) != 0xC0) return 0;

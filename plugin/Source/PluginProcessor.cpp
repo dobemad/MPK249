@@ -98,8 +98,8 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
     if (l.display.isNotEmpty()) dump = mpk::withDisplayName (dump, l.display.toStdString());
     job.messages = mpk::liveMessages (dump);
     if (job.messages.empty()) return false;
-    if (scaleAfterLayout)
-        for (auto& m : mpk::padScaleMessages (padScale)) job.messages.push_back (std::move (m));
+    if (scaleAfterLayout)   // folded into the layout's own writes: layout and scale arrive together
+        job.messages = mpk::mergeRamWrites (std::move (job.messages), mpk::padScaleMessages (padScale));
     return true;
 }
 

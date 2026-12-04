@@ -54,6 +54,11 @@ struct PadScale
 // pad type = Note, the notes, and (optionally) off colours (root / other notes) and on colour.
 std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t modelId = kMpk249);
 
+// Folds RAM writes (0x31) of `extra` into the RAM writes of `base` that already cover
+// the same addresses, so a layout and a pad scale arrive together. Writes not covered
+// by `base` are appended.
+std::vector<Bytes> mergeRamWrites (std::vector<Bytes> base, const std::vector<Bytes>& extra);
+
 // Program (1-128) of a Program Change message, or 0. channel 0 = any, else 1-16.
 int programChange (const uint8_t* msg, size_t size, int channel = 0);
 } // namespace mpk
