@@ -82,6 +82,15 @@ public:
     void sendPadScale();                                 // put the scale on the pads now
     std::atomic<bool> scaleAfterLayout { false };        // add the scale to every layout sent
     static juce::String describe (const mpk::PadScale&);
+    // --- arpeggiator (message thread) ---
+    mpk::Arp getArp() const;
+    void setArp (const mpk::Arp&, bool sendNow);         // sendNow: write it into the keyboard's RAM
+    std::atomic<bool> arpAfterLayout { false };          // add the arp to every layout sent
+    // Keyboard tempo follows the DAW: sets the keyboard's clock to Internal and writes the
+    // host tempo whenever it changes, so the arpeggiator runs without the transport.
+    void setTempoFollowsHost (bool on);
+    std::atomic<bool> tempoFollowsHost { false };
+    std::atomic<int> hostBpm { 0 };                      // last tempo seen from the host (0 = none)
 
     // --- parameter display ---
     // The Ableton script sends the name and value of the parameter you turn (UDP, this
@@ -102,6 +111,10 @@ private:
     mutable juce::CriticalSection layoutLock;
     juce::Array<Layout> layouts;
     mpk::PadScale padScale;
+    mpk::Arp arp;
+    std::atomic<bool> tempoChanged { false };
+    int sentBpm = 0;                                     // message thread
+    void sendTempoIfChanged();
     std::atomic<int> midiRequest { 0 };
     struct ParameterListener : juce::Thread
     {

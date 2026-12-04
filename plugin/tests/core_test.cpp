@@ -153,6 +153,23 @@ int main (int argc, char** argv)
         CHECK ((((int) m[0][8] << 7) | m[0][9]) == 0x57C + 48 && (((int) m[1][8] << 7) | m[1][9]) == 0x5BC + 48);
     }
 
+    {   // arpeggiator
+        mpk::Bytes ram (0x600, 0);
+        ram[0x0D] = 4; ram[0x0F] = 60; ram[0x10] = 55; ram[0x12] = 10; ram[0x13] = 2; ram[0x14] = 1; ram[0x15] = 8;
+        ram[0x4B] = 1; ram[0x4D] = 1;
+        auto a = mpk::arpFromRam (ram);
+        CHECK (a.division == 4 && a.gate == 60 && a.swing == 55 && a.type == 10 && a.range == 2 && a.pattern && a.length == 8);
+        CHECK (a.steps[0] && ! a.steps[1] && a.steps[2] && ! a.steps[15]);
+        CHECK (mpk::arpTypeNames().size() == 11 && mpk::arpTypeNames()[10] == "Chord");
+        const auto m = mpk::arpMessages (a);
+        CHECK (m.size() == 4 && m[3][7] == 16 && m[3][9] == 0x4B && m[3][10] == 1 && m[3][11] == 0);
+        CHECK (m[2][10] == 10 && m[2][12] == 1 && m[2][13] == 8);
+        const auto t = mpk::tempoMessage (140);
+        CHECK (t[9] == 0x08 && t[10] == 1 && t[11] == 140 - 128);
+        const auto c = mpk::clockSourceMessage (false);
+        CHECK (c[4] == 0x30 && c[9] == 0x0C && c[10] == 0);
+    }
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }

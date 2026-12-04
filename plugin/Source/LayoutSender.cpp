@@ -58,7 +58,10 @@ void LayoutSender::requestMessages (Job job)
 {
     {
         const juce::ScopedLock sl (lock);
-        pendingCustom = std::make_unique<Job> (std::move (job));
+        auto same = std::find_if (pendingCustom.begin(), pendingCustom.end(),
+                                  [&job] (const Job& j) { return j.key.isNotEmpty() && j.key == job.key; });
+        if (same != pendingCustom.end()) *same = std::move (job);
+        else pendingCustom.push_back (std::move (job));
     }
     wake.signal();
 }
@@ -93,7 +96,11 @@ void LayoutSender::run()
             std::unique_ptr<Read> read;
             {
                 const juce::ScopedLock sl (lock);
-                if (index <= 0) custom = std::move (pendingCustom);
+                if (index <= 0 && ! pendingCustom.empty())
+                {
+                    custom = std::make_unique<Job> (std::move (pendingCustom.front()));
+                    pendingCustom.erase (pendingCustom.begin());
+                }
                 if (index <= 0 && custom == nullptr) read = std::move (pendingRead);
                 if (index <= 0 && custom == nullptr && read == nullptr) custom = std::move (pendingDisplay);
             }

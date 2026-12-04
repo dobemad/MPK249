@@ -52,13 +52,22 @@ void MPKLayoutsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         if (index > 0) midiRequest = index;
     }
     midi.clear();
-    if (midiRequest.load() > 0) triggerAsyncUpdate();   // never touch MIDI ports on the audio thread
+    if (tempoFollowsHost)
+        if (auto* ph = getPlayHead())
+            if (auto pos = ph->getPosition())
+                if (auto bpm = pos->getBpm())
+                {
+                    const int rounded = juce::jlimit (30, 300, juce::roundToInt (*bpm));
+                    if (hostBpm.exchange (rounded) != rounded) tempoChanged = true;
+                }
+    if (midiRequest.load() > 0 || tempoChanged.load()) triggerAsyncUpdate();   // never touch MIDI ports on the audio thread
 }
 
 void MPKLayoutsProcessor::handleAsyncUpdate()
 {
     const int index = midiRequest.exchange (0);
     if (index > 0) selectLayout (index);
+    if (tempoChanged.exchange (false)) sendTempoIfChanged();
 }
 
 void MPKLayoutsProcessor::selectLayout (int index)
@@ -96,6 +105,10 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
         job.messages = { mpk::selectPresetMessage (l.slot) };
         if (scaleAfterLayout)
             for (auto& m : mpk::padScaleMessages (padScale)) job.messages.push_back (std::move (m));
+        if (arpAfterLayout)
+            for (auto& m : mpk::arpMessages (arp)) job.messages.push_back (std::move (m));
+        if (tempoFollowsHost && hostBpm.load() > 0)
+            job.messages.push_back (mpk::tempoMessage (hostBpm.load()));
         return true;
     }
     mpk::Bytes dump ((const uint8_t*) l.dump.getData(), (const uint8_t*) l.dump.getData() + l.dump.getSize());
@@ -105,6 +118,10 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
     job.messages.push_back (mpk::keysMessage (dump));   // keys channel and octave of this layout
     if (scaleAfterLayout)   // folded into the layout's own writes: layout and scale arrive together
         job.messages = mpk::mergeRamWrites (std::move (job.messages), mpk::padScaleMessages (padScale));
+    if (arpAfterLayout)
+        for (auto& m : mpk::arpMessages (arp)) job.messages.push_back (std::move (m));
+    if (tempoFollowsHost && hostBpm.load() > 0)
+        job.messages.push_back (mpk::tempoMessage (hostBpm.load()));
     return true;
 }
 
@@ -121,7 +138,48 @@ juce::String MPKLayoutsProcessor::describe (const mpk::PadScale& p)
 void MPKLayoutsProcessor::sendPadScale()
 {
     const auto p = getPadScale();
-    sender.requestMessages ({ describe (p), mpk::padScaleMessages (p) });
+    LayoutSender::Job job { describe (p), mpk::padScaleMessages (p) };
+    job.key = "scale";
+    sender.requestMessages (std::move (job));
+}
+
+mpk::Arp MPKLayoutsProcessor::getArp() const { const juce::ScopedLock sl (layoutLock); return arp; }
+
+void MPKLayoutsProcessor::setArp (const mpk::Arp& a, bool sendNow)
+{
+    { const juce::ScopedLock sl (layoutLock); arp = a; }
+    if (! sendNow) return;
+    LayoutSender::Job job { "arpeggiator", mpk::arpMessages (a) };
+    job.key = "arp";
+    job.quiet = true;
+    sender.requestMessages (std::move (job));
+}
+
+void MPKLayoutsProcessor::setTempoFollowsHost (bool on)
+{
+    tempoFollowsHost = on;
+    sentBpm = 0;
+    // Internal clock: the arpeggiator and note repeat run without the DAW's transport,
+    // at the tempo the plugin writes. Off: back to the DAW's clock (External).
+    LayoutSender::Job job { on ? "clock internal" : "clock external", { mpk::clockSourceMessage (! on) } };
+    job.key = "clock";
+    if (on && hostBpm.load() > 0)
+    {
+        job.messages.push_back (mpk::tempoMessage (hostBpm.load()));
+        sentBpm = hostBpm.load();
+    }
+    sender.requestMessages (std::move (job));
+}
+
+void MPKLayoutsProcessor::sendTempoIfChanged()
+{
+    const int bpm = hostBpm.load();
+    if (! tempoFollowsHost || bpm <= 0 || bpm == sentBpm) return;
+    sentBpm = bpm;
+    LayoutSender::Job job { "tempo " + juce::String (bpm), { mpk::tempoMessage (bpm) } };
+    job.key = "tempo";
+    job.quiet = true;
+    sender.requestMessages (std::move (job));
 }
 
 juce::Array<Layout> MPKLayoutsProcessor::getLayouts() const { const juce::ScopedLock sl (layoutLock); return layouts; }
@@ -265,6 +323,17 @@ void MPKLayoutsProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setAttribute ("port", sender.getPortName());
     root.setAttribute ("liveEdit", liveEdit.load());
     root.setAttribute ("showParameters", showParameters.load());
+    root.setAttribute ("tempoFollowsHost", tempoFollowsHost.load());
+    {
+        const auto a = getArp();
+        auto* e = root.createNewChildElement ("Arp");
+        e->setAttribute ("division", a.division); e->setAttribute ("gate", a.gate); e->setAttribute ("swing", a.swing);
+        e->setAttribute ("type", a.type); e->setAttribute ("range", a.range); e->setAttribute ("pattern", a.pattern);
+        e->setAttribute ("length", a.length); e->setAttribute ("afterLayout", arpAfterLayout.load());
+        juce::String steps;
+        for (bool on : a.steps) steps << (on ? "1" : "0");
+        e->setAttribute ("steps", steps);
+    }
     {
         const auto p = getPadScale();
         auto* e = root.createNewChildElement ("PadScale");
@@ -300,6 +369,19 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
     sender.setPortName (xml->getStringAttribute ("port"));
     liveEdit = xml->getBoolAttribute ("liveEdit", true);
     showParameters = xml->getBoolAttribute ("showParameters", true);
+    tempoFollowsHost = xml->getBoolAttribute ("tempoFollowsHost", false);
+    if (auto* e = xml->getChildByName ("Arp"))
+    {
+        mpk::Arp a;
+        a.division = e->getIntAttribute ("division", a.division); a.gate = e->getIntAttribute ("gate", a.gate);
+        a.swing = e->getIntAttribute ("swing", a.swing); a.type = e->getIntAttribute ("type", a.type);
+        a.range = e->getIntAttribute ("range", a.range); a.pattern = e->getBoolAttribute ("pattern", a.pattern);
+        a.length = e->getIntAttribute ("length", a.length);
+        arpAfterLayout = e->getBoolAttribute ("afterLayout", false);
+        const auto steps = e->getStringAttribute ("steps");
+        for (int i = 0; i < 16 && i < steps.length(); ++i) a.steps[(size_t) i] = steps[i] == '1';
+        setArp (a, false);
+    }
     if (auto* e = xml->getChildByName ("PadScale"))
     {
         mpk::PadScale p;
@@ -396,6 +478,7 @@ void MPKLayoutsProcessor::ParameterListener::run()
                 LayoutSender::Job job;
                 job.label = "pad colours";
                 job.quiet = true;
+                job.key = "pads";
                 job.messages = mpk::padColourMessages (first, off, on);
                 owner.sender.requestMessages (std::move (job));
             }

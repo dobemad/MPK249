@@ -21,6 +21,35 @@ private:
     juce::Rectangle<int> preview;
 };
 
+// Arpeggiator: a 16-step grid (click to switch a step on or off), type, division, range,
+// gate, swing. Every change goes straight into the keyboard's RAM.
+class ArpPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit ArpPanel (MPKLayoutsProcessor&);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+
+private:
+    void timerCallback() override;
+    void store();                                // controls -> processor (and keyboard)
+    int stepAt (juce::Point<int>) const;         // -1 = none
+    MPKLayoutsProcessor& proc;
+    mpk::Arp arp;
+    juce::Rectangle<int> grid;
+    int dragValue = -1;                          // while dragging over steps: 1 = turning on, 0 = off
+    int lastDragStep = -1;
+    juce::Label typeLabel, divisionLabel, rangeLabel, lengthLabel, gateLabel, swingLabel, note, tempoInfo;
+    juce::ComboBox type, division, range;
+    juce::Slider length, gate, swing;
+    juce::ToggleButton pattern { "Step pattern on (off: every step plays)" },
+                      afterLayout { "Add the arpeggiator to every layout sent" },
+                      tempo { "Keyboard tempo follows the DAW (clock Internal: the arp runs without the transport)" };
+    juce::TextButton send { "Send to keyboard" };
+};
+
 class MPKLayoutsEditor : public juce::AudioProcessorEditor,
                          private juce::ListBoxModel,
                          private juce::Timer
@@ -51,8 +80,9 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 
     void showTab (int);
-    juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, helpTab { "Help" };
+    juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, arpTab { "Arp" }, helpTab { "Help" };
     ScalePanel scalePanel;
+    ArpPanel arpPanel;
     PresetEditorPanel editPanel;
     juce::TextEditor helpText;
     int tab = 0;

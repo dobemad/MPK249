@@ -9,7 +9,17 @@
 class LayoutSender : private juce::Thread
 {
 public:
-    struct Job { juce::String label; std::vector<mpk::Bytes> messages; bool quiet = false; };   // quiet: no log, no status
+    // quiet: no log, no status. key: a pending job with the same key is replaced (only the
+    // newest arp, tempo, pad colours... is sent); jobs with other keys wait their turn.
+    struct Job
+    {
+        Job() = default;
+        Job (juce::String l, std::vector<mpk::Bytes> m) : label (std::move (l)), messages (std::move (m)) {}
+        juce::String label;
+        std::vector<mpk::Bytes> messages;
+        bool quiet = false;
+        juce::String key;
+    };
     using Provider = std::function<bool (int index, Job& job)>;   // builds the job for layout `index`
 
     explicit LayoutSender (Provider provider);
@@ -47,6 +57,7 @@ private:
     juce::WaitableEvent wake;
     mutable juce::CriticalSection lock;
     juce::String portName, status { "Ready" };
-    std::unique_ptr<Job> pendingCustom, pendingDisplay;
+    std::vector<Job> pendingCustom;
+    std::unique_ptr<Job> pendingDisplay;
     std::unique_ptr<Read> pendingRead;
 };

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <array>
 
 namespace mpk
 {
@@ -104,6 +105,28 @@ bool parseReadAnswer (const Bytes& msg, int& address, Bytes& data);
 Bytes ramToDump (const Bytes& ram, const Bytes& templateDump, int slot);
 
 // Program (1-128) of a Program Change message, or 0. channel 0 = any, else 1-16.
+// --- arpeggiator (active preset's RAM; addresses from the MPK261 map, checked on an MPK249) ---
+struct Arp
+{
+    int division = 4;            // 0-7: 1/4, 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T
+    int gate = 50;               // 0-99 %
+    int swing = 50;              // 50-75 %
+    int type = 0;                // 0-10: Up, Up Double, Down, Down Double, ... Chord (arpTypeNames)
+    int range = 0;               // 0-3 octaves
+    bool pattern = false;        // step pattern on
+    int length = 16;             // 1-16 steps
+    std::array<bool, 16> steps { { true, true, true, true, true, true, true, true,
+                                   true, true, true, true, true, true, true, true } };
+};
+const std::vector<std::string>& arpDivisionNames();
+const std::vector<std::string>& arpTypeNames();
+Arp arpFromRam (const Bytes& ram);                   // ram = RAM image from 0x000 (at least 0x5B bytes)
+std::vector<Bytes> arpMessages (const Arp&, uint8_t modelId = kMpk249);
+// Keyboard tempo (RAM 0x008-0x009, 7 bits each, high first), 30-300 BPM.
+Bytes tempoMessage (int bpm, uint8_t modelId = kMpk249);
+// Global setting Clock source (global RAM 0x00C: 0 = Internal, 1 = External). Not saved.
+Bytes clockSourceMessage (bool external, uint8_t modelId = kMpk249);
+
 // --- parameter display (the Ableton script sends the parameter you turn) ---
 // UDP packet "MPK249PARAM\t<name>\t<value text>\t<0-127>" -> false if it is not one.
 bool parseParameterPacket (const std::string& packet, std::string& name, std::string& valueText, int& value127);

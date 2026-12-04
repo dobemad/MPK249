@@ -572,4 +572,63 @@ std::vector<Bytes> padColourMessages (int first, const Bytes& off, const Bytes& 
 {
     return { ramWriteMessage (modelId, 0x57C + first, off), ramWriteMessage (modelId, 0x5BC + first, on) };
 }
+
+// ---------------------------------------------------------------- arpeggiator
+
+const std::vector<std::string>& arpDivisionNames()
+{
+    static const std::vector<std::string> n { "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T" };
+    return n;
+}
+
+const std::vector<std::string>& arpTypeNames()
+{
+    static const std::vector<std::string> n { "Up", "Up Double", "Down", "Down Double", "Inclusive", "Inclusive Double",
+                                              "Exclusive", "Exclusive Double", "Random", "Random Double", "Chord" };
+    return n;
+}
+
+static int clampInt (int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+Arp arpFromRam (const Bytes& ram)
+{
+    Arp a;
+    if (ram.size() < 0x5B) return a;
+    a.division = clampInt (ram[0x0D], 0, 7);
+    a.gate = clampInt (ram[0x0F], 0, 99);
+    a.swing = clampInt (ram[0x10], 50, 75);
+    a.type = clampInt (ram[0x12], 0, 10);
+    a.range = clampInt (ram[0x13], 0, 3);
+    a.pattern = ram[0x14] != 0;
+    a.length = clampInt (ram[0x15], 1, 16);
+    for (int i = 0; i < 16; ++i) a.steps[(size_t) i] = ram[(size_t) (0x4B + i)] != 0;
+    return a;
+}
+
+std::vector<Bytes> arpMessages (const Arp& a, uint8_t modelId)
+{
+    Bytes steps;
+    for (bool on : a.steps) steps.push_back (on ? 1 : 0);
+    return {
+        ramWrite (modelId, 0x0D, { (uint8_t) clampInt (a.division, 0, 7) }),
+        ramWrite (modelId, 0x0F, { (uint8_t) clampInt (a.gate, 0, 99), (uint8_t) clampInt (a.swing, 50, 75) }),
+        ramWrite (modelId, 0x12, { (uint8_t) clampInt (a.type, 0, 10), (uint8_t) clampInt (a.range, 0, 3),
+                                   (uint8_t) (a.pattern ? 1 : 0), (uint8_t) clampInt (a.length, 1, 16) }),
+        ramWrite (modelId, 0x4B, steps),
+    };
+}
+
+Bytes tempoMessage (int bpm, uint8_t modelId)
+{
+    bpm = clampInt (bpm, 30, 300);
+    return ramWrite (modelId, 0x08, { (uint8_t) ((bpm >> 7) & 0x7F), (uint8_t) (bpm & 0x7F) });
+}
+
+Bytes clockSourceMessage (bool external, uint8_t modelId)
+{
+    // Same layout as a program RAM write, with cmd 0x30 (global RAM).
+    Bytes m = ramWrite (modelId, 0x0C, { (uint8_t) (external ? 1 : 0) });
+    m[4] = 0x30;
+    return m;
+}
 } // namespace mpk

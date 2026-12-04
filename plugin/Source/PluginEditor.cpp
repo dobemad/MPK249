@@ -29,6 +29,9 @@ Send now: sends the current layout again when it goes from off to on. The MPK249
 ABLETON AND THE MPK249MX SCRIPT
 Install the MPK249MX folder in User Library/Remote Scripts, choose it as Control Surface with input and output "MPK249" (port 1). Leave port 4 off. Put one plugin on each track that needs its own layout: selecting the track puts that layout on the keyboard.
 Parameter display: when you turn a knob or move a fader, the script shows "device | parameter: value" in Live's status bar and sends it to the plugin, which writes it on the keyboard's screen in place of the preset name (5 letters + the value 0-127, e.g. "Fltr1 64") and puts the name back after 1.5 s. One plugin anywhere in the set is enough. Clip grid: pad bank D (pads 49-64) launches the clips of 4 tracks x 4 scenes starting at the selected track and scene, and its pads take the clip colours (empty slot = off, playing clip = blinking). Turn both off with "Ableton script link" in the Layouts tab.
+
+ARP
+Arp - the keyboard's arpeggiator, written live into the active preset's RAM. Click the 16 steps (or drag over them) to switch them on or off; "Steps" sets the pattern length. Type, Division, Range, Gate and Swing are the keyboard's own settings. "Add the arpeggiator to every layout sent" puts these settings back after each layout. "Keyboard tempo follows the DAW" sets the keyboard's clock to Internal (Global setting, not saved) and writes the DAW's tempo whenever it changes: the arp then runs even with the transport stopped, at the right tempo but not locked to the bar. Switch it off to go back to the External clock.
 The script listens to these CCs, so a layout that keeps them keeps the DAW controls working:
   Transport: Play 118, Stop 117, Loop 114, Record 119, Back 116 (Arrangement), Forward 115 (Session) - channel 1
   DAW buttons: Up 88 / Down 89 (scenes), Left 20 / Right 21 (tracks) - channel 1
@@ -172,8 +175,160 @@ void ScalePanel::resized()
     send.setBounds (r.removeFromTop (32).removeFromLeft (200));
 }
 
+// --- Arpeggiator ----------------------------------------------------------------
+ArpPanel::ArpPanel (MPKLayoutsProcessor& p) : proc (p), arp (p.getArp())
+{
+    auto setup = [this] (juce::Label& l, const juce::String& text, juce::Component& c) {
+        l.setText (text, juce::dontSendNotification);
+        addAndMakeVisible (l);
+        addAndMakeVisible (c);
+    };
+    setup (typeLabel, "Type:", type);
+    setup (divisionLabel, "Division:", division);
+    setup (rangeLabel, "Range:", range);
+    setup (lengthLabel, "Steps:", length);
+    setup (gateLabel, "Gate %:", gate);
+    setup (swingLabel, "Swing %:", swing);
+    for (size_t i = 0; i < mpk::arpTypeNames().size(); ++i) type.addItem (mpk::arpTypeNames()[i], (int) i + 1);
+    for (size_t i = 0; i < mpk::arpDivisionNames().size(); ++i) division.addItem (mpk::arpDivisionNames()[i], (int) i + 1);
+    for (int i = 0; i < 4; ++i) range.addItem (juce::String (i + 1) + (i == 0 ? " octave" : " octaves"), i + 1);
+    for (auto* s : { &length, &gate, &swing })
+    {
+        s->setSliderStyle (juce::Slider::LinearHorizontal);
+        s->setTextBoxStyle (juce::Slider::TextBoxLeft, false, 44, 22);
+    }
+    length.setRange (1, 16, 1);
+    gate.setRange (0, 99, 1);
+    swing.setRange (50, 75, 1);
+    type.setSelectedId (arp.type + 1, juce::dontSendNotification);
+    division.setSelectedId (arp.division + 1, juce::dontSendNotification);
+    range.setSelectedId (arp.range + 1, juce::dontSendNotification);
+    length.setValue (arp.length, juce::dontSendNotification);
+    gate.setValue (arp.gate, juce::dontSendNotification);
+    swing.setValue (arp.swing, juce::dontSendNotification);
+    pattern.setToggleState (arp.pattern, juce::dontSendNotification);
+    afterLayout.setToggleState (proc.arpAfterLayout.load(), juce::dontSendNotification);
+    tempo.setToggleState (proc.tempoFollowsHost.load(), juce::dontSendNotification);
+    for (auto* b : { &type, &division, &range }) b->onChange = [this] { store(); };
+    for (auto* s : { &length, &gate, &swing }) s->onValueChange = [this] { store(); };
+    pattern.onClick = [this] { store(); };
+    afterLayout.onClick = [this] { proc.arpAfterLayout = afterLayout.getToggleState(); };
+    tempo.onClick = [this] { proc.setTempoFollowsHost (tempo.getToggleState()); };
+    send.onClick = [this] { proc.setArp (arp, true); };
+    send.setColour (juce::TextButton::buttonColourId, accent);
+    for (auto* c : std::initializer_list<juce::Component*> { &pattern, &afterLayout, &tempo, &send, &tempoInfo, &note })
+        addAndMakeVisible (c);
+    tempoInfo.setColour (juce::Label::textColourId, textDim);
+    note.setText ("Every change goes into the active preset's RAM at once (not saved). Switch the arpeggiator on with "
+                  "ARPEGGIATOR on the keyboard (LATCH holds the notes). Selecting another stored preset brings back its own "
+                  "arp settings: tick \"Add the arpeggiator to every layout sent\" to keep these. With the clock on External "
+                  "(the keyboard's Global setting) the arp only runs while the DAW's transport plays.", juce::dontSendNotification);
+    note.setColour (juce::Label::textColourId, textDim);
+    note.setFont (juce::FontOptions (12.5f));
+    note.setJustificationType (juce::Justification::topLeft);
+    startTimerHz (4);
+}
+
+void ArpPanel::timerCallback()
+{
+    const int bpm = proc.hostBpm.load();
+    tempoInfo.setText (! proc.tempoFollowsHost.load() ? juce::String()
+                       : bpm > 0 ? "Keyboard tempo: " + juce::String (bpm) + " BPM (from the DAW)"
+                                 : "Waiting for the DAW's tempo (the standalone app has none)", juce::dontSendNotification);
+}
+
+void ArpPanel::store()
+{
+    arp.type = type.getSelectedId() - 1;
+    arp.division = division.getSelectedId() - 1;
+    arp.range = range.getSelectedId() - 1;
+    arp.length = (int) length.getValue();
+    arp.gate = (int) gate.getValue();
+    arp.swing = (int) swing.getValue();
+    arp.pattern = pattern.getToggleState();
+    proc.setArp (arp, true);
+    repaint();
+}
+
+int ArpPanel::stepAt (juce::Point<int> p) const
+{
+    if (! grid.contains (p)) return -1;
+    return juce::jlimit (0, 15, (p.x - grid.getX()) * 16 / grid.getWidth());
+}
+
+void ArpPanel::mouseDown (const juce::MouseEvent& e)
+{
+    const int step = stepAt (e.getPosition());
+    if (step < 0) return;
+    // Click a step to switch it on or off; drag over more steps to set them the same way.
+    // Editing the steps also switches the step pattern on.
+    dragValue = arp.steps[(size_t) step] ? 0 : 1;
+    lastDragStep = -1;
+    mouseDrag (e);
+}
+
+void ArpPanel::mouseDrag (const juce::MouseEvent& e)
+{
+    const int step = stepAt (e.getPosition());
+    if (step < 0 || dragValue < 0 || step == lastDragStep) return;
+    lastDragStep = step;
+    arp.steps[(size_t) step] = dragValue == 1;
+    if (! pattern.getToggleState()) pattern.setToggleState (true, juce::dontSendNotification);   // steps only count with the pattern on
+    store();
+}
+
+void ArpPanel::paint (juce::Graphics& g)
+{
+    const float w = (float) grid.getWidth() / 16.0f;
+    g.setFont (juce::FontOptions (12.0f));
+    for (int i = 0; i < 16; ++i)
+    {
+        auto r = juce::Rectangle<float> (grid.getX() + i * w, (float) grid.getY() + 18.0f, w, (float) grid.getHeight() - 18.0f).reduced (3.0f);
+        const bool inLength = i < arp.length;
+        const bool on = arp.steps[(size_t) i];
+        auto fill = on ? (arp.pattern ? juce::Colour (0xfff0a030) : juce::Colour (0xff8a6a3a)) : panel.brighter (0.15f);
+        if (! inLength) fill = fill.withAlpha (0.25f);
+        g.setColour (fill);
+        g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (i % 4 == 0 ? juce::Colours::white.withAlpha (inLength ? 0.8f : 0.3f) : textDim.withAlpha (inLength ? 1.0f : 0.4f));
+        g.drawText (juce::String (i + 1), juce::Rectangle<float> (grid.getX() + i * w, (float) grid.getY(), w, 16.0f),
+                    juce::Justification::centred);
+    }
+}
+
+void ArpPanel::resized()
+{
+    auto r = getLocalBounds();
+    grid = r.removeFromTop (90);
+    r.removeFromTop (12);
+    pattern.setBounds (r.removeFromTop (26));
+    r.removeFromTop (6);
+    auto left = r.removeFromLeft (r.getWidth() / 2 - 8);
+    r.removeFromLeft (16);
+    auto line = [] (juce::Rectangle<int>& area, juce::Label& l, juce::Component& c) {
+        auto row = area.removeFromTop (28);
+        l.setBounds (row.removeFromLeft (80));
+        c.setBounds (row);
+        area.removeFromTop (6);
+    };
+    line (left, typeLabel, type);
+    line (left, divisionLabel, division);
+    line (left, rangeLabel, range);
+    line (r, lengthLabel, length);
+    line (r, gateLabel, gate);
+    line (r, swingLabel, swing);
+    auto rest = left.getUnion (r).withTop (juce::jmax (left.getY(), r.getY()));
+    afterLayout.setBounds (rest.removeFromTop (26));
+    tempo.setBounds (rest.removeFromTop (26));
+    tempoInfo.setBounds (rest.removeFromTop (20).withTrimmedLeft (30));
+    rest.removeFromTop (6);
+    send.setBounds (rest.removeFromTop (30).removeFromLeft (180));
+    rest.removeFromTop (8);
+    note.setBounds (rest);
+}
+
 // --- Editor ---------------------------------------------------------------------
-MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), editPanel (p)
+MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), arpPanel (p), editPanel (p)
 {
     title.setText ("MPK249 Layouts", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
@@ -199,7 +354,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
     }
-    for (auto* t : { &editTab, &helpTab })
+    for (auto* t : { &editTab, &arpTab, &helpTab })
     {
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
@@ -208,7 +363,9 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     editTab.onClick = [this] { editPanel.reload(); showTab (2); };
     scalesTab.onClick = [this] { showTab (1); };
     helpTab.onClick = [this] { showTab (3); };
+    arpTab.onClick = [this] { showTab (4); };
     addChildComponent (scalePanel);
+    addChildComponent (arpPanel);
     addChildComponent (editPanel);
     addChildComponent (helpText);
     helpText.setMultiLine (true);
@@ -300,11 +457,13 @@ void MPKLayoutsEditor::showTab (int t)
     scalePanel.setVisible (t == 1);
     editPanel.setVisible (t == 2);
     helpText.setVisible (t == 3);
+    arpPanel.setVisible (t == 4);
     if (t == 0) refresh();
     layoutsTab.setColour (juce::TextButton::buttonColourId, t == 0 ? accent : panel);
     scalesTab.setColour (juce::TextButton::buttonColourId, t == 1 ? accent : panel);
     editTab.setColour (juce::TextButton::buttonColourId, t == 2 ? accent : panel);
     helpTab.setColour (juce::TextButton::buttonColourId, t == 3 ? accent : panel);
+    arpTab.setColour (juce::TextButton::buttonColourId, t == 4 ? accent : panel);
 }
 
 void MPKLayoutsEditor::fillPorts()
@@ -442,6 +601,8 @@ void MPKLayoutsEditor::resized()
     auto top = r.removeFromTop (28);
     helpTab.setBounds (top.removeFromRight (70));
     top.removeFromRight (6);
+    arpTab.setBounds (top.removeFromRight (60));
+    top.removeFromRight (6);
     scalesTab.setBounds (top.removeFromRight (100));
     top.removeFromRight (6);
     editTab.setBounds (top.removeFromRight (70));
@@ -461,6 +622,7 @@ void MPKLayoutsEditor::resized()
 
     status.setBounds (r.removeFromBottom (24));
     scalePanel.setBounds (r);
+    arpPanel.setBounds (r);
     editPanel.setBounds (r);
     helpText.setBounds (r);
     r.removeFromBottom (6);

@@ -48,6 +48,15 @@ MPK249MX script, or Generic, a plain MIDI CC layout) or copies the current layou
 can't be edited (the plugin has no copy of them). The **Help** tab explains every option and
 lists the CCs the MPK249MX script uses.
 
+## Arp tab: the arpeggiator
+
+A 16-step grid for the keyboard's arpeggiator pattern (click or drag to switch steps on or
+off), plus type, division, range, gate and swing. Every change goes straight into the
+active preset's RAM (not saved). "Keyboard tempo follows the DAW" switches the keyboard's
+clock to Internal and writes the host tempo whenever it changes, so the arpeggiator runs
+with the transport stopped too (in time, but not locked to the bar). The addresses come
+from the MPK261 map and were checked against an MPK249's RAM.
+
 ## Install
 
 Download the zip for your system from the latest run of the *Build the MPK249 Layouts
