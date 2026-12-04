@@ -59,6 +59,15 @@ public:
     void apply (int index);                              // put layout `index` (1-based) on the keyboard now
     void selectLayout (int index);                       // set the parameter (host sees it) and apply
 
+    // --- preset editor (message thread) ---
+    // Changes the dump of live layout `index` (1-based). With liveEdit on, the keyboard follows:
+    // the changed bytes go straight into its RAM when this layout is the one on it,
+    // otherwise the whole layout is sent first.
+    void editLayout (int index, const mpk::Bytes& dump, int changedOffset, int changedLength = 1);
+    void setScreenName (int index, const juce::String& name);
+    int addLayoutFromDump (const juce::String& label, const mpk::Bytes& dump);   // new index, 0 if full
+    std::atomic<bool> liveEdit { true };
+
     // --- options ---
     std::atomic<bool> usePC { true }, sendOnLoad { true };
     std::atomic<int> channel { 0 };     // 0 = any

@@ -171,6 +171,8 @@ static Bytes ramWrite (uint8_t model, int addr, const Bytes& data)
     return m;
 }
 
+Bytes ramWriteMessage (uint8_t model, int addr, const Bytes& data) { return ramWrite (model, addr, data); }
+
 std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t model)
 {
     // Pad fields in RAM, one array of 64 per field (see mpk2_rammap.py).
@@ -192,6 +194,198 @@ std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t model)
         msgs.push_back (ramWrite (model, ON_COLOUR + first, on));
     }
     return msgs;
+}
+
+// --- Preset editing ----------------------------------------------------------
+const char* const kDawNames[5] = { "Enter", "Left", "Right", "Up", "Down" };
+
+std::string noteName (int note)
+{
+    note = std::clamp (note, 0, 127);
+    return std::string (kNoteNames[note % 12]) + std::to_string (note / 12 - 1);
+}
+
+namespace
+{
+std::vector<Option> opts (std::initializer_list<const char*> labels)
+{
+    std::vector<Option> o;
+    int v = 0;
+    for (auto* l : labels) o.push_back ({ v++, l });
+    return o;
+}
+
+const std::vector<Option>& channelOptions()
+{
+    static const std::vector<Option> o = [] {
+        std::vector<Option> r { { 0, "Common" } };
+        for (int i = 1; i <= 16; ++i) r.push_back ({ i, "USB A " + std::to_string (i) });
+        for (int i = 1; i <= 16; ++i) r.push_back ({ 0x10 + i, "USB B " + std::to_string (i) });
+        return r;
+    }();
+    return o;
+}
+
+const std::vector<Option>& noteOptions()
+{
+    static const std::vector<Option> o = [] {
+        std::vector<Option> r;
+        for (int n = 0; n < 128; ++n) r.push_back ({ n, noteName (n) + " (" + std::to_string (n) + ")" });
+        return r;
+    }();
+    return o;
+}
+
+const std::vector<Option>& colourOptions()
+{
+    static const std::vector<Option> o = [] {
+        std::vector<Option> r;
+        for (int i = 0; i < 17; ++i) r.push_back ({ i, kPadColours[i] });
+        return r;
+    }();
+    return o;
+}
+
+const std::vector<Option>& keyOptions()
+{
+    static const std::vector<Option> o = [] {
+        const char* names[] = { "1","2","3","4","5","6","7","8","9","0","A","B","C","D","E","F","G","H","I","J","K","L","M",
+                                "N","O","P","Q","R","S","T","U","V","W","X","Y","Z","F1","F2","F3","F4","F5","F6","F7","F8",
+                                "F9","F10","F11","F12","Backspace","Return","Up","Down","Left","Right","Tab",",",".","/","[",
+                                "]","\\","'",";","-","=","Esc","Insert","Home","Page Up","Delete","End","Page Down","Num 1",
+                                "Num 2","Num 3","Num 4","Num 5","Num 6","Num 7","Num 8","Num 9","Num 0","(","Space" };
+        std::vector<Option> r;
+        int v = 0;
+        for (auto* n : names) r.push_back ({ v++, n });
+        return r;
+    }();
+    return o;
+}
+
+const std::vector<Option>& offOn() { static const auto o = opts ({ "Off", "On" }); return o; }
+} // namespace
+
+int controlCount (Control c)
+{
+    switch (c) { case Control::Pad: return 64; case Control::Daw: return 5; default: return 24; }
+}
+
+int controlOffset (Control c, int index)
+{
+    switch (c)
+    {
+        case Control::Pad:    return PAD_OFFSET + index * PAD_SIZE;
+        case Control::Knob:   return KNOB_OFFSET + index * KNOB_SIZE;
+        case Control::Fader:  return FADER_OFFSET + index * FADER_SIZE;
+        case Control::Switch: return SWITCH_OFFSET + index * CONTROL_SIZE;
+        case Control::Daw:    return DAW_OFFSET + index * CONTROL_SIZE;
+    }
+    return 0;
+}
+
+const std::vector<Field>& controlFields (Control c)
+{
+    static const std::vector<Field> pad {
+        { "Type", 0, 0, 2, opts ({ "Note", "Program Change", "Program Bank" }), {} },
+        { "Channel", 1, 0, 0, channelOptions(), {} },
+        { "Note", 2, 0, 0, noteOptions(), { 0 } },
+        { "Program", 2, 0, 127, {}, { 1 } },
+        { "Program", 6, 0, 127, {}, { 2 } },
+        { "Bank MSB", 7, 0, 127, {}, { 2 } },
+        { "Bank LSB", 8, 0, 127, {}, { 2 } },
+        { "Mode", 4, 0, 1, opts ({ "Momentary", "Toggle" }), {} },
+        { "Aftertouch", 5, 0, 2, opts ({ "Off", "Channel", "Poly" }), {} },
+        { "Colour off", 9, 0, 0, colourOptions(), {} },
+        { "Colour on", 10, 0, 0, colourOptions(), {} },
+        { "MIDI to DIN", 3, 0, 1, offOn(), {} },
+    };
+    static const std::vector<Field> knob {
+        { "Type", 0, 0, 3, opts ({ "MIDI CC", "Aftertouch", "Inc/Dec 1", "Inc/Dec 2" }), {} },
+        { "Channel", 1, 0, 0, channelOptions(), {} },
+        { "CC", 2, 0, 127, {}, { 0, 3 } },
+        { "Min", 3, 0, 127, {}, { 0, 1 } },
+        { "Max", 4, 0, 127, {}, { 0, 1 } },
+        { "MSB", 6, 0, 127, {}, { 2 } },
+        { "LSB", 7, 0, 127, {}, { 2 } },
+        { "MIDI to DIN", 5, 0, 1, offOn(), {} },
+    };
+    static const std::vector<Field> fader {
+        { "Type", 0, 0, 1, opts ({ "MIDI CC", "Aftertouch" }), {} },
+        { "Channel", 1, 0, 0, channelOptions(), {} },
+        { "CC", 2, 0, 127, {}, { 0 } },
+        { "Min", 3, 0, 127, {}, {} },
+        { "Max", 4, 0, 127, {}, {} },
+        { "MIDI to DIN", 5, 0, 1, offOn(), {} },
+    };
+    static const std::vector<Field> sw {
+        { "Type", 0, 0, 4, opts ({ "CC", "Note", "Program Change", "Program Bank", "Keystroke" }), {} },
+        { "Channel", 1, 0, 0, channelOptions(), { 0, 1, 2, 3 } },
+        { "CC", 2, 0, 127, {}, { 0 } },
+        { "Invert", 5, 0, 1, offOn(), { 0 } },
+        { "Note", 8, 0, 0, noteOptions(), { 1 } },
+        { "Velocity", 9, 0, 127, {}, { 1 } },
+        { "Program", 2, 0, 127, {}, { 2 } },
+        { "Program", 4, 0, 127, {}, { 3 } },
+        { "Bank MSB", 5, 0, 127, {}, { 3 } },
+        { "Bank LSB", 6, 0, 127, {}, { 3 } },
+        { "Key", 11, 0, 0, keyOptions(), { 4 } },
+        { "Modifier", 12, 0, 14, opts ({ "None", "Control", "Shift", "Alt", "Option", "Control-Shift", "Control-Alt",
+                                         "Control-Option", "Shift-Alt", "Shift-Option", "Alt-Option", "Control-Shift-Alt",
+                                         "Control-Option-Alt", "Control-Shift-Option", "Control-Shift-Alt-Option" }), { 4 } },
+        { "Mode", 3, 0, 1, opts ({ "Momentary", "Toggle" }), { 0, 1, 2, 3 } },
+        { "MIDI to DIN", 7, 0, 1, offOn(), { 0, 1, 2, 3 } },
+    };
+    switch (c)
+    {
+        case Control::Pad:   return pad;
+        case Control::Knob:  return knob;
+        case Control::Fader: return fader;
+        default:             return sw;
+    }
+}
+
+bool fieldShown (const Field& f, int type)
+{
+    return f.types.empty() || std::find (f.types.begin(), f.types.end(), type) != f.types.end();
+}
+
+int fieldValue (const Bytes& dump, Control c, int index, const Field& f)
+{
+    const size_t at = (size_t) (controlOffset (c, index) + f.offset);
+    return at < dump.size() ? dump[at] : 0;
+}
+
+void setFieldValue (Bytes& dump, Control c, int index, const Field& f, int value)
+{
+    const size_t at = (size_t) (controlOffset (c, index) + f.offset);
+    if (at < dump.size()) dump[at] = (uint8_t) std::clamp (value, 0, 127);
+}
+
+std::string optionLabel (const Field& f, int value)
+{
+    for (const auto& o : f.options) if (o.value == value) return o.label;
+    return std::to_string (value);
+}
+
+int ramAddress (int dumpOffset)
+{
+    static const std::map<int, int> reverse = [] {
+        std::map<int, int> r;
+        for (const auto& [ram, dump] : ramMap()) r[dump] = ram;
+        return r;
+    }();
+    const auto it = reverse.find (dumpOffset);
+    return it == reverse.end() ? -1 : it->second;
+}
+
+Bytes repairTail (const Bytes& dump)
+{
+    constexpr size_t TAIL = 0x5FA;
+    if (dump.size() != kDumpSize || dump[3] != kMpk249) return dump;
+    for (size_t i = 0; i < 24; ++i) if (dump[TAIL + i] != 0) return dump;
+    Bytes d = dump;
+    for (size_t n = 0; n < 8; ++n) { d[TAIL + 3 * n] = 0x04; d[TAIL + 3 * n + 1] = 0x00; d[TAIL + 3 * n + 2] = (uint8_t) n; }
+    return d;
 }
 
 static bool isRamWrite (const Bytes& m)

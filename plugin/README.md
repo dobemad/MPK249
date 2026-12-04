@@ -37,6 +37,17 @@ Only the pads: the keyboard does not let a preset remap its keys. For the keys u
 DAW's scale tool (in Live, the Scale MIDI effect). Note names follow the editor app:
 C4 = 60 (Ableton calls the same note C3).
 
+## Edit tab: the preset editor
+
+Pick a live layout, click a pad, knob, fader, switch or DAW button on the drawing and change
+its fields (type, channel, CC, note, colours, mode...). A-D change the pad bank, A-C the
+control bank. With **Keyboard follows the edits** each change goes to the keyboard at once:
+only the changed byte, so it is instant. **New layout** starts from a template (Ableton +
+MPK249MX script, or the generic LiveLite factory preset) or copies the current layout;
+**Save as .syx** writes a preset file for the editor app or a keyboard slot. Stored presets
+can't be edited (the plugin has no copy of them). The **Help** tab explains every option and
+lists the CCs the MPK249MX script uses.
+
 ## Install
 
 Download the zip for your system from the latest run of the *Build the MPK249 Layouts

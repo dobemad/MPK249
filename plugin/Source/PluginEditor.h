@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
+#include "PresetEditor.h"
 
 // Pad scales: tonic, scale, octave, bank and colours, with a preview of the 4x4 pads.
 class ScalePanel : public juce::Component
@@ -49,9 +50,12 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 
     void showTab (int);
-    juce::TextButton layoutsTab { "Layouts" }, scalesTab { "Pad scales" };
+    juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, helpTab { "Help" };
     ScalePanel scalePanel;
+    PresetEditorPanel editPanel;
+    juce::TextEditor helpText;
     int tab = 0;
+    bool midiOptions = true;
 
     juce::Label title, portLabel, labelLabel, displayLabel, status, help;
     juce::ComboBox portBox, channelBox, ccBox;

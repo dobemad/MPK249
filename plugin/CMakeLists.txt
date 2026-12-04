@@ -45,12 +45,17 @@ juce_add_plugin(MPK249Layouts
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     BUNDLE_ID com.dobemad.mpk249layouts)
 
-target_sources(MPK249Layouts PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LayoutSender.cpp)
+target_sources(MPK249Layouts PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LayoutSender.cpp
+               Source/PresetEditor.cpp)
+
+# Templates for "New layout" in the editor (BinaryData::LiveSuit_MPK249MX_syx ...).
+juce_add_binary_data(MPKTemplates SOURCES templates/LiveSuit_MPK249MX.syx templates/LiveLite.syx)
+set_target_properties(MPKTemplates PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_definitions(MPK249Layouts PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0
     # Without this JUCE adds 2048 hidden MIDI CC parameters to the VST3, and Live then
     # stops showing the plugin parameters ("Send now" included) to Remote Scripts.
     JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
 target_link_libraries(MPK249Layouts
-    PRIVATE mpk_core juce::juce_audio_utils
+    PRIVATE mpk_core MPKTemplates juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)

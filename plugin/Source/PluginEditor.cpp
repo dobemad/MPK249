@@ -5,6 +5,44 @@ namespace
 const juce::Colour bg (0xff1e1f22), panel (0xff2a2c31), accent (0xff3b82c4), live (0xff2e8b57), textDim (0xffa0a4ab);
 }
 
+const char* const kHelp = R"(MPK249 LAYOUTS - HELP
+
+WHAT IT DOES
+The plugin makes no sound. It keeps a list of keyboard layouts inside your project and puts one on the MPK249 when you ask: through the Layout parameter, the "Send now" parameter, the buttons here, or (in Ableton) by selecting the track that holds it. It talks to the keyboard on its 4th MIDI port (Windows MIDIOUT4, macOS "MPK249 Remote"): on Windows turn that port off in the DAW's MIDI settings so the plugin can open it.
+
+TABS
+Layouts - the list. Number N is the layout that goes on the keyboard when the Layout parameter is N.
+  Add preset files: a .syx preset (one preset, saved by the editor app or by the keyboard's Send Program). It is written live into the RAM of the keyboard's active preset: instant, nothing saved. Turning the keyboard off or changing preset brings the stored one back.
+  Add stored preset: one of the 30 presets saved in the keyboard. Sending it = selecting that preset on the keyboard.
+  Up / Down / Remove: order of the list. Name: shown in the list. Screen (8): name on the keyboard display (live layouts only).
+  Send to keyboard (or double-click a row): sends that layout now and sets the Layout parameter to it.
+  Send the layout when the project opens: the project brings its keyboard back.
+  Program Change / CC (AU and Standalone only; the VST3 receives neither): select a layout from MIDI messages.
+Edit - the preset editor. Pick a layout, click a control on the drawing, change its fields below it. A-D (pads) and A-C (knobs, faders, switches) change bank. With "Keyboard follows the edits" each change goes to the keyboard at once (only the changed byte, so it is instant). New layout: start from a template (Ableton + MPK249MX, or generic) or copy the current one. Save as .syx: a file you can load in the editor app or send to a keyboard slot. Stored presets can't be edited here: the plugin has no copy of them.
+Pad scales - root, scale or mode (major, minor, dorian, phrygian, lydian, mixolydian, locrian, pentatonics, blues, chromatic), lowest octave, bank and colours. "Add the scale to every layout sent" folds the scale into each live layout. The keys can't be remapped by a preset: for them use the DAW's scale tool (Live: Scale MIDI effect).
+
+PARAMETERS (seen by the DAW)
+Layout (0-128): N puts layout N on the keyboard when it changes; 0 does nothing. Automate it, draw it in a clip envelope, or map it to a control (Ctrl+M in Live).
+Send now: sends the current layout again when it goes from off to on. The MPK249MX script presses it when you select a track.
+
+ABLETON AND THE MPK249MX SCRIPT
+Install the MPK249MX folder in User Library/Remote Scripts, choose it as Control Surface with input and output "MPK249" (port 1). Leave port 4 off. Put one plugin on each track that needs its own layout: selecting the track puts that layout on the keyboard.
+The script listens to these CCs, so a layout that keeps them keeps the DAW controls working:
+  Transport: Play 118, Stop 117, Loop 114, Record 119, Back 116 (Arrangement), Forward 115 (Session) - channel 1
+  DAW buttons: Up 88 / Down 89 (scenes), Left 20 / Right 21 (tracks) - channel 1
+  Faders A-C: CC 12-19 on channels 1-3 = volume of tracks 1-24
+  Knobs A-C: CC 22-29 on channels 2-4, relative (Inc/Dec) = pan of tracks 1-24
+  Switches A-C: CC 32-39 on channels 2-4 = arm tracks 1-24
+  Knobs on channel 1, CC 22-29, relative = parameters of the selected device
+Everything else is free: use other CCs (or other channels) and map them with Ctrl+M to any parameter, e.g. a synth's filter.
+
+OTHER DAWS
+Automate the Layout parameter (Bitwig, Reaper, Cubase, Studio One, Logic), or set it from each patch/rackspace (MainStage, Gig Performer).
+
+LOG
+Every send is written to <user app data>/MPK249 Layouts/log.txt (Windows: %AppData%) with the time it took.
+)";
+
 // --- ScalePanel -------------------------------------------------------------------
 ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
 {
@@ -133,7 +171,7 @@ void ScalePanel::resized()
 }
 
 // --- Editor ---------------------------------------------------------------------
-MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p)
+MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), editPanel (p)
 {
     title.setText ("MPK249 Layouts", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
@@ -159,9 +197,25 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
     }
+    for (auto* t : { &editTab, &helpTab })
+    {
+        addAndMakeVisible (t);
+        t->setClickingTogglesState (false);
+    }
     layoutsTab.onClick = [this] { showTab (0); };
+    editTab.onClick = [this] { editPanel.reload(); showTab (2); };
     scalesTab.onClick = [this] { showTab (1); };
+    helpTab.onClick = [this] { showTab (3); };
     addChildComponent (scalePanel);
+    addChildComponent (editPanel);
+    addChildComponent (helpText);
+    helpText.setMultiLine (true);
+    helpText.setReadOnly (true);
+    helpText.setScrollbarsShown (true);
+    helpText.setCaretVisible (false);
+    helpText.setFont (juce::FontOptions (14.0f));
+    helpText.setColour (juce::TextEditor::backgroundColourId, panel);
+    helpText.setText (kHelp, false);
     list.setRowHeight (26);
     list.setColour (juce::ListBox::backgroundColourId, panel);
     displayEdit.setInputRestrictions (mpk::kNameLen);
@@ -199,12 +253,14 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         if (row >= 0) proc.selectLayout (row + 1);
     };
     tryButton.setColour (juce::TextButton::buttonColourId, accent);
+    // The VST3 gets no Program Change or CC (see CMakeLists.txt): use the Layout parameter there.
+    midiOptions = p.wrapperType != juce::AudioProcessor::wrapperType_VST3;
 
     refresh();
     showTab (0);
     setResizable (true, true);
-    setResizeLimits (620, 420, 1400, 1200);
-    setSize (720, 580);
+    setResizeLimits (720, 480, 1800, 1400);
+    setSize (1000, 620);
     startTimerHz (5);
 }
 
@@ -215,9 +271,17 @@ void MPKLayoutsEditor::showTab (int t)
                                                              &labelLabel, &labelEdit, &displayLabel, &displayEdit, &pcToggle,
                                                              &channelBox, &ccBox, &loadToggle })
         c->setVisible (t == 0);
+    pcToggle.setVisible (t == 0 && midiOptions);
+    channelBox.setVisible (t == 0 && midiOptions);
+    ccBox.setVisible (t == 0 && midiOptions);
     scalePanel.setVisible (t == 1);
+    editPanel.setVisible (t == 2);
+    helpText.setVisible (t == 3);
+    if (t == 0) refresh();
     layoutsTab.setColour (juce::TextButton::buttonColourId, t == 0 ? accent : panel);
     scalesTab.setColour (juce::TextButton::buttonColourId, t == 1 ? accent : panel);
+    editTab.setColour (juce::TextButton::buttonColourId, t == 2 ? accent : panel);
+    helpTab.setColour (juce::TextButton::buttonColourId, t == 3 ? accent : panel);
 }
 
 void MPKLayoutsEditor::fillPorts()
@@ -352,7 +416,11 @@ void MPKLayoutsEditor::resized()
 {
     auto r = getLocalBounds().reduced (14);
     auto top = r.removeFromTop (28);
+    helpTab.setBounds (top.removeFromRight (70));
+    top.removeFromRight (6);
     scalesTab.setBounds (top.removeFromRight (100));
+    top.removeFromRight (6);
+    editTab.setBounds (top.removeFromRight (70));
     top.removeFromRight (6);
     layoutsTab.setBounds (top.removeFromRight (90));
     title.setBounds (top);
@@ -369,6 +437,8 @@ void MPKLayoutsEditor::resized()
 
     status.setBounds (r.removeFromBottom (24));
     scalePanel.setBounds (r);
+    editPanel.setBounds (r);
+    helpText.setBounds (r);
     r.removeFromBottom (6);
     auto opts2 = r.removeFromBottom (28);
     loadToggle.setBounds (opts2.removeFromLeft (opts2.getWidth() / 2));

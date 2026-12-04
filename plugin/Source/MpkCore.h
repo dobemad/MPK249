@@ -59,6 +59,36 @@ std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t modelId = kMpk24
 // by `base` are appended.
 std::vector<Bytes> mergeRamWrites (std::vector<Bytes> base, const std::vector<Bytes>& extra);
 
+// --- Preset editing ----------------------------------------------------------
+// The editable fields of each control in a dump, as in mpk2_preset.py.
+enum class Control { Pad, Knob, Fader, Switch, Daw };
+struct Option { int value; std::string label; };
+struct Field
+{
+    std::string label;
+    int offset;                    // inside the control's block
+    int minValue, maxValue;        // used when options is empty
+    std::vector<Option> options;   // a choice list (type, channel, note, colour...)
+    std::vector<int> types;        // shown only for these control types (block byte 0); empty = always
+};
+int controlCount (Control);                          // 64 pads, 24 knobs/faders/switches, 5 DAW buttons
+int controlOffset (Control, int index);              // dump offset of control `index` (0-based)
+const std::vector<Field>& controlFields (Control);   // field 0 is the control type
+bool fieldShown (const Field&, int type);
+int fieldValue (const Bytes& dump, Control, int index, const Field&);
+void setFieldValue (Bytes& dump, Control, int index, const Field&, int value);
+std::string optionLabel (const Field&, int value);   // the option's label, or the number
+std::string noteName (int note);                     // 60 -> "C4"
+extern const char* const kDawNames[5];               // Enter, Left, Right, Up, Down (dump order)
+
+// RAM address of a dump byte (-1 if it has none) and the 0x31 message writing that one byte now.
+int ramAddress (int dumpOffset);
+Bytes ramWriteMessage (uint8_t modelId, int address, const Bytes& data);
+
+// A dump whose end table (0x5FA-0x611) is all zeros gets the factory one: early editor
+// versions wrote zeros there and the keyboard does not like it.
+Bytes repairTail (const Bytes& dump);
+
 // Program (1-128) of a Program Change message, or 0. channel 0 = any, else 1-16.
 int programChange (const uint8_t* msg, size_t size, int channel = 0);
 } // namespace mpk

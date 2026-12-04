@@ -140,6 +140,54 @@ juce::String MPKLayoutsProcessor::addLiveLayout (const juce::File& file)
     return {};
 }
 
+void MPKLayoutsProcessor::editLayout (int index, const mpk::Bytes& dump, int changedOffset, int changedLength)
+{
+    {
+        const juce::ScopedLock sl (layoutLock);
+        if (index < 1 || index > layouts.size() || ! layouts.getReference (index - 1).live) return;
+        layouts.getReference (index - 1).dump = juce::MemoryBlock (dump.data(), dump.size());
+    }
+    if (! liveEdit) return;
+    if (sender.getLastApplied() != index) { selectLayout (index); return; }
+    std::vector<mpk::Bytes> msgs;
+    for (int i = 0; i < changedLength; ++i)
+    {
+        const int addr = mpk::ramAddress (changedOffset + i);
+        if (addr >= 0 && (size_t) (changedOffset + i) < dump.size())
+            msgs.push_back (mpk::ramWriteMessage (dump[3], addr, { dump[(size_t) (changedOffset + i)] }));
+    }
+    if (! msgs.empty()) sender.requestMessages ({ "Edit", std::move (msgs) });
+}
+
+void MPKLayoutsProcessor::setScreenName (int index, const juce::String& name)
+{
+    mpk::Bytes dump;
+    {
+        const juce::ScopedLock sl (layoutLock);
+        if (index < 1 || index > layouts.size() || ! layouts.getReference (index - 1).live) return;
+        auto& l = layouts.getReference (index - 1);
+        l.display = name.substring (0, mpk::kNameLen);
+        dump.assign ((const uint8_t*) l.dump.getData(), (const uint8_t*) l.dump.getData() + l.dump.getSize());
+        dump = mpk::withDisplayName (dump, l.display.toStdString());
+    }
+    if (! liveEdit || dump.size() < mpk::kDumpSize) return;
+    if (sender.getLastApplied() != index) { selectLayout (index); return; }
+    sender.requestMessages ({ "Name", { mpk::ramWriteMessage (dump[3], 0, mpk::Bytes (dump.begin() + mpk::kNameDump,
+                                                                                       dump.begin() + mpk::kNameDump + mpk::kNameLen)) } });
+}
+
+int MPKLayoutsProcessor::addLayoutFromDump (const juce::String& label, const mpk::Bytes& dump)
+{
+    const juce::ScopedLock sl (layoutLock);
+    if (layouts.size() >= kMaxLayouts || ! mpk::isPresetDump (dump)) return 0;
+    Layout l;
+    l.label = label;
+    const auto fixed = mpk::repairTail (dump);
+    l.dump = juce::MemoryBlock (fixed.data(), fixed.size());
+    layouts.add (l);
+    return layouts.size();
+}
+
 void MPKLayoutsProcessor::addStoredLayout (int slot)
 {
     const juce::ScopedLock sl (layoutLock);
@@ -161,6 +209,7 @@ void MPKLayoutsProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setAttribute ("cc", ccNumber.load());
     root.setAttribute ("sendOnLoad", sendOnLoad.load());
     root.setAttribute ("port", sender.getPortName());
+    root.setAttribute ("liveEdit", liveEdit.load());
     {
         const auto p = getPadScale();
         auto* e = root.createNewChildElement ("PadScale");
@@ -194,6 +243,7 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
     ccNumber = juce::jlimit (-1, 127, xml->getIntAttribute ("cc", -1));
     sendOnLoad = xml->getBoolAttribute ("sendOnLoad", true);
     sender.setPortName (xml->getStringAttribute ("port"));
+    liveEdit = xml->getBoolAttribute ("liveEdit", true);
     if (auto* e = xml->getChildByName ("PadScale"))
     {
         mpk::PadScale p;

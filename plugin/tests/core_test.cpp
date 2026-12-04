@@ -80,6 +80,33 @@ int main (int argc, char** argv)
     // Not covered at all: appended unchanged.
     CHECK (mpk::mergeRamWrites ({}, mpk::padScaleMessages (ps)).size() == 4);
 
+    // Preset fields: same values as mpk2_preset.py on preset01.syx.
+    using mpk::Control;
+    auto field = [] (Control c, const std::string& label, int type) -> const mpk::Field& {
+        for (const auto& f : mpk::controlFields (c)) if (f.label == label && mpk::fieldShown (f, type)) return f;
+        static mpk::Field none; return none;
+    };
+    auto value = [&] (Control c, int idx, const std::string& label) {
+        const int type = mpk::fieldValue (dump, c, idx, mpk::controlFields (c)[0]);
+        return mpk::fieldValue (dump, c, idx, field (c, label, type));
+    };
+    CHECK (value (Control::Pad, 0, "Type") == 0 && value (Control::Pad, 0, "Channel") == 2 && value (Control::Pad, 0, "Note") == 60);
+    CHECK (value (Control::Pad, 0, "Aftertouch") == 1 && mpk::optionLabel (field (Control::Pad, "Colour off", 0), value (Control::Pad, 0, "Colour off")) == "Aqua");
+    CHECK (value (Control::Pad, 19, "Note") == 65 && value (Control::Pad, 19, "Channel") == 3);
+    CHECK (value (Control::Knob, 0, "CC") == 22 && value (Control::Knob, 9, "CC") == 23 && value (Control::Knob, 9, "Channel") == 2);
+    CHECK (value (Control::Fader, 2, "CC") == 14 && value (Control::Fader, 2, "Max") == 127);
+    CHECK (value (Control::Switch, 1, "CC") == 33 && value (Control::Switch, 1, "Mode") == 1);
+    CHECK (value (Control::Daw, 0, "Type") == 4 && value (Control::Daw, 0, "Key") == 0x31);
+    CHECK (mpk::noteName (60) == "C4" && mpk::noteName (36) == "C2");
+    // Editing a field and its one-byte RAM write.
+    auto edited = dump;
+    mpk::setFieldValue (edited, Control::Knob, 0, field (Control::Knob, "CC", 0), 70);
+    CHECK (mpk::fieldValue (edited, Control::Knob, 0, field (Control::Knob, "CC", 0)) == 70);
+    CHECK (mpk::ramAddress (mpk::controlOffset (Control::Knob, 0) + 2) == 0x294);
+    CHECK (mpk::ramAddress (mpk::controlOffset (Control::Pad, 5) + 9) == 0x57C + 5);
+    CHECK (mpk::ramAddress (0x10) == -1);   // preset header: not in RAM
+    CHECK (mpk::repairTail (dump)[0x5FA] == 0x04 && mpk::repairTail (dump)[0x5FA + 23] == 7);
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }
