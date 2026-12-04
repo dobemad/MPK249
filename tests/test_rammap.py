@@ -66,3 +66,13 @@ def test_preset_wide_settings_from_ram():
     for offsets in HEADER_MAP.values():
         for p in offsets:
             assert rebuilt[p] == dump[p]
+
+
+def test_arp_steps_from_ram():
+    from mpk2_rammap import ram_to_dump
+    dump, ram = load("preset30.syx"), bytearray(load("preset30_ram.bin"))
+    ram[0x4B] = 0; ram[0x4B + 9] = 0          # steps 1 and 10 off
+    ram[0x14], ram[0x15] = 1, 12              # pattern on, length 12
+    out = ram_to_dump(bytes(ram), dump)
+    assert out[0x5E5:0x5E9] == bytes([0x0E, 0x0F, 0x0D, 0x0F])
+    assert out[0x5E3] == 1 and out[0x5E4] == 12
