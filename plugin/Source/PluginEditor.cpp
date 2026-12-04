@@ -28,7 +28,7 @@ Send now: sends the current layout again when it goes from off to on. The MPK249
 
 ABLETON AND THE MPK249MX SCRIPT
 Install the MPK249MX folder in User Library/Remote Scripts, choose it as Control Surface with input and output "MPK249" (port 1). Leave port 4 off. Put one plugin on each track that needs its own layout: selecting the track puts that layout on the keyboard.
-Parameter display: when you turn a knob or move a fader, the script shows "device | parameter: value" in Live's status bar and sends it to the plugin, which writes it on the keyboard's screen in place of the preset name (5 letters + the value 0-127, e.g. "Fltr1 64") and puts the name back after 1.5 s. One plugin anywhere in the set is enough. Turn it off with "Show the knob you turn on the keyboard screen" in the Layouts tab.
+Parameter display: when you turn a knob or move a fader, the script shows "device | parameter: value" in Live's status bar and sends it to the plugin, which writes it on the keyboard's screen in place of the preset name (5 letters + the value 0-127, e.g. "Fltr1 64") and puts the name back after 1.5 s. One plugin anywhere in the set is enough. Clip grid: pad bank D (pads 49-64) launches the clips of 4 tracks x 4 scenes starting at the selected track and scene, and its pads take the clip colours (empty slot = off, playing clip = blinking). Turn both off with "Ableton script link" in the Layouts tab.
 The script listens to these CCs, so a layout that keeps them keeps the DAW controls working:
   Transport: Play 118, Stop 117, Loop 114, Record 119, Back 116 (Arrangement), Forward 115 (Session) - channel 1
   DAW buttons: Up 88 / Down 89 (scenes), Left 20 / Right 21 (tracks) - channel 1

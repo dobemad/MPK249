@@ -95,9 +95,16 @@ turn one, Live's status bar shows "device | parameter: value", and the script se
 same to the plugin (UDP on 127.0.0.1:47249, this computer only). The plugin writes it on
 the keyboard's screen in place of the preset name: 5 letters of the name and the value
 0-127, e.g. "Fltr1 64". After 1.5 s without changes it puts the layout's name back. One
-plugin anywhere in the set is enough; switch it off with "Show the knob you turn on the
-keyboard screen". Whether the screen updates at once after a RAM write is still to be
+plugin anywhere in the set is enough; switch it off with "Ableton script link". Whether the screen updates at once after a RAM write is still to be
 checked: `tools/mpk249_display_test.py` tests it without Live.
+
+### Clip grid on pad bank D (experimental)
+
+With the LiveSuit template, pad bank D (pads 49-64, notes C4..D6 on USB A5) is a 4x4
+clip launcher: the pads fire the clips of 4 tracks x 4 scenes starting at the selected
+track and scene (top row = selected scene). The script sends the clip colours to the
+plugin, which writes them in the pads' RAM: empty slot off, clip in its colour (nearest of
+the 16 pad colours), playing clip blinking. Bank A stays the Drum Rack.
 
 ## Other hosts
 

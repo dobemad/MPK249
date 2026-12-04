@@ -64,7 +64,7 @@ private:
                      remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },
                      editable { "Make editable" };
     juce::ToggleButton pcToggle { "Program Change selects layout" }, loadToggle { "Send the layout when the project opens" },
-                      paramToggle { "Show the knob you turn on the keyboard screen (Ableton script)" };
+                      paramToggle { "Ableton script link: knob you turn on the screen, clip colours on pad bank D" };
     juce::TextEditor labelEdit, displayEdit;
     juce::ListBox list { "Layouts", this };
     juce::StringArray portNames;

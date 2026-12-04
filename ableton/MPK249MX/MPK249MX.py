@@ -6,10 +6,14 @@
 # + Layout follow: selecting a track that holds the "MPK249 Layouts" plugin puts its layout on the keyboard
 # + Parameter display: the name and value of the parameter you turn are shown in Live's status bar
 #   and sent to the "MPK249 Layouts" plugin, which writes them on the keyboard's screen
+# + Clip grid: pad bank D (pads 49-64, notes C4..D6 on USB A5) launches the clips of the
+#   4 tracks x 4 scenes starting at the selected track and scene; the pads take the clip
+#   colours (sent to the plugin, which writes them in the pads' RAM on port 4)
 
 from __future__ import with_statement
 import Live
 import socket
+import colorsys
 from _Framework.ControlSurface import ControlSurface
 from _Framework.Layer import Layer
 from _Framework.InputControlElement import MIDI_CC_TYPE, MIDI_NOTE_TYPE
@@ -111,6 +115,95 @@ class MPK249MX(ControlSurface):
         self._mx_socket = None
         self._mx_error_logged = False
 
+        # --- CLIP GRID (pad bank D) ---
+        self._mx_grid_buttons = []
+        if self.CLIP_GRID:
+            with self.component_guard():
+                for i, note in enumerate(self.GRID_NOTES):
+                    button = ButtonElement(True, MIDI_NOTE_TYPE, self.GRID_CHANNEL, note, name='Grid_Pad_%d' % (49 + i))
+                    button.add_value_listener(self._mx_on_grid_pad, identify_sender=True)
+                    self._mx_grid_buttons.append(button)
+        self._mx_grid_sent = None
+        self._mx_grid_tick = 0
+
+    # --- Clip grid (pad bank D) ---
+    CLIP_GRID = True
+    GRID_CHANNEL = 4                    # USB A5 in the LiveSuit preset
+    GRID_NOTES = (60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84, 86)   # pads 49-64
+    GRID_FIRST_PAD = 48                 # 0-based pad number of pad 49
+    PAD_OFF, PAD_GREY = 0, 16
+
+    def _mx_grid_origin(self):
+        """(tracks, first track index, scenes, first scene index) of the 4x4 box."""
+        song = self.song()
+        tracks = list(song.visible_tracks)
+        scenes = list(song.scenes)
+        selected = song.view.selected_track
+        first_track = tracks.index(selected) if selected in tracks else 0
+        scene = song.view.selected_scene
+        first_scene = scenes.index(scene) if scene in scenes else 0
+        return tracks, first_track, scenes, first_scene
+
+    def _mx_grid_slot(self, pad):
+        """Clip slot under grid pad 0-15 (0 = pad 49, bottom left), or None."""
+        tracks, first_track, scenes, first_scene = self._mx_grid_origin()
+        column, row_from_bottom = pad % 4, pad // 4
+        t, sc = first_track + column, first_scene + (3 - row_from_bottom)   # top row = selected scene
+        if t >= len(tracks) or sc >= len(scenes):
+            return None
+        slots = tracks[t].clip_slots
+        return slots[sc] if sc < len(slots) else None
+
+    def _mx_on_grid_pad(self, value, sender):
+        if not value:
+            return
+        try:
+            slot = self._mx_grid_slot(self._mx_grid_buttons.index(sender))
+            if slot is not None:
+                slot.fire()
+        except Exception as e:
+            self.log_message('MPK249MX clip grid: %s' % e)
+
+    @staticmethod
+    def _mx_pad_colour(rgb):
+        """Live colour (0xRRGGBB) -> MPK2 pad colour code 1-16, by hue.
+        Codes: 1 Red, 2 Orange, 3 Amber, 4 Yellow, 5 Green, 6 Green-Blue, 7 Aqua, 8 Light Blue,
+        9 Blue, 10 Purple, 11 Pink, 12 Hot Pink, 13 Light Purple, 14 Light Green, 15 Light Pink, 16 Grey."""
+        r, g, b = ((rgb >> 16) & 0xFF) / 255.0, ((rgb >> 8) & 0xFF) / 255.0, (rgb & 0xFF) / 255.0
+        h, s, v = colorsys.rgb_to_hsv(r, g, b)
+        hue = h * 360
+        nearest = lambda table: min(table, key=lambda t: abs(t[0] - hue))[1]
+        if s < 0.15 or v < 0.2:
+            return 16
+        if s < 0.45:
+            return nearest(((0, 15), (90, 14), (200, 13), (270, 13), (330, 15), (360, 15)))
+        return nearest(((0, 1), (20, 2), (38, 3), (58, 4), (120, 5), (150, 6), (180, 7), (205, 8),
+                        (235, 9), (275, 10), (320, 11), (340, 12), (360, 1)))
+
+    def _mx_update_grid_colours(self):
+        # Every 100 ms: build the 16 colours; send them only when they change.
+        # Playing or starting clips blink (colour / off) about twice a second.
+        self._mx_grid_tick += 1
+        blink_on = (self._mx_grid_tick // 3) % 2 == 0
+        off, on = [], []
+        for pad in range(16):
+            slot = self._mx_grid_slot(pad)
+            if slot is None or not slot.has_clip:
+                off.append(self.PAD_OFF); on.append(self.PAD_GREY)
+                continue
+            colour = self._mx_pad_colour(slot.clip.color)
+            active = slot.clip.is_playing or slot.clip.is_triggered
+            off.append(colour if (blink_on or not active) else self.PAD_OFF)
+            on.append(colour)
+        colours = (tuple(off), tuple(on))
+        if colours != self._mx_grid_sent:
+            self._mx_grid_sent = colours
+            self._mx_send_udp(u'MPK249PADS\t%d\t%s\t%s' % (self.GRID_FIRST_PAD, ','.join(str(c) for c in off),
+                                                            ','.join(str(c) for c in on)))
+
+    def _mx_resend_grid(self):
+        self._mx_grid_sent = None          # a layout was sent: put the clip colours back on top
+
     # --- Parameter display ---
     DISPLAY_PORT = 47249   # UDP port on this computer where the MPK249 Layouts plugin listens
 
@@ -118,6 +211,8 @@ class MPK249MX(ControlSurface):
         super(MPK249MX, self).update_display()
         try:
             self._mx_watch_parameters()
+            if self.CLIP_GRID:
+                self._mx_update_grid_colours()
         except Exception as e:
             if not self._mx_error_logged:
                 self._mx_error_logged = True
@@ -155,11 +250,13 @@ class MPK249MX(ControlSurface):
 
     def _mx_send_display(self, name, value_text, value127):
         # One small UDP packet to the plugin: "MPK249PARAM\t<name>\t<value text>\t<0-127>".
+        self._mx_send_udp(u'MPK249PARAM\t%s\t%s\t%d' % (name, value_text, value127))
+
+    def _mx_send_udp(self, text):
         # Nobody listening = nothing happens.
         try:
             if self._mx_socket is None:
                 self._mx_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            text = u'MPK249PARAM\t%s\t%s\t%d' % (name, value_text, value127)
             self._mx_socket.sendto(text.encode('utf-8'), ('127.0.0.1', self.DISPLAY_PORT))
         except Exception as e:
             if not self._mx_error_logged:
@@ -287,6 +384,9 @@ class MPK249MX(ControlSurface):
         self.show_message('MPK249MX: sending layout of track %s' % track.name)
         # Live does not allow changes from inside a listener: do it on the next tick.
         self.schedule_message(1, self._press_send, parameter)
+        # The layout overwrites the pad colours: send the clip colours again once it is on.
+        self.schedule_message(8, self._mx_resend_grid)
+        self.schedule_message(20, self._mx_resend_grid)
 
     def _press_send(self, parameter):
         try:
@@ -305,6 +405,8 @@ class MPK249MX(ControlSurface):
 
     def disconnect(self):
         self.song().view.remove_selected_track_listener(self._mx_on_selected_track_changed)
+        for button in self._mx_grid_buttons:
+            button.remove_value_listener(self._mx_on_grid_pad)
         if self._mx_socket is not None:
             self._mx_socket.close()
             self._mx_socket = None
