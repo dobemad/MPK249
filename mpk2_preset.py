@@ -230,8 +230,8 @@ class MPK2Preset:
 # keyboard yet: the editor shows them with a "?". Arp type and range were confirmed on an
 # MPK249 on 4 Dec 2026 (Arp Type Down -> 0x5DE = 2, Range 3 -> 0x5E0 = 3). Note repeat mode,
 # footswitch modes, arp pattern and split switch match the MPK261 memory map published in
-# hypercube-software/Audio-Workshops (MPK2 presets share one layout); only the bit order of
-# the arp steps (4 steps in the low bits of each byte) is not proven there.
+# hypercube-software/Audio-Workshops (MPK2 presets share one layout). Arp steps: 4 steps in
+# the low bits of each byte, step 1 = bit 0 of 0x5E5 (checked on the keyboard, 4 Dec 2026).
 TIME_DIVISIONS = ["1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T"]
 ARP_TYPES = ["Up", "Up Double", "Down", "Down Double", "Inclusive", "Inclusive Double", "Exclusive",
              "Exclusive Double", "Random", "Random Double", "Chord"]
@@ -301,7 +301,7 @@ SETTINGS = [
         _field("arp_swing", "Swing % (arp + note repeat)", 0x5E2, "int", lo=50, hi=75, mirror=0x17),
         _field("arp_pattern", "Pattern", 0x5E3, "onoff"),
         _field("arp_length", "Pattern length", 0x5E4, "int", lo=1, hi=16, only={"arp_pattern": ["On"]}),
-        _field("arp_steps", "Pattern steps", 0x5E5, "steps", only={"arp_pattern": ["On"]}, verify=True),
+        _field("arp_steps", "Pattern steps", 0x5E5, "steps", only={"arp_pattern": ["On"]}),
     ]),
     ("Keyboard split", [
         _field("split", "Split", 0x5F7, "onoff"),
