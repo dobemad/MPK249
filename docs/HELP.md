@@ -69,13 +69,15 @@ Click a control on the picture to edit it. Only the fields used by the chosen Ty
 - **MIDI to DIN**: On = also send out of the MIDI Out socket on the back. USB always receives the messages.
 
 ### Knobs (24: 8 per bank A/B/C)
-- **MIDI_CC**: sends CC number **Cc** from **Min** to **Max**. Min higher than Max reverses the knob.
+- **MIDI_CC**: sends CC number **CC** from **Min** to **Max**. Min higher than Max reverses the knob.
 - **AFTERTOUCH**: sends channel aftertouch from Min to Max.
 - **INC_DEC1**: relative knob for an NRPN. **MSB** and **LSB** choose the NRPN number, **Value** is the amount of each increment / decrement.
-- **INC_DEC2**: relative knob on one CC (**Cc**), for software that supports endless / relative encoders.
+- **INC_DEC2**: relative knob on one CC (**CC**), for software that supports endless / relative encoders.
 
 ### Faders (24: 8 per bank)
-- **MIDI_CC** and **AFTERTOUCH**, as for the knobs.
+- **MIDI_CC**: sends CC number **CC**, from **Min** (fader down) to **Max** (fader up).
+- **AFTERTOUCH**: sends channel pressure from **Min** to **Max**. No CC number: only what listens to aftertouch reacts.
+- Channel, Min, Max and MIDI to DIN count with both types; CC counts only with MIDI_CC.
 
 ### Pads (64: 16 per bank A/B/C/D)
 - **Note**: plays **Note** with the velocity of the hit. **Aftertouch** Off, Channel or Poly. **Mode** Momentary (note off when released) or Toggle (note off on the next hit).
@@ -85,11 +87,11 @@ Click a control on the picture to edit it. Only the fields used by the chosen Ty
 
 ### Switches (24: 8 per bank) and DAW buttons
 The 4 DAW buttons next to the transport work like the switches.
-- **CC**: sends CC **Cc**: 127 when pressed. **Mode** Momentary (0 on release) or Toggle (127 / 0 on alternate presses). **Invert** swaps the values.
+- **CC**: sends CC **CC**: 127 when pressed. **Mode** Momentary (0 on release) or Toggle (127 / 0 on alternate presses). **Invert** swaps the values.
 - **Note**: plays **Note** with a fixed **Velocity**, Momentary or Toggle.
 - **ProgChange**: sends **Program**.
 - **ProgBank**: sends **MSB**, **LSB** and **Program**.
-- **Keystroke**: types a computer key (**Key1**) with an optional modifier (**Key2**: Control, Shift, Alt / Option...). No MIDI.
+- **Keystroke**: types a computer key (**Key 1**) with an optional modifier (**Key 2**: Control, Shift, Alt / Option...). No MIDI.
 
 ### Values
 Numbers go from 0 to 127. Notes go from C-1 (MIDI note 0) to G9 (127): C4 is MIDI note 60, middle C.

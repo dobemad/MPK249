@@ -192,6 +192,40 @@ def tip(widget, text):
     return widget
 
 
+def help_text_widget(parent, **kw):
+    """Read-only tk.Text styled for help (light Markdown via render_help). Plain Tk: light to drag on Windows."""
+    dark = ctk.get_appearance_mode() == "Dark"
+    bg, fg, accent = ("#242424", "#e6e6e6", "#6fb3ff") if dark else ("#f4f4f4", "#1a1a1a", "#1f5fa8")
+    base = tkfont.nametofont("TkDefaultFont").actual()
+    size = max(11, abs(int(base.get("size", 11))))
+    family = base.get("family", "TkDefaultFont")
+    text = tk.Text(parent, wrap="word", bg=bg, fg=fg, relief="flat", borderwidth=0, highlightthickness=0,
+                   padx=12, pady=8, font=(family, size), cursor="arrow", spacing1=2, spacing3=2, **kw)
+    text.tag_configure("h", font=(family, size + 2, "bold"), foreground=accent, spacing1=10, spacing3=3)
+    text.tag_configure("b", font=(family, size, "bold"))
+    text.tag_configure("li", lmargin1=8, lmargin2=24)
+    return text
+
+
+def render_help(text, body):
+    """Light Markdown: '## ' headings, '- ' bullets, **bold**."""
+    for line in body.strip().splitlines():
+        if line.startswith("## "):
+            text.insert("end", line[3:] + "\n", "h"); continue
+        tags = ()
+        if line.startswith("- "):
+            line, tags = "\u2022 " + line[2:], ("li",)
+        for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", line)):
+            if part: text.insert("end", part, tags + (("b",) if i % 2 else ()))
+        text.insert("end", "\n", tags)
+
+
+def set_help_text(text, body):
+    text.configure(state="normal"); text.delete("1.0", "end")
+    render_help(text, body)
+    text.configure(state="disabled")
+
+
 class HelpWindow(ctk.CTkToplevel):
     """The Help pages of mpk2_help.PAGES, one tab each. Not modal: it can stay open next to the editor."""
 
@@ -201,40 +235,17 @@ class HelpWindow(ctk.CTkToplevel):
         self.geometry("820x600")
         self.minsize(520, 360)
         self.tabs = ctk.CTkTabview(self); self.tabs.pack(padx=10, pady=(6, 0), fill="both", expand=True)
-        dark = ctk.get_appearance_mode() == "Dark"
-        bg, fg, accent = ("#242424", "#e6e6e6", "#6fb3ff") if dark else ("#f4f4f4", "#1a1a1a", "#1f5fa8")
-        base = tkfont.nametofont("TkDefaultFont").actual()
-        size = max(11, abs(int(base.get("size", 11))))
-        family = base.get("family", "TkDefaultFont")
         for title, body in mpk2_help.PAGES:
             tab = self.tabs.add(title)
             frame = ctk.CTkFrame(tab, fg_color="transparent"); frame.pack(fill="both", expand=True)
-            text = tk.Text(frame, wrap="word", bg=bg, fg=fg, relief="flat", borderwidth=0, highlightthickness=0,
-                           padx=14, pady=10, font=(family, size), cursor="arrow", spacing1=2, spacing3=2)
+            text = help_text_widget(frame)
             bar = ctk.CTkScrollbar(frame, command=text.yview); bar.pack(side="right", fill="y")
             text.configure(yscrollcommand=bar.set); text.pack(side="left", fill="both", expand=True)
-            text.tag_configure("h", font=(family, size + 3, "bold"), foreground=accent, spacing1=12, spacing3=4)
-            text.tag_configure("b", font=(family, size, "bold"))
-            text.tag_configure("li", lmargin1=8, lmargin2=24)
-            self.render(text, body)
-            text.configure(state="disabled")
+            set_help_text(text, body)
         if page: self.tabs.set(page)
         ctk.CTkButton(self, text="Close", command=self.destroy, fg_color="gray", width=100).pack(pady=8)
         self.bind("<Escape>", lambda e: self.destroy())
         self.after(50, self.lift)
-
-    @staticmethod
-    def render(text, body):
-        """Light Markdown: '## ' headings, '- ' bullets, **bold**."""
-        for line in body.strip().splitlines():
-            if line.startswith("## "):
-                text.insert("end", line[3:] + "\n", "h"); continue
-            tags = ()
-            if line.startswith("- "):
-                line, tags = "\u2022 " + line[2:], ("li",)
-            for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", line)):
-                if part: text.insert("end", part, tags + (("b",) if i % 2 else ()))
-            text.insert("end", "\n", tags)
 
 
 # ---------------------------------------------------------------------------
@@ -615,8 +626,14 @@ class ControlEditor(ctk.CTkToplevel):
         self.kind = "switch" if control_type == "daw" else control_type
         self.title(f"Edit {control_type.capitalize()} {name or absolute_index}")
         self.widgets, self.labels, self.tips = {}, {}, {}
-        frame = ctk.CTkFrame(self); frame.pack(padx=10, pady=10, fill="both", expand=True)
+        body = ctk.CTkFrame(self, fg_color="transparent"); body.pack(padx=10, pady=10, fill="both", expand=True)
+        frame = ctk.CTkFrame(body); frame.pack(side="left", fill="y")
         self.build_fields(frame, self.FIELDS[self.kind])
+        # Help panel: what the selected Type does, which fields count, what changes with another Type.
+        self.help_text = help_text_widget(body, width=48, height=max(24, 2 * len(self.FIELDS[self.kind])))
+        bar = ctk.CTkScrollbar(body, command=self.help_text.yview); bar.pack(side="right", fill="y")
+        self.help_text.configure(yscrollcommand=bar.set)
+        self.help_text.pack(side="left", fill="both", expand=True, padx=(10, 0))
         buttons = ctk.CTkFrame(self); buttons.pack(padx=10, pady=(0, 10), fill="x")
         ctk.CTkButton(buttons, text="Save", command=self.save_changes).pack(side="left", expand=True, padx=5)
         ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
@@ -631,14 +648,16 @@ class ControlEditor(ctk.CTkToplevel):
     def update_states(self):
         """Enable only the fields the selected Type uses; the others are greyed out and left unchanged."""
         active = self.active_fields()
-        self.tips["type"].text = mpk2_help.field_help(self.kind, "type", self.widgets["type"].get())
+        type_name = self.widgets["type"].get()
+        self.tips["type"].text = mpk2_help.field_help(self.kind, "type", type_name)
+        set_help_text(self.help_text, mpk2_help.control_help(self.kind, type_name, active))
         for field, label in self.labels.items():
             ws = [self.widgets["note_name"], self.widgets["note_octave"]] if field == "note" else [self.widgets[field]]
             set_field_enabled(label, ws, field in active)
 
     def build_fields(self, parent, field_names):
         for i, field in enumerate(field_names):
-            label = ctk.CTkLabel(parent, text=f"{field.replace('_', ' ').capitalize()}:")
+            label = ctk.CTkLabel(parent, text=f"{mpk2_help.field_label(field)}:")
             label.grid(row=i, column=0, padx=5, pady=4, sticky="w")
             self.labels[field] = label
             self.tips[field] = Tooltip(label, mpk2_help.field_help(self.kind, field))

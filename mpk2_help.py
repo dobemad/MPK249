@@ -99,6 +99,45 @@ FIELDS = {
     "key2": "Modifier held together with Key 1: None, Control, Shift, Alt / Option, or a combination.",
 }
 
+# --- control editor: names of the fields, and the help panel next to them ---------------
+FIELD_LABELS = {"cc": "CC", "midi_to_din": "MIDI to DIN", "msb": "MSB", "lsb": "LSB", "key1": "Key 1", "key2": "Key 2",
+                "off_color": "Off color", "on_color": "On color"}
+
+
+def field_label(field):
+    """Name of a field as the editor shows it."""
+    return FIELD_LABELS.get(field, field.replace("_", " ").capitalize())
+
+
+# What changes when you change the Type of a control.
+SWITCHING = {
+    "knob": "MIDI_CC and AFTERTOUCH send the knob position, from Min to Max: MIDI_CC as controller number CC, "
+            "AFTERTOUCH as channel pressure (no CC number: only what listens to aftertouch reacts). "
+            "INC_DEC1 and INC_DEC2 send no position, only 'one step up / one step down', for software "
+            "that supports endless (relative) encoders.",
+    "fader": "Both types send the fader position, from Min (fader down) to Max (fader up). "
+             "MIDI_CC sends it as controller number CC, so you choose which parameter moves. "
+             "AFTERTOUCH sends it as channel pressure, the message the keys send when you press harder: "
+             "it has no CC number, and only what listens to aftertouch reacts (often vibrato, filter or volume "
+             "in synths). Min and Max count for both types.",
+    "pad": "Note plays a sound. ProgramChange and ProgramBank change the sound (patch) of the synth or plugin "
+           "listening on the channel. The two colours count for every type.",
+    "switch": "CC and Note send a message when pressed (and on release, with Momentary). ProgChange and ProgBank "
+              "change the sound of the synth or plugin. Keystroke sends no MIDI: it types on the computer keyboard.",
+}
+
+
+def control_help(kind, type_name, active):
+    """Text of the help panel of the control editor (light Markdown, see PAGES)."""
+    kind = "switch" if kind == "daw" else kind
+    out = [f"## {type_name}", TYPES.get(kind, {}).get(type_name, ""),
+           "", "## Changing the type", SWITCHING.get(kind, ""),
+           "", "## Fields used"]
+    out += [f"- **{field_label(f)}**: {FIELDS.get(f, '')}" for f in active if f != "type"]
+    out += ["", "Greyed-out fields are ignored by the keyboard with this type; their values stay in the preset."]
+    return "\n".join(out)
+
+
 # --- Preset Settings window, by setting key (see mpk2_preset.SETTINGS) ----------------
 _CH = "MIDI channel of {}: USBA1-16 / USBB1-16 (USB port A or B), Common = keyboard channel."
 _DIN = "On: also send to the MIDI Out socket (USB always receives)."
@@ -224,13 +263,15 @@ Click a control on the picture to edit it. Only the fields used by the chosen Ty
 - **MIDI to DIN**: On = also send out of the MIDI Out socket on the back. USB always receives the messages.
 
 ## Knobs (24: 8 per bank A/B/C)
-- **MIDI_CC**: sends CC number **Cc** from **Min** to **Max**. Min higher than Max reverses the knob.
+- **MIDI_CC**: sends CC number **CC** from **Min** to **Max**. Min higher than Max reverses the knob.
 - **AFTERTOUCH**: sends channel aftertouch from Min to Max.
 - **INC_DEC1**: relative knob for an NRPN. **MSB** and **LSB** choose the NRPN number, **Value** is the amount of each increment / decrement.
-- **INC_DEC2**: relative knob on one CC (**Cc**), for software that supports endless / relative encoders.
+- **INC_DEC2**: relative knob on one CC (**CC**), for software that supports endless / relative encoders.
 
 ## Faders (24: 8 per bank)
-- **MIDI_CC** and **AFTERTOUCH**, as for the knobs.
+- **MIDI_CC**: sends CC number **CC**, from **Min** (fader down) to **Max** (fader up).
+- **AFTERTOUCH**: sends channel pressure from **Min** to **Max**. No CC number: only what listens to aftertouch reacts.
+- Channel, Min, Max and MIDI to DIN count with both types; CC counts only with MIDI_CC.
 
 ## Pads (64: 16 per bank A/B/C/D)
 - **Note**: plays **Note** with the velocity of the hit. **Aftertouch** Off, Channel or Poly. **Mode** Momentary (note off when released) or Toggle (note off on the next hit).
@@ -240,11 +281,11 @@ Click a control on the picture to edit it. Only the fields used by the chosen Ty
 
 ## Switches (24: 8 per bank) and DAW buttons
 The 4 DAW buttons next to the transport work like the switches.
-- **CC**: sends CC **Cc**: 127 when pressed. **Mode** Momentary (0 on release) or Toggle (127 / 0 on alternate presses). **Invert** swaps the values.
+- **CC**: sends CC **CC**: 127 when pressed. **Mode** Momentary (0 on release) or Toggle (127 / 0 on alternate presses). **Invert** swaps the values.
 - **Note**: plays **Note** with a fixed **Velocity**, Momentary or Toggle.
 - **ProgChange**: sends **Program**.
 - **ProgBank**: sends **MSB**, **LSB** and **Program**.
-- **Keystroke**: types a computer key (**Key1**) with an optional modifier (**Key2**: Control, Shift, Alt / Option...). No MIDI.
+- **Keystroke**: types a computer key (**Key 1**) with an optional modifier (**Key 2**: Control, Shift, Alt / Option...). No MIDI.
 
 ## Values
 Numbers go from 0 to 127. Notes go from C-1 (MIDI note 0) to G9 (127): C4 is MIDI note 60, middle C.
