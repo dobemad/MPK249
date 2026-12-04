@@ -101,6 +101,7 @@ Settings that belong to the whole preset. They reach the keyboard only with **Se
 ### Keyboard
 - **MIDI channel**: channel of the keys, also used by controls set to Common.
 - **Octave** (-3 to +3) and **Transpose** (-36 to +36 semitones).
+- **Aftertouch**: Off or Channel (pressure on held keys).
 - **MIDI to DIN**: also send the notes to the MIDI Out socket.
 - **Transport**: what the transport buttons send: MMC, MMC/MIDI Clock, MIDI Real Time, MIDI CC or Pro Tools Express. Pick the one your DAW expects.
 
