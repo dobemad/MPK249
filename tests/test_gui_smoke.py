@@ -186,10 +186,21 @@ def test_help_window_and_tooltips(app):
     assert app.help_window is w, "a second click must reuse the open Help window"
     w.destroy()
 
-    tip = app.g.Tooltip(app.send_button, "hello")
+    # The tooltip appears only with the mouse on its widget, and goes away by itself
+    # when the mouse is elsewhere, even without a <Leave> (modal dialogs, moved windows).
+    b = app.send_button
+    tip = app.g.Tooltip(b, "hello")
+    tip._show(); pump(app, 0.1)
+    assert tip.tip is None, "shown with the mouse elsewhere"
+    app.event_generate("<Motion>", warp=True, x=b.winfo_rootx() - app.winfo_rootx() + 10,
+                       y=b.winfo_rooty() - app.winfo_rooty() + 10)
+    pump(app, 0.2)
     tip._show(); pump(app, 0.1)
     assert tip.tip is not None and tip.tip.winfo_exists()
-    tip.hide(); assert tip.tip is None
+    assert not tip.tip.wm_attributes("-topmost"), "a tooltip must not stay above other windows"
+    app.event_generate("<Motion>", warp=True, x=5, y=app.winfo_height() - 5)
+    pump(app, 0.5)
+    assert tip.tip is None, "the tooltip stayed on screen with the mouse elsewhere"
 
     app.load_preset_from_data(make_dump())
     ed = app.g.ControlEditor(app, "switch", 1, "A1"); pump(app, 0.2)
