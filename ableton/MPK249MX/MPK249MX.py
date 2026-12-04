@@ -582,7 +582,14 @@ class MPK249MX(ControlSurface):
                 self._mx_scale_params_logged = True
                 self.log_message('MPK249MX scale device parameters: %s' % ', '.join(names))
             for parameter in device.parameters:
-                if parameter.name.strip().lower() in ('base', 'root', 'root note'):
+                lname = parameter.name.strip().lower()
+                if 'current scale' in lname or lname in ('scale mode', 'use scale'):
+                    try:
+                        if parameter.value != parameter.max:
+                            parameter.value = parameter.max   # "Use Current Scale" on: follows Live's scale
+                    except Exception:
+                        self.log_message('MPK249MX scale device: %s' % traceback.format_exc())
+                if lname in ('base', 'root', 'root note'):
                     try:
                         if parameter.is_quantized and len(parameter.value_items) >= 12:
                             parameter.value = self.song().root_note % 12
