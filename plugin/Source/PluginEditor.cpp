@@ -435,7 +435,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         safe->editPanel.reload();
     };
     // The VST3 gets no Program Change or CC (see CMakeLists.txt): use the Layout parameter there.
-    midiOptions = p.wrapperType != juce::AudioProcessor::wrapperType_VST3;
+    midiOptions = p.wrapperType != juce::AudioProcessor::wrapperType_VST3 && p.acceptsMidi();
 
     refresh();
     showTab (0);

@@ -44,6 +44,10 @@ public:
     juce::String getPortName() const;
 
     juce::String getStatus() const;
+    // Pad colours set from outside a layout (the Ableton script's clip grid on bank D). They
+    // are written again after every layout or scale, which would otherwise overwrite them.
+    static void rememberPadColours (int first, const mpk::Bytes& off, const mpk::Bytes& on);
+    static void forgetPadColours();
     // One line in <user app data>/MPK249 Layouts/log.txt.
     static void writeLog (const juce::String& line);
     int getLastApplied() const noexcept { return lastApplied.load(); }
@@ -56,6 +60,7 @@ private:
     void setStatus (const juce::String& s);
     bool sendJob (const Job& job, int index, const juce::String& reason = {});
     void readJob (const Read& read);
+    void sendPadOverlay();
 
     Provider provider;
     std::atomic<int> pending { 0 }, lastApplied { 0 };

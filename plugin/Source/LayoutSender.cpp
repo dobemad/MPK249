@@ -1,4 +1,5 @@
 #include "LayoutSender.h"
+#include <array>
 
 static constexpr int kGapMs = 30;   // pause between RAM writes, same as the editor's Send live
 
@@ -33,6 +34,57 @@ namespace
     juce::CriticalSection lastLayoutLock;
     std::vector<mpk::Bytes> lastLayout;
     void forgetLastLayout() { const juce::ScopedLock sl (lastLayoutLock); lastLayout.clear(); }
+
+    // Pad colours from the clip grid, per pad (-1 = not set).
+    juce::CriticalSection padLock;
+    std::array<int, 64> padOff, padOn;
+    bool padInit = [] { padOff.fill (-1); padOn.fill (-1); return true; }();
+
+    std::vector<mpk::Bytes> padOverlayMessages()
+    {
+        const juce::ScopedLock sl (padLock);
+        std::vector<mpk::Bytes> messages;
+        for (int i = 0; i < 64;)
+        {
+            if (padOff[(size_t) i] < 0) { ++i; continue; }
+            const int first = i;
+            mpk::Bytes off, on;
+            for (; i < 64 && padOff[(size_t) i] >= 0; ++i)
+            {
+                off.push_back ((uint8_t) padOff[(size_t) i]);
+                on.push_back ((uint8_t) padOn[(size_t) i]);
+            }
+            for (auto& m : mpk::padColourMessages (first, off, on)) messages.push_back (std::move (m));
+        }
+        return messages;
+    }
+}
+
+void LayoutSender::rememberPadColours (int first, const mpk::Bytes& off, const mpk::Bytes& on)
+{
+    const juce::ScopedLock sl (padLock);
+    for (size_t i = 0; i < off.size() && i < on.size(); ++i)
+        if (first + (int) i >= 0 && first + (int) i < 64)
+        {
+            padOff[(size_t) first + i] = off[i];
+            padOn[(size_t) first + i] = on[i];
+        }
+}
+
+void LayoutSender::forgetPadColours()
+{
+    const juce::ScopedLock sl (padLock);
+    padOff.fill (-1);
+    padOn.fill (-1);
+}
+
+void LayoutSender::sendPadOverlay()
+{
+    auto messages = padOverlayMessages();
+    if (messages.empty()) return;
+    Job job { "clip grid colours", std::move (messages) };
+    job.quiet = true;
+    sendJob (job, 0);
 }
 
 void LayoutSender::request (int index, const juce::String& reason, bool force)
@@ -146,8 +198,11 @@ void LayoutSender::run()
                         forgetLastLayout();
                         if (sendJob (job, index, reason))
                         {
-                            const juce::ScopedLock sl (lastLayoutLock);
-                            lastLayout = job.messages;
+                            {
+                                const juce::ScopedLock sl (lastLayoutLock);
+                                lastLayout = job.messages;
+                            }
+                            sendPadOverlay();
                         }
                     }
                 }
@@ -155,9 +210,12 @@ void LayoutSender::run()
             else if (custom != nullptr)
             {
                 // Pad colours, tempo and screen text leave the layout in place; anything else changes it.
-                if (custom->key != "pads" && custom->key != "tempo" && custom->key != "clock" && custom->key != "display")
+                const bool rewritesPreset = custom->key != "pads" && custom->key != "tempo" && custom->key != "clock"
+                                            && custom->key != "display";
+                if (rewritesPreset)
                     forgetLastLayout();
-                sendJob (*custom, 0);
+                if (sendJob (*custom, 0) && rewritesPreset)
+                    sendPadOverlay();
             }
             else if (read != nullptr)
             {

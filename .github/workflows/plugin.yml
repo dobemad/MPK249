@@ -67,15 +67,19 @@ jobs:
           if [ -d "$ART/AU" ]; then cp -R "$ART/AU/MPK249 Layouts.component" out/; fi
           if [ -d "$ART/Standalone/MPK249 Layouts.app" ]; then cp -R "$ART/Standalone/MPK249 Layouts.app" out/; fi
           if [ -f "$ART/Standalone/MPK249 Layouts.exe" ]; then cp "$ART/Standalone/MPK249 Layouts.exe" out/; fi
+          FX=build/MPK249LayoutsFX_artefacts/Release
+          cp -R "$FX/VST3/MPK249 Layouts FX.vst3" out/
+          if [ -d "$FX/AU" ]; then cp -R "$FX/AU/MPK249 Layouts FX.component" out/; fi
           cp plugin/README.md out/
           ls -la out
       - name: Validate the AU (macOS)
         if: runner.os == 'macOS'
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R "out/MPK249 Layouts.component" ~/Library/Audio/Plug-Ins/Components/
+          cp -R "out/MPK249 Layouts.component" "out/MPK249 Layouts FX.component" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
           auval -v aumu Mk49 Dbmd
+          auval -v aufx Mk4F Dbmd
       - uses: actions/upload-artifact@v4
         with:
           name: MPK249-Layouts-${{ matrix.name }}

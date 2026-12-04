@@ -29,15 +29,23 @@ public:
 
     void prepareToPlay (double, int) override {}
     void releaseResources() override {}
+   #if MPK_EFFECT
+    bool isBusesLayoutSupported (const BusesLayout& l) const override { return l.getMainInputChannelSet() == l.getMainOutputChannelSet(); }
+    const juce::String getName() const override { return "MPK249 Layouts FX"; }
+    bool acceptsMidi() const override { return false; }
+   #else
     bool isBusesLayoutSupported (const BusesLayout&) const override { return true; }
+   #endif
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using juce::AudioProcessor::processBlock;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
+   #if ! MPK_EFFECT
     const juce::String getName() const override { return "MPK249 Layouts"; }
     bool acceptsMidi() const override { return true; }
+   #endif
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }

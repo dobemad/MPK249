@@ -45,8 +45,27 @@ juce_add_plugin(MPK249Layouts
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     BUNDLE_ID com.dobemad.mpk249layouts)
 
-target_sources(MPK249Layouts PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LayoutSender.cpp
-               Source/PresetEditor.cpp)
+# The same plugin as an audio effect: goes after the synth on the track (no rack needed) and
+# passes the audio through. No MIDI input, so no Program Change / CC layout selection.
+set(FX_FORMATS VST3)
+if(APPLE)
+    list(APPEND FX_FORMATS AU)
+endif()
+juce_add_plugin(MPK249LayoutsFX
+    COMPANY_NAME "dobemad"
+    PRODUCT_NAME "MPK249 Layouts FX"
+    PLUGIN_MANUFACTURER_CODE Dbmd
+    PLUGIN_CODE Mk4F
+    FORMATS ${FX_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    VST3_CATEGORIES Fx Tools
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    BUNDLE_ID com.dobemad.mpk249layoutsfx)
 
 # Templates for "New layout" in the editor (BinaryData::LiveSuit_MPK249MX_syx ...).
 juce_add_binary_data(MPKTemplates SOURCES templates/LiveSuit_MPK249MX.syx templates/Generic.syx)
@@ -55,11 +74,16 @@ set_target_properties(MPKTemplates PROPERTIES POSITION_INDEPENDENT_CODE ON)
 juce_add_binary_data(MPKAbletonScript HEADER_NAME AbletonScript.h NAMESPACE AbletonScript
     SOURCES ../ableton/MPK249MX/__init__.py ../ableton/MPK249MX/MPK249MX.py)
 set_target_properties(MPKAbletonScript PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_compile_definitions(MPK249Layouts PUBLIC
-    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0
-    # Without this JUCE adds 2048 hidden MIDI CC parameters to the VST3, and Live then
-    # stops showing the plugin parameters ("Send now" included) to Remote Scripts.
-    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
-target_link_libraries(MPK249Layouts
-    PRIVATE mpk_core MPKTemplates MPKAbletonScript juce::juce_audio_utils
-    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+foreach(target MPK249Layouts MPK249LayoutsFX)
+    target_sources(${target} PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LayoutSender.cpp
+                   Source/PresetEditor.cpp)
+    target_compile_definitions(${target} PUBLIC
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0
+        # Without this JUCE adds 2048 hidden MIDI CC parameters to the VST3, and Live then
+        # stops showing the plugin parameters ("Send now" included) to Remote Scripts.
+        JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+    target_link_libraries(${target}
+        PRIVATE mpk_core MPKTemplates MPKAbletonScript juce::juce_audio_utils
+        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+endforeach()
+target_compile_definitions(MPK249LayoutsFX PRIVATE MPK_EFFECT=1)

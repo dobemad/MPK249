@@ -20,7 +20,13 @@ juce::String Layout::describe() const
 }
 
 MPKLayoutsProcessor::MPKLayoutsProcessor()
+   #if MPK_EFFECT
+    // Effect version: audio in = audio out, untouched.
+    : juce::AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                                             .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+   #else
     : juce::AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+   #endif
       sender ([this] (int i, LayoutSender::Job& j) { return buildJob (i, j); }),
       params (*this, nullptr, "MPK249Layouts", makeParams())
 {
@@ -40,7 +46,11 @@ MPKLayoutsProcessor::~MPKLayoutsProcessor()
 
 void MPKLayoutsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    buffer.clear();   // no sound: the plugin only listens
+   #if ! MPK_EFFECT
+    buffer.clear();   // no sound: the plugin only listens (the effect version passes the audio through)
+   #else
+    juce::ignoreUnused (buffer);
+   #endif
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
@@ -486,6 +496,7 @@ void MPKLayoutsProcessor::ParameterListener::run()
     {
         if (! owner.showParameters.load())
         {
+            if (socket != nullptr) LayoutSender::forgetPadColours();
             socket.reset();
             wait (500);
             continue;
@@ -515,6 +526,7 @@ void MPKLayoutsProcessor::ParameterListener::run()
                 job.quiet = true;
                 job.key = "pads";
                 job.messages = mpk::padColourMessages (first, off, on);
+                LayoutSender::rememberPadColours (first, off, on);
                 owner.sender.requestMessages (std::move (job));
             }
             else if (mpk::parseTextPacket (packet, valueText))

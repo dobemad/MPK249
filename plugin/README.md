@@ -83,7 +83,14 @@ cannot open the port. On macOS ports are shared, nothing to do.
 
 ## Ableton Live
 
-1. Put **MPK249 Layouts** on a MIDI track (it is an instrument that makes no sound).
+Two versions come in the same download:
+
+- **MPK249 Layouts FX** (audio effect): put it after the synth on the synth's own track, no
+  rack needed. It passes the audio through untouched. This is the easiest way with Live.
+- **MPK249 Layouts** (instrument, makes no sound): on its own MIDI track, or next to a synth
+  in an Instrument Rack. In other DAWs (and as AU) it can also change layout on Program Change / CC.
+
+1. Put **MPK249 Layouts FX** after your synth (or **MPK249 Layouts** on a MIDI track).
 2. Open it, add the layouts (*Add preset files...* / *Add stored preset...*), give them
    names. The number on the left is the layout number.
 3. Change layout per scene: in each scene put a clip on that track and, in the clip's
