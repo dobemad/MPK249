@@ -260,7 +260,7 @@ def set_field_enabled(label, widgets, on):
 class PresetSettingsWindow(ctk.CTkToplevel):
     """Preset-wide settings: keyboard, wheels, pedals, tempo, note repeat, arpeggiator, split."""
     TABS = [("Keyboard", [["Keyboard"], ["Pitch bend", "Mod wheel"]]),
-            ("Pedals", [["Expression pedal"], ["Footswitch 1"], ["Footswitch 2"]]),
+            ("Pedals", [["Expression pedal"], ["Footswitch 1", "Footswitch 2"]]),
             ("Tempo & Arp", [["Tempo & Note Repeat"], ["Arpeggiator"]]),
             ("Split", [["Keyboard split"]])]
 
@@ -271,7 +271,7 @@ class PresetSettingsWindow(ctk.CTkToplevel):
         self.rows = {}   # key -> (field, label, widget)
         sections = dict(SETTINGS)
         values = self.values = parent.preset.get_settings()
-        tabs = ctk.CTkTabview(self); tabs.pack(padx=10, pady=(10, 0), fill="both", expand=True)
+        tabs = self.tabs = ctk.CTkTabview(self); tabs.pack(padx=10, pady=(10, 0), fill="both", expand=True)
         for tab_name, columns in self.TABS:
             tab = tabs.add(tab_name)
             for col, titles in enumerate(columns):
@@ -300,8 +300,24 @@ class PresetSettingsWindow(ctk.CTkToplevel):
         ctk.CTkButton(buttons, text="Save", command=self.save).pack(side="left", expand=True, padx=5)
         ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
         self.update_states()
+        self.fix_size(tabs)
         self.bind("<Escape>", lambda e: self.destroy())
         modal(self, parent)
+
+    def fix_size(self, tabs):
+        """Give the window the size of its biggest tab, once.
+
+        Otherwise the window resizes itself every time another tab is shown, and on
+        Windows it moved jerkily while dragged after opening the (then wider) Pedals tab.
+        """
+        self.update_idletasks()   # hidden tabs still report the size they need
+        shown = tabs.tab(tabs.get())
+        frames = [tabs.tab(name) for name, _cols in self.TABS]
+        w = self.winfo_reqwidth() + max(f.winfo_reqwidth() for f in frames) - shown.winfo_reqwidth()
+        h = self.winfo_reqheight() + max(f.winfo_reqheight() for f in frames) - shown.winfo_reqheight()
+        scale = ctk.ScalingTracker.get_window_scaling(self) or 1
+        self.geometry(f"{round(w / scale)}x{round(h / scale)}")
+        self.minsize(round(w / scale), round(h / scale))
 
     def is_active(self, f):
         return all(self.rows[k][2].get() in allowed for k, allowed in f.get("only", {}).items())
