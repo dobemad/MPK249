@@ -66,7 +66,7 @@ The bar follows the work from left to right: **Get** a preset, **Edit** it, **Se
 **Edit**: click on any knob, fader, switch, pad or DAW button on the picture to edit it, and use the A/B/C and A/B/C/D buttons on the picture to change bank. In the bar, click the name to change name and memory; **Settings** holds the preset-wide settings; **Pads & banks** sets the pad notes, the MIDI channel of a bank, or copies a bank onto another.
 
 **Send** (button or menu):
-- **To memory** (Ctrl+Enter): the preset is written into the memory shown next to its name, after a confirmation. With **Autoselect after send** ticked (on by default) the keyboard then switches to that memory, so you hear the new version at once.
+- **To memory** (Ctrl+Enter): the preset is written into the memory shown next to its name, after a confirmation. With **Autoselect after send** ticked (on by default) the keyboard then switches to that memory, so you hear the new version at once. To do it without stepping through another preset, the app first reads which preset is active (input and output port open together for a moment): if the memory is already the active one, its working memory is refreshed instead. If the keyboard does not answer, it steps to the next memory and back as before.
 - **To active preset (not saved)** (Ctrl+Shift+Enter): writes the preset straight into the keyboard's working memory, in less than a second: the active preset changes immediately and nothing is saved. Selecting the preset again on the keyboard, or switching it off, brings back the stored version (to keep it, store it on the keyboard: PRESET, right cursor button to "Store Program", press the Value dial). The preset settings (keyboard, wheels, pedals, tempo, arpeggiator) are sent too, except MIDI to DIN of mod wheel and pitch bend.
 
 Presets saved by early versions of this editor can have a blank end table (the last 24 bytes before F7 are zeros instead of `04 00 00 … 04 00 07`). Get and Open warn about it, and Send > To memory puts the factory table back before sending.
@@ -79,7 +79,7 @@ Presets saved by early versions of this editor can have a blank end table (the l
 - **MIDI ports**: pick the ports by hand if the keyboard is not found.
 - **Align boxes** (F12).
 
-Get > From memory, Get > Active preset, the backup, Global settings and Model and firmware open the keyboard's input and output port together, only for the exchange.
+Get > From memory, Get > Active preset, the backup, Global settings, Model and firmware and the active-preset check of Send with Autoselect open the keyboard's input and output port together, only for the exchange. Send without Autoselect, Send > To active preset and Get > Wait for the keyboard to send use one port only.
 
 On Windows a MIDI port can be used by one program at a time: if the app says it cannot open the port, close Ableton (or disable `MIDIIN4/MIDIOUT4 (MPK249)` in its MIDI preferences) and try again.
 

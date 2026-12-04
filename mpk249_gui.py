@@ -1798,7 +1798,11 @@ class App(ctk.CTk):
         # Everything that touches the MIDI driver runs in a worker thread, so the
         # window never freezes, whatever the driver does.
         self.sending = {"done": False, "error": None, "port_name": self.midi_out_name, "start": time.monotonic(),
-                        "select": [select_preset_message(n, data[3]) for n in (num % 30 + 1, num)] if load else []}
+                        "select": [select_preset_message(n, data[3]) for n in (num % 30 + 1, num)] if load else [],
+                        # Autoselect: read which preset is active first (input and output open together
+                        # for a moment, like Get > Active preset), so the keyboard does not step through another one.
+                        "ask_active": load and bool(self.midi_in_name), "in_name": self.midi_in_name,
+                        "num": num, "model_id": data[3], "dump": data}
         self.set_io_state("disabled")
         self.show_status(f"Sending '{name}' to memory {num}...", "#4aa8ff")
         threading.Thread(target=self._send_worker, args=(self.sending, self.input_closed, list(data)), daemon=True).start()
@@ -1837,6 +1841,21 @@ class App(ctk.CTk):
         try:
             if not input_closed.wait(5):
                 log.warning("Send: the input port is still closing, sending anyway")
+            active = None
+            if job.get("ask_active"):
+                try:
+                    with Exchange(rtmidi, job["in_name"], job["port_name"], log) as ex:
+                        active = ex.ask(read_global_request(1, 1, job["model_id"]),
+                                        lambda sx: (lambda a: a[1][0] + 1 if a and a[0] == 1 and sx[4] == 0x30 else None)(parse_read_answer(sx)))
+                    log.info("Send: active preset is %d", active)
+                except Exception:
+                    log.exception("Send: cannot read the active preset, selecting the old way")
+            if active is not None:
+                if active != job["num"]:
+                    job["select"] = job["select"][-1:]          # select the target directly
+                elif job["model_id"] == 0x24:
+                    job["select"] = []                          # already active: refresh its working memory
+                    job["refresh"] = live_messages(job["dump"], job["model_id"])
             port = rtmidi.MidiOut()
             outs = port.get_ports()
             log.info("Send: outputs %s", outs)
@@ -1851,11 +1870,18 @@ class App(ctk.CTk):
                 port.send_message(message); log.info("Send: message sent")
             if job["select"]:
                 # The keyboard keeps playing the old copy of the preset until it is selected again:
-                # give it time to store the dump, step to the next slot and back to reload it.
+                # give it time to store the dump, then select it. When the active preset could not be
+                # read, step to the next slot and back to reload it.
                 time.sleep(LOAD_DELAY)
                 for msg in job["select"]:
                     port.send_message(msg); log.info("Send: select %s", " ".join(f"{b:02X}" for b in msg))
                     time.sleep(0.3)
+            if job.get("refresh"):
+                time.sleep(LOAD_DELAY)
+                for msg in job["refresh"]:
+                    port.send_message(msg); time.sleep(0.03)
+                job["select"] = ["refreshed"]
+                log.info("Send: target is the active preset, %d RAM writes", len(job["refresh"]))
         except Exception as e:
             log.exception("Send: error"); job["error"] = e
         finally:
