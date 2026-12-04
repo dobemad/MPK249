@@ -29,10 +29,10 @@ def test_round_trip_changes_nothing():
 
 def test_write_settings():
     p = preset(); before = bytes(p.sysex_data)
-    p.set_settings(tempo=300, kb_octave=-3, kb_transpose=12, arp_steps="x-x-xxxx--------", split_1="B")
+    p.set_settings(tempo=300, kb_octave=-3, kb_transpose=12, arp_steps="x-x-xxxx--------")
     s = p.get_settings()
     assert (s["tempo"], s["kb_octave"], s["kb_transpose"]) == (300, -3, 12)
-    assert s["arp_steps"] == "x-x-xxxx--------" and s["split_1"] == "B"
+    assert s["arp_steps"] == "x-x-xxxx--------"
     assert p.sysex_data[0x11:0x13] == bytes([2, 44])
     changed = [i for i in range(len(before)) if before[i] != p.sysex_data[i]]
     assert all(0x10 <= i < 0x3D or 0x5DE <= i < 0x5FA for i in changed)
@@ -65,3 +65,12 @@ def test_arp_test_on_keyboard():
     p.set_settings(arp_type="Down", arp_range=3, arp_gate=51)
     assert (p.sysex_data[0x5DE], p.sysex_data[0x5E0]) == (2, 3)
     assert p.sysex_data[0x16] == p.sysex_data[0x5E1] == 51
+
+
+def test_split_only_for_mpk261():
+    """No split on an MPK249 (tested 4 Dec 2026: notes above the split stayed on channel 1)."""
+    assert not any(k.startswith("split") for k in preset().get_settings())
+    p = preset(); p.sysex_data[3] = 0x25
+    p.set_settings(split="On", split_1="B")
+    s = p.get_settings()
+    assert s["split"] == "On" and s["split_1"] == "B"
