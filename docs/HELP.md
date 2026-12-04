@@ -6,54 +6,74 @@ _The same text is in the app: Help button or F1. Generated from `mpk2_help.py`._
 
 This editor reads, edits and writes the presets of the Akai MPK249 (MPK225 and MPK261 should work too, but are untested).
 
-### Three steps
-- **1. Bring a preset in**: Get from Keyboard, Get live, or Load from File.
-- **2. Edit it**: click any knob, fader, switch, pad or DAW button on the picture. The A/B/C buttons next to the knobs change the control bank, the A/B/C/D buttons next to the pads change the pad bank. Preset Settings holds what belongs to the whole preset (keyboard, pedals, arpeggiator...).
-- **3. Put it back**: Send live to try it at once without saving, Send to Keyboard to store it in a slot, or Save to File.
+### Three steps, left to right
+- **1. Get**: bring a preset in from the keyboard (Get button or menu), or open a .syx file (File > Open).
+- **2. Edit**: click any knob, fader, switch, pad or DAW button on the picture. The A/B/C buttons next to the knobs change the control bank, the A/B/C/D buttons next to the pads change the pad bank. Settings holds what belongs to the whole preset (keyboard, pedals, arpeggiator...); Pads & banks changes a whole bank at once.
+- **3. Send**: to the active preset to try it at once without saving, to its memory to store it, or save it to a file (File > Save).
 
-### Presets on the MPK249
-The keyboard holds 30 presets (slots 1-30). The one you play is loaded from its slot into the keyboard's working memory (RAM). Changes made in the working memory, from the keyboard's Edit mode or with Send live, are lost when you select another preset or switch off, unless you store them: on the keyboard press PRESET, then the right cursor button until "Store Program", then press the Value dial.
+### Memory and active preset
+The keyboard holds 30 presets, in memories 1-30. The one you play is copied from its memory into the keyboard's working memory: that is the **active preset**. Changes made to the active preset, from the keyboard's Edit mode or with Send > To active preset, are lost when you select another preset or switch off, unless you store them: on the keyboard press PRESET, then the right cursor button until "Store Program", then press the Value dial.
 
 ### Tooltips
 Rest the mouse on any button, or on the name of a field in the editors, to see what it does. F1 opens this Help.
 
 ## Get and Send
 
-Four buttons talk to the keyboard. They differ in where they read or write.
+The Get and Send buttons open a short list; the Get and Send menus hold the same commands. They differ in where they read or write.
 
-### Reading
-- **Get from Keyboard**: the editor waits, and you send the preset from the keyboard: GLOBAL > SysEx > Send Program, choose the number (not "All") and press the Value dial. You get the preset as it is stored in its slot, complete with Preset Settings. Nothing is sent to the keyboard. Cancel stops waiting.
-- **Get live**: reads the preset that is active right now from the keyboard's working memory, in about a second, with no menu on the keyboard. It also shows changes that are not saved yet. The Preset Settings are not in that memory: they come from the last normal Get or Send of that slot in this session, otherwise defaults are shown.
+### Get
+- **From memory 1-30** (Ctrl+G opens the list): the keyboard sends a copy of that stored preset, complete with its settings, in about a second. Nothing changes on the keyboard, even if that preset is not the active one.
+- **Active preset** (Ctrl+Shift+G): reads the preset you are playing right now, with the changes not saved yet. Its preset-wide settings are not in the working memory: they come from the last Get or Send of that memory in this session, otherwise defaults are shown.
+- **Wait for the keyboard to send** (or Shift+click on Get): the editor only listens, and you send the preset from the keyboard: GLOBAL > SysEx > Send Program, choose the number (not "All") and press the Value dial. Nothing is sent to the keyboard. Cancel stops waiting.
+- **All 30 memories to a folder** (Get menu): a backup, one .syx per memory, in a new dated folder.
 
-### Writing
-- **Send to Keyboard**: writes the whole preset (controls and Preset Settings) into its slot, shown in Preset Info. The preset that was in that slot is replaced, the app asks for confirmation first. This is permanent.
-- **and load** (the tick next to Send to Keyboard): after sending, the keyboard switches to that slot, so you hear the new version at once. The keyboard keeps playing the old copy until the preset is selected again.
-- **Send live**: writes the controls into the working memory of the active preset, in less than a second. Nothing is saved: selecting a preset or switching off brings back the stored version. To keep it, store it on the keyboard (PRESET, right cursor to "Store Program", Value dial) or use Send to Keyboard. Preset Settings are not sent live. Measured on the MPK249 only.
+### Send
+- **To memory** (Ctrl+Enter): writes the whole preset (controls and settings) into its memory, the number shown next to the name. The preset that was there is replaced, the app asks first. This is permanent.
+- **Autoselect after send** (tick): after sending, the keyboard switches to that memory, so you hear the new version at once. Without it the keyboard keeps playing the old copy until the preset is selected again.
+- **To active preset (not saved)** (Ctrl+Shift+Enter): writes the controls into the preset you are playing, in less than a second. Nothing is saved: selecting a preset or switching off brings back the stored version. To keep it, store it on the keyboard (PRESET, right cursor to "Store Program", Value dial) or use Send > To memory. Preset settings are not sent this way. Measured on the MPK249 only.
 
 ### Which one?
-- Try ideas quickly: Send live, then Get live to read back what you changed on the keyboard.
-- Keep the result: Send to Keyboard (or Save to File for a backup on the computer).
+- Try ideas quickly: Send > To active preset, then Get > Active preset to read back what you changed on the keyboard.
+- Keep the result: Send > To memory (and File > Save for a copy on the computer).
 
 ### Ports
 The MPK2 exchanges presets on its 4th MIDI port (Windows: MIDIIN4 / MIDIOUT4 (MPK249), Mac: MPK249 Remote). On Windows a port can be used by one program at a time: close your DAW or disable that port in it if the editor cannot open it.
 
-## Buttons
+## Menus
 
-### Top bar
-- **Load from File...**: open a .syx file with one preset.
-- **Save to File...**: save the preset in the editor to a .syx file.
-- **Preset Info**: name (up to 8 characters) and slot number (1-30). The slot is where Send to Keyboard writes.
-- **Preset Settings**: keyboard, wheels, pedals, tempo, note repeat and arpeggiator (see the Preset Settings page).
-- **Set Pads**: consecutive notes on the 16 pads of a bank, from a starting note, chromatic or white notes only.
-- **Set MIDI Chn**: one MIDI channel for all knobs, faders, switches or pads of a bank, or of all banks.
-- **Clone Bank**: copy a bank of knobs, faders, switches or pads onto another bank.
-- **Help**: this window (F1).
+### The bar
+- **Get**: see the Get and Send page.
+- **Edit**: the name and memory of the preset (click to change them), **Settings** (see the Preset Settings page) and **Pads & banks**.
+- **Send**: see the Get and Send page.
+- **?**: this window (F1).
+The line at the bottom says what the editor is doing and which MIDI ports it uses.
 
-### MIDI bar
-- **Get from Keyboard**, **Get live**, **Send to Keyboard** with **and load**, **Send live**: see the Get and Send page.
-- **MIDI Ports...**: choose the ports by hand if the keyboard is not found. Auto-detect finds them again.
-- **Diagnostics**: versions, MIDI ports and the last lines of the log. Copy all puts it on the clipboard for a bug report, Detailed log records every MIDI message.
+### File
+- **Open...** (Ctrl+O): open a .syx file with one preset.
+- **Save** (Ctrl+S): save into the file the preset came from; a preset from the keyboard asks for a name.
+- **Save as...** (Ctrl+Shift+S): save to a new .syx file.
+- **Quit** (Ctrl+Q). On the Mac it is in the application menu, and Ctrl is Cmd.
+
+### Get, Send
+The same commands as the Get and Send buttons, plus **All 30 memories to a folder** (backup).
+
+### Edit
+- **Name and memory...**: name (up to 8 characters) and memory (1-30). The memory is where Send > To memory writes.
+- **Preset settings...**: keyboard, wheels, pedals, tempo, note repeat and arpeggiator.
+- **Pad notes...**: consecutive notes on the 16 pads of a bank, from a starting note, chromatic or white notes only.
+- **MIDI channel...**: one MIDI channel for all knobs, faders, switches or pads of a bank, or of all banks.
+- **Copy bank...**: copy a bank of knobs, faders, switches or pads onto another bank.
+
+### Setup
+Things of the whole keyboard and of the editor, not of a preset.
+- **Global settings...**: read and change the keyboard's global settings: apply them until power off, or save them on the keyboard.
+- **Model and firmware...**: which MPK2 is connected, its firmware and serial number.
+- **MIDI ports...**: choose the ports by hand if the keyboard is not found. Auto-detect finds them again.
 - **Align boxes** (F12): if the boxes do not sit on the controls, drag a group (Shift+drag changes the spacing, arrows nudge, + / - box size), S saves, R resets, Esc ends.
+
+### Help
+- **Help** (F1): this window.
+- **Diagnostics and log...**: versions, MIDI ports and the last lines of the log. Copy all puts it on the clipboard for a bug report, Detailed log records every MIDI message.
 
 ### On the picture
 - Click a box to edit that control. Pads show their off colour as fill and their on colour as border.
@@ -98,7 +118,7 @@ Numbers go from 0 to 127. Notes go from C-1 (MIDI note 0) to G9 (127): C4 is MID
 
 ## Preset Settings
 
-Settings that belong to the whole preset. They reach the keyboard only with **Send to Keyboard** (Send live does not send them, and Get live cannot read them). Fields marked (?) sit at their probable place in the preset but are not confirmed on a keyboard yet.
+Settings that belong to the whole preset. They reach the keyboard only with **Send > To memory** (Send > To active preset does not send them, and Get > Active preset cannot read them). Fields marked (?) sit at their probable place in the preset but are not confirmed on a keyboard yet.
 
 ### Keyboard
 - **MIDI channel**: channel of the keys, also used by controls set to Common.
@@ -132,8 +152,9 @@ The MPK249 has no split: the editor shows this page only for MPK261 presets.
 
 ## Troubleshooting
 
-- **The keyboard is not found**: use MIDI Ports... On Windows close other programs that use MIDIIN4 / MIDIOUT4 (Ableton, other editors).
+- **The keyboard is not found**: use Setup > MIDI ports. On Windows close other programs that use MIDIIN4 / MIDIOUT4 (Ableton, other editors).
 - **Send works but the keyboard does not change**: switch the MPK249 off and on again. After an interrupted transfer it can stop applying presets until it is restarted.
-- **Get from Keyboard waits forever**: on the keyboard use GLOBAL > SysEx > Send Program with a single preset number, not All.
-- **Send live does nothing visible**: you are playing another preset than you think, or a preset was selected after the send (that reloads the stored version).
-- **Something else**: open Diagnostics, Copy all, and paste it in an issue on GitHub. The log and the last preset sent and received (last_sent.syx, last_received.syx) are in the log folder.
+- **Get > From memory gets no answer**: check Setup > MIDI ports, or use Get > Wait for the keyboard to send.
+- **Get > Wait for the keyboard to send waits forever**: on the keyboard use GLOBAL > SysEx > Send Program with a single preset number, not All.
+- **Send > To active preset does nothing visible**: you are playing another preset than you think, or a preset was selected after the send (that reloads the stored version).
+- **Something else**: open Help > Diagnostics and log, Copy all, and paste it in an issue on GitHub. The log and the last preset sent and received (last_sent.syx, last_received.syx) are in the log folder.

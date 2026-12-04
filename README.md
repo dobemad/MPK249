@@ -34,9 +34,9 @@ xattr -dr com.apple.quarantine /Applications/mpk249_gui.app
 ## What's new in 2.0
 
 - One source file for Windows and Mac (`mpk249_gui.py`); the old `mpk249_gui_mac.py` is gone.
-- **The keyboard is found automatically** on both systems (Windows: `MIDIIN4/MIDIOUT4 (MPK249)`, Mac: `MPK249 Remote`), also for MPK225 and MPK261. If it is not found, pick the ports in **MIDI Ports...**: your choice is remembered. If you plug the keyboard in after starting the app, it is picked up within a few seconds.
+- **The keyboard is found automatically** on both systems (Windows: `MIDIIN4/MIDIOUT4 (MPK249)`, Mac: `MPK249 Remote`), also for MPK225 and MPK261. If it is not found, pick the ports in **Setup > MIDI ports**: your choice is remembered. If you plug the keyboard in after starting the app, it is picked up within a few seconds.
 - **The boxes always stay on the keyboard picture**: the picture and the boxes are drawn on a single canvas with one scale factor, so the window can be resized freely and looks the same on Windows and Mac, at any screen scaling. The positions are in [layout.json](layout.json), in pixels of `keyboard.jpg`.
-- **Align boxes** (button or F12): if a group of boxes is off on your screen, drag it with the mouse (Shift+drag changes the spacing, arrows nudge it, + / - change the box size) and press S to save. Press R to go back to the original positions.
+- **Align boxes** (Setup menu or F12): if a group of boxes is off on your screen, drag it with the mouse (Shift+drag changes the spacing, arrows nudge it, + / - change the box size) and press S to save. Press R to go back to the original positions.
 - Pads are painted with their **off colour** (fill) and **on colour** (border), and update as soon as you change them.
 - Fixed: "Get from Keyboard" used to send a *write* command (`F0 47 00 24 31 00 01 00 F7`) to the keyboard instead of a dump request. Now it only listens: nothing is sent to the keyboard until you press "Send to Keyboard".
 - "Send to Keyboard" asks for confirmation and tells you which slot (1-30) will be overwritten. Files that are not a single-preset dump are refused.
@@ -51,35 +51,35 @@ Fixed: the preset number you type in the Preset Info dialog (1-30) is now the sa
 
 ## GUI Usage
 
-**Help**: the Help button (or F1) opens a guide to every button and parameter, and resting the mouse on a button or on a field name shows what it does. The same guide is in [docs/HELP.md](docs/HELP.md).
+**Help**: the ? button (or F1) opens a guide to every menu and parameter, and resting the mouse on a button or on a field name shows what it does. The same guide is in [docs/HELP.md](docs/HELP.md).
 
-Plug your keyboard and open the app. The status bar says "Keyboard ready" when the MIDI ports are found.
+Plug your keyboard and open the app. The line at the bottom says "Keyboard ready" when the MIDI ports are found.
 
-To load a preset from the keyboard, click **Get from Keyboard** and pick the preset (1-30): the app asks the keyboard for it, nothing to do on the keyboard. The preset does not need to be the active one. Like Get live, this opens the keyboard's input and output port together for a moment.
+The bar follows the work from left to right: **Get** a preset, **Edit** it, **Send** it. Everything else is in the menus: **File**, **Get**, **Edit**, **Send**, **Setup** and **Help** (on the Mac, in the system menu bar). Two words come back everywhere: a **memory** is one of the 30 presets stored on the keyboard, the **active preset** is the one you are playing right now, with its unsaved changes.
 
-The original Get is still there: **Shift+click** Get from Keyboard, or pick **Listen** at the bottom of its menu. The app only listens (input port only); then on the keyboard go to GLOBAL --> SysEx --> Send Program, pick the preset (not 'All') and push the encoder.
+**Get** (button or menu):
+- **From memory 1-30** (Ctrl+G opens the list): the app asks the keyboard for that stored preset, nothing to do on the keyboard. It does not need to be the active one.
+- **Active preset** (Ctrl+Shift+G): reads the keyboard's working memory, so it also shows changes not yet saved. Name and controls come from the keyboard; the preset-wide settings (channel, octave, arpeggiator...) come from the last Get or Send of that memory, otherwise defaults are used.
+- **Wait for the keyboard to send** (or **Shift+click** on Get): the original Get. The app only listens (input port only); then on the keyboard go to GLOBAL --> SysEx --> Send Program, pick the preset (not 'All') and push the encoder.
+- **All 30 memories to a folder** (Get menu): saves the 30 stored presets as `preset_01.syx` ... `preset_30.syx` in a new dated folder.
 
-Click on any knob, fader, switch, pad or DAW button to edit it. Use the A/B/C and A/B/C/D buttons on the picture to change bank.
+**Edit**: click on any knob, fader, switch, pad or DAW button on the picture to edit it, and use the A/B/C and A/B/C/D buttons on the picture to change bank. In the bar, click the name to change name and memory; **Settings** holds the preset-wide settings; **Pads & banks** sets the pad notes, the MIDI channel of a bank, or copies a bank onto another.
 
-When you are done, click **Send to Keyboard**: the preset is written into the slot shown next to its name (change it in Preset Info).
-With **and load** ticked (the box next to the button, on by default) the keyboard then switches to that slot, so you hear the new version at once.
+**Send** (button or menu):
+- **To memory** (Ctrl+Enter): the preset is written into the memory shown next to its name, after a confirmation. With **Autoselect after send** ticked (on by default) the keyboard then switches to that memory, so you hear the new version at once.
+- **To active preset (not saved)** (Ctrl+Shift+Enter): writes the preset straight into the keyboard's working memory, in less than a second: the active preset changes immediately and nothing is saved. Selecting the preset again on the keyboard, or switching it off, brings back the stored version (to keep it, store it on the keyboard: PRESET, right cursor button to "Store Program", press the Value dial). The preset-wide settings stay those of the active preset.
 
-Presets saved by early versions of this editor can have a blank end table (the last 24 bytes before F7 are zeros instead of `04 00 00 … 04 00 07`). Get and Load warn about it, and Send to Keyboard puts the factory table back before sending.
+Presets saved by early versions of this editor can have a blank end table (the last 24 bytes before F7 are zeros instead of `04 00 00 … 04 00 07`). Get and Open warn about it, and Send > To memory puts the factory table back before sending.
 
-**Send live** writes the preset straight into the keyboard's working memory, in less than a second: the active preset changes immediately and nothing is saved. Selecting the preset again on the keyboard, or switching it off, brings back the stored version (to keep the live version, store it on the keyboard: PRESET, right cursor button to "Store Program", press the Value dial). The preset-wide settings (keyboard channel, octave, transpose, arpeggiator...) stay those of the active preset.
+**File**: Open, Save (back into the file the preset came from), Save as, Quit. On the Mac the shortcuts use Cmd instead of Ctrl.
 
-**Get live** reads the preset that is active on the keyboard, without going through GLOBAL > SysEx: it reads the keyboard's working memory, so it also shows changes not yet saved. Name and controls come from the keyboard; the preset-wide settings (channel, octave, arpeggiator...) come from the last normal Get or Send of that slot, until a normal Get of that slot defaults are used for them. On Windows this is the only function that opens the keyboard's input and output port together (for less than a second).
-Reload your preset on the keyboard to see the actual changes.
-
-**Keyboard...** asks the keyboard directly, with nothing to do on the keyboard itself:
-- **Identify**: model, firmware version and serial number. Firmware older than 1.02 gets a warning: on Apple Silicon Macs (M1/M2...) such keyboards work only through a powered USB hub, and Akai's 1.02 update fixes it.
-- **Get this preset**: same as Get from Keyboard.
-- **Back up all 30...**: saves the 30 stored presets as `preset_01.syx` ... `preset_30.syx` in a new dated folder.
+**Setup**: things of the whole keyboard, not of a preset.
 - **Global settings**: pad sensitivity, curve and threshold, keyboard curve, gain and key sensitivity, common channel, clock source, tap average, tempo LED, note display, transport to DIN and contrast. **Apply** changes them until the keyboard is switched off; **Apply and save on keyboard** keeps them.
+- **Model and firmware**: model, firmware version and serial number, read only when you ask. Firmware older than 1.02 gets a warning: on Apple Silicon Macs (M1/M2...) such keyboards work only through a powered USB hub, and Akai's 1.02 update fixes it.
+- **MIDI ports**: pick the ports by hand if the keyboard is not found.
+- **Align boxes** (F12).
 
-Like Get live, these open the keyboard's input and output port together, only for the exchange.
-
-You can also load/save presets to your computer (.syx files).
+Get > From memory, Get > Active preset, the backup, Global settings and Model and firmware open the keyboard's input and output port together, only for the exchange.
 
 On Windows a MIDI port can be used by one program at a time: if the app says it cannot open the port, close Ableton (or disable `MIDIIN4/MIDIOUT4 (MPK249)` in its MIDI preferences) and try again.
 
@@ -107,14 +107,14 @@ Set all parameters for the 4 daw buttons
 
 Bulk functions (midi channels, note settings, etc.)
 
-**Preset Settings**: keyboard (channel, octave, transpose, MIDI to DIN), transport type, pitch bend, mod wheel, expression pedal, footswitches 1 and 2, tempo, note repeat, arpeggiator (type, range, gate, swing, pattern). Keyboard split is shown only for the MPK261: an MPK249 ignores it. Fields marked "(?)" sit at their probable place in the preset but are not yet confirmed on a keyboard. These settings reach the keyboard with **Send to Keyboard** (Send live only sends the controls).
+**Preset Settings**: keyboard (channel, octave, transpose, MIDI to DIN), transport type, pitch bend, mod wheel, expression pedal, footswitches 1 and 2, tempo, note repeat, arpeggiator (type, range, gate, swing, pattern). Keyboard split is shown only for the MPK261: an MPK249 ignores it. Fields marked "(?)" sit at their probable place in the preset but are not yet confirmed on a keyboard. These settings reach the keyboard with **Send > To memory** (Send > To active preset only sends the controls).
 
 In the control editors, only the fields used by the selected **Type** can be edited (e.g. a Keystroke switch only uses Key 1 and Key 2); the others are greyed out and left unchanged, as in the parameter tables of the MPK249 User Guide.
 
 
 ## Troubleshooting
 
-Click **Diagnostics** in the app: it shows the app and library versions, the MIDI ports, and the last lines of the log.
+Open **Help > Diagnostics and log** in the app: it shows the app and library versions, the MIDI ports, and the last lines of the log.
 **Copy all** puts everything on the clipboard, ready to paste in an issue; **Open log folder** opens the folder with the log file.
 Tick **Detailed log (debug)** to record every MIDI chunk and mouse/redraw event (the choice is remembered).
 
@@ -163,7 +163,7 @@ def get_model(self):
         return {0x24:"MPK249", 0x25:"MPK261", 0x23:"MPK225"}.get(self.sysex_data[3], "Unknown")
 ```
 
-The MIDI ports of MPK225, MPK249 and MPK261 are found automatically on Windows and Mac. If yours has different port names, choose them in **MIDI Ports...**.
+The MIDI ports of MPK225, MPK249 and MPK261 are found automatically on Windows and Mac. If yours has different port names, choose them in **Setup > MIDI ports**.
 
 ### Works that made this possible:
 These guys are the real heroes:
