@@ -220,3 +220,13 @@ see command line help
 
 This project is released under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)).
 The MPK249 Layouts plugin is built with [JUCE](https://juce.com), which may be used in open-source projects under the AGPLv3.
+
+### Trademarks and third-party parts
+
+This is an independent community project, not affiliated with or endorsed by Akai
+Professional, inMusic, Ableton, Steinberg or Apple. Akai, MPK and MPK249 are trademarks of
+inMusic Brands; Ableton and Live of Ableton AG; VST is a registered trademark of Steinberg
+Media Technologies GmbH; Audio Units of Apple Inc. The names are used only to say what the
+software works with. The SysEx commands were found by testing a keyboard we own, for
+interoperability; no Akai firmware or software is included.
+

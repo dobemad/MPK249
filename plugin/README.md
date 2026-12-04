@@ -128,3 +128,13 @@ JUCE and is checked against the Python editor by `tests/core_test.cpp`.
 ## License
 
 AGPLv3, like the rest of the repository (see [../LICENSE](../LICENSE)). JUCE is used under its AGPLv3 open-source option.
+
+### Trademarks and third-party parts
+
+This is an independent community project, not affiliated with or endorsed by Akai
+Professional, inMusic, Ableton, Steinberg or Apple. Akai, MPK and MPK249 are trademarks of
+inMusic Brands; Ableton and Live of Ableton AG; VST is a registered trademark of Steinberg
+Media Technologies GmbH; Audio Units of Apple Inc. The names are used only to say what the
+software works with. The SysEx commands were found by testing a keyboard we own, for
+interoperability; no Akai firmware or software is included.
+
