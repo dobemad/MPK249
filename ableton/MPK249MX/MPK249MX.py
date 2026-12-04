@@ -50,9 +50,10 @@ SIMPLE_RECORD = True            # False: REC works as before (fire the highlight
 # knobs B/C = pan of tracks 1-16, switches = arm tracks 1-24.
 #   Knobs A   (USB A1): parameters of the selected device (a rack: macros 1-8)
 #   Knobs B   (USB A2): macros 9-16 of the rack (other devices: parameters 9-16)
-#   Knobs C   (USB A3): selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; 5-8 free
+#   Knobs C   (USB A3): selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; Live's scale: 5 root, 6 scale; 7-8 free
 #   Faders A / B / C: volume / send A / send B of tracks 1-8
-#   Switches A (USB A2): select track 1-8 (the selected MIDI track is armed: ARM_FOLLOWS_SELECTION)
+#   Switches A (USB A2): select track 1-8 (the selected MIDI track is armed: ARM_FOLLOWS_SELECTION);
+#                        press again on the selected track = arm on / off
 #   Switches B (USB A3): mute tracks 1-8
 #   Switches C (USB A4): 17 Undo, 18 Quantize, 19 Duplicate loop, 20 Metronome, 21 Scale on the keys,
 #                        22 recording length, 23 / 24 preset - / +
@@ -503,6 +504,10 @@ class MPK249MX(ControlSurface):
         self._mx_macro_knobs = encoders[0:8]          # knobs B: macros 9-16
         self._mx_groove_knob = encoders[11]            # knob C4: groove amount
         self._mx_groove_knob.add_value_listener(self._mx_on_groove)
+        self._mx_root_knob, self._mx_scale_knob = encoders[12], encoders[13]   # knobs C5 / C6
+        self._mx_root_knob.add_value_listener(self._mx_on_root)
+        self._mx_scale_knob.add_value_listener(self._mx_on_scale_name)
+        self._mx_knob_sum = {}
         self._mx_select_buttons = [ButtonElement(False, MIDI_CC_TYPE, SELECT_CHANNEL, 32 + i, name='Select_%d' % (i + 1)) for i in range(8)]
         self._mx_mute_buttons = [ButtonElement(True, MIDI_CC_TYPE, MUTE_CHANNEL, 32 + i, name='Mute_%d' % (i + 1)) for i in range(8)]
         for button in self._mx_select_buttons:
@@ -538,13 +543,63 @@ class MPK249MX(ControlSurface):
         percent = int(round(song.groove_amount * 100))
         self._mx_say('Groove amount %d%%' % percent, 'Groov%3d' % percent)
 
+    NOTE_NAMES = ('C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B')
+    SCALES = ('Major', 'Minor', 'Dorian', 'Mixolydian', 'Lydian', 'Phrygian', 'Locrian',
+              'Harmonic Minor', 'Melodic Minor', 'Major Pentatonic', 'Minor Pentatonic', 'Minor Blues')
+    KNOB_STEP = 6   # relative ticks for one step of root / scale
+
+    def _mx_knob_steps(self, key, value):
+        # Relative knob -> whole steps, so one click of the knob does not jump a whole scale.
+        total = self._mx_knob_sum.get(key, 0) + (value if value < 64 else value - 128)
+        steps = int(total / self.KNOB_STEP)
+        self._mx_knob_sum[key] = total - steps * self.KNOB_STEP
+        return steps
+
+    def _mx_show_scale(self):
+        song = self.song()
+        root = self.NOTE_NAMES[song.root_note % 12]
+        self._mx_say('Scale: %s %s' % (root, song.scale_name), ('%s %s' % (root, song.scale_name))[:8])
+
+    def _mx_on_root(self, value):
+        steps = self._mx_knob_steps('root', value)
+        if steps:
+            song = self.song()
+            song.root_note = (song.root_note + steps) % 12
+            song.scale_mode = True
+            self._mx_show_scale()
+
+    def _mx_on_scale_name(self, value):
+        steps = self._mx_knob_steps('scale', value)
+        if not steps:
+            return
+        song = self.song()
+        names = list(self.SCALES)
+        index = names.index(song.scale_name) if song.scale_name in names else -1
+        for _ in range(len(names)):
+            index = (index + (1 if steps > 0 else -1)) % len(names)
+            try:
+                song.scale_name = names[index]
+                break
+            except Exception:
+                self.log_message('MPK249MX scale: Live does not know the scale %r' % names[index])
+        song.scale_mode = True
+        self._mx_show_scale()
+
     def _mx_on_select(self, value, sender):
         # The switches of bank A are Toggle in LiveSuit: every message is a press.
         # Selecting the same track again does nothing, so Momentary works too.
+        # Press again on the selected track: arm on / off.
         tracks = self.get_all_tracks(only_visible=True)
         index = self._mx_select_buttons.index(sender)
-        if index < len(tracks) and self.song().view.selected_track != tracks[index]:
-            self.song().view.selected_track = tracks[index]
+        if index >= len(tracks):
+            return
+        track = tracks[index]
+        if self.song().view.selected_track != track:
+            self.song().view.selected_track = track
+        elif track.can_be_armed:
+            track.arm = not track.arm
+            self._mx_auto_armed.discard(track)    # your choice: not undone when you move away
+            self._mx_say('%s %s' % (track.name, 'armed' if track.arm else 'not armed'), 'Arm %s' % ('on' if track.arm else 'off'))
 
     def _mx_on_mute(self, value, sender):
         if not value:
@@ -568,6 +623,7 @@ class MPK249MX(ControlSurface):
             if track.can_be_armed and getattr(track, 'has_midi_input', False) and not track.arm:
                 track.arm = True
                 self._mx_auto_armed.add(track)
+                self.log_message('MPK249MX arm follows selection: armed %s' % track.name)
         except Exception:
             self.log_message('MPK249MX arm: %s' % traceback.format_exc())
 
@@ -820,6 +876,8 @@ class MPK249MX(ControlSurface):
         if TRACK_MAP:
             self.song().remove_appointed_device_listener(self._mx_on_device_changed)
             self._mx_groove_knob.remove_value_listener(self._mx_on_groove)
+            self._mx_root_knob.remove_value_listener(self._mx_on_root)
+            self._mx_scale_knob.remove_value_listener(self._mx_on_scale_name)
             for button in self._mx_select_buttons:
                 button.remove_value_listener(self._mx_on_select)
             for button in self._mx_mute_buttons:
