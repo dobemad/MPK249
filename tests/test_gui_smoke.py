@@ -166,6 +166,7 @@ def test_preset_settings_and_type_fields(app):
         assert (w.winfo_width(), w.winfo_height()) == size, name
         assert w.pages[name].winfo_ismapped()
     w.show_page(w.TABS[0][0]); pump(app, 0.2)
+    assert "Split" not in w.pages and "split" not in w.rows   # MPK249: no split
     f, _label, widget = w.rows["mw_cc"]
     widget.delete(0, "end"); widget.insert(0, "7")
     w.rows["fs1_type"][2].set("Sustain"); w.update_states()
