@@ -1,0 +1,106 @@
+#pragma once
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "PluginProcessor.h"
+#include "PresetEditor.h"
+
+// Pad scales: tonic, scale, octave, bank and colours, with a preview of the 4x4 pads.
+class ScalePanel : public juce::Component
+{
+public:
+    explicit ScalePanel (MPKLayoutsProcessor&);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void store();
+    MPKLayoutsProcessor& proc;
+    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, rootColLabel, scaleColLabel, onColLabel, keysNote;
+    juce::ComboBox root, scale, octave, bank, rootCol, scaleCol, onCol;
+    juce::ToggleButton colours { "Colour the pads (root / other notes)" }, afterLayout { "Add the scale to every layout sent" };
+    juce::TextButton send { "Send scale to pads" };
+    juce::Rectangle<int> preview;
+};
+
+// Arpeggiator: a 16-step grid (click to switch a step on or off), type, division, range,
+// gate, swing. Every change goes straight into the keyboard's RAM.
+class ArpPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit ArpPanel (MPKLayoutsProcessor&);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+
+private:
+    void timerCallback() override;
+    void store();                                // controls -> processor (and keyboard)
+    int stepAt (juce::Point<int>) const;         // -1 = none
+    MPKLayoutsProcessor& proc;
+    mpk::Arp arp;
+    juce::Rectangle<int> grid;
+    int dragValue = -1;                          // while dragging over steps: 1 = turning on, 0 = off
+    int lastDragStep = -1;
+    juce::Label typeLabel, divisionLabel, rangeLabel, lengthLabel, gateLabel, swingLabel, note, tempoInfo;
+    juce::ComboBox type, division, range;
+    juce::Slider length, gate, swing;
+    juce::ToggleButton pattern { "Step pattern on (off: every step plays)" },
+                      afterLayout { "Add the arpeggiator to every layout sent" },
+                      tempo { "Keyboard tempo follows the DAW (clock Internal: the arp runs without the transport)" };
+    juce::TextButton send { "Send to keyboard" };
+};
+
+class MPKLayoutsEditor : public juce::AudioProcessorEditor,
+                         private juce::ListBoxModel,
+                         private juce::Timer
+{
+public:
+    explicit MPKLayoutsEditor (MPKLayoutsProcessor&);
+    ~MPKLayoutsEditor() override;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    int getNumRows() override;
+    void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool selected) override;
+    void selectedRowsChanged (int) override;
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override;
+    void timerCallback() override;
+
+    void refresh();
+    void fillPorts();
+    void addFiles();
+    void addStored();
+    void removeSelected();
+    void move (int delta);
+    void storeSelectedFields();
+    void installAbletonScript();
+    void chooseRemoteScriptsFolder();
+    void writeAbletonScript (juce::File remoteScripts);
+
+    MPKLayoutsProcessor& proc;
+    juce::Array<Layout> layouts;
+    std::unique_ptr<juce::FileChooser> chooser;
+
+    void showTab (int);
+    juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, arpTab { "Arp" }, helpTab { "Help" };
+    ScalePanel scalePanel;
+    ArpPanel arpPanel;
+    PresetEditorPanel editPanel;
+    juce::TextEditor helpText;
+    int tab = 0;
+    bool midiOptions = true;
+
+    juce::Label title, portLabel, labelLabel, displayLabel, status, help;
+    juce::ComboBox portBox, channelBox, ccBox;
+    juce::TextButton refreshPorts { "Refresh" }, addFile { "Add preset files..." }, addSlot { "Add stored preset..." },
+                     remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },
+                     editable { "Make editable" }, installScript { "Install Ableton script..." };
+    juce::ToggleButton pcToggle { "Program Change selects layout" }, loadToggle { "Send the layout when the project opens" },
+                      paramToggle { "Ableton script link: knob you turn on the screen, clip colours on pad bank D" };
+    juce::TextEditor labelEdit, displayEdit;
+    juce::ListBox list { "Layouts", this };
+    juce::StringArray portNames;
+    int shownApplied = -1;
+    juce::String shownStatus;
+};

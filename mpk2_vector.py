@@ -1,5 +1,5 @@
 # File: mpk2_vector.py
-"""Vector drawing of the MPK249, used instead of the photo.
+"""Vector drawing of the MPK249 (the app shows no photo of the product).
 
 Every shape is given in pixels of the original keyboard picture (the same
 coordinates as layout.json), so the GUI draws it with the same single scale
@@ -17,13 +17,17 @@ Shapes are tuples:
   ("text",  x, y, text, size, colour, anchor, bold)
 """
 
+import math
+
 BODY = "#161616"
 BODY_EDGE = "#3c3c3c"
 PANEL = "#202020"
 PANEL_EDGE = "#333333"
 LABEL = "#9a9a9a"
+KEY_LABEL = "#e0e0e0"         # white print next to the knobs, faders and switches
 ACCENT = "#c41e24"            # the red print of the real keyboard
 BUTTON = "#7d7d7d"
+ARP_DIVISIONS = ("1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T")   # red band under S1-S8
 BUTTON_LIT = "#f2b51c"        # amber button LEDs
 SLOT = "#0b0b0b"
 WHITE_KEY = "#f4f4f2"
@@ -76,10 +80,8 @@ def left_section(out, layout):
         out.append(("round", x - 4, 200, x + 28, 304, 8, SLOT, PANEL_EDGE, 1))
         out.append(("round", x + 1, 208, x + 23, 296, 9, "#2b2b2b", "#454545", 1))
         out.append(("line", [x + 3, 252, x + 21, 252], "#4c4c4c", 2))
-    out.append(("text", 80, 160, "AKAI", 15, ACCENT, "w", True))
-    out.append(("text", 80, 177, "PROFESSIONAL", 6.5, ACCENT, "w", True))
-    out.append(("text", 80, 328, "MPK", 19, "#e6e6e6", "w", True))
-    out.append(("text", 131, 328, "249", 19, ACCENT, "w", True))
+    # Model name only, in a plain font: no maker's logo or lettering.
+    out.append(("text", 80, 328, "MPK249", 19, "#e6e6e6", "w", True))
 
     # DAW control: a square pad behind the five buttons.
     bx1, by1, bx2, by2 = _bbox(layout.boxes("daw"))
@@ -151,32 +153,44 @@ def centre_section(out, layout):
 
 def mixer_section(out, layout):
     knobs, faders, switches = layout.boxes("knobs"), layout.boxes("faders"), layout.boxes("switches")
-    # Columns with thin red separators, like the real panel.
     fx1, fy1, fx2, fy2 = _bbox(faders)
     sx1, sy1, sx2, sy2 = _bbox(switches)
     kx1, ky1, kx2, ky2 = _bbox(knobs)
     left = min(fx1, sx1, kx1) - 12
     right = max(fx2, sx2, kx2) + 12
+    # Frame around the knob row, thin red lines between the columns (from under the knobs
+    # down to the switches), like the printed panel.
     out.append(("round", left, ky1 - 8, right, ky2 + 8, 5, "", PANEL_EDGE, 1))
     for (_, ax, *_), (_, bx, *_ ) in zip(faders, faders[1:]):
         mid = (ax + bx) / 2 + faders[0][3] / 2
-        out.append(("line", [mid, fy1 - 8, mid, fy2 + 4], "#4a1012", 1))
-    out.append(("rect", left, sy2 + 8, right, sy2 + 15, ACCENT, "", 0))
+        out.append(("line", [mid, ky2 + 14, mid, sy2 + 8], "#5a1416", 1))
+    # Red band under the switches: the arpeggiator's time division of each switch
+    # (with TIME DIV held, S1-S8 pick it on the fly), as printed on the real panel.
+    out.append(("round", left, sy2 + 13, right, sy2 + 22, 3, ACCENT, "", 0))
 
     for i, x, y, w, h in knobs:
-        cx, cy, r = x + w / 2, y + h / 2, max(w, h) / 2 + 4
-        out.append(("oval", cx - r, cy - r, cx + r, cy + r, "#0a0a0a", "#4d4d4d", 1))
-        out.append(("text", cx, cy + r + 6, f"K{i + 1}", 5.5, LABEL, "center", False))
+        cx, cy, r = x + w / 2, y + h / 2, max(w, h) / 2
+        # Knurled black knob: outer ring with grip lines, white pointer at the top.
+        out.append(("oval", cx - r - 5, cy - r - 5, cx + r + 5, cy + r + 5, "#050505", "#3a3a3a", 1))
+        for t in range(24):
+            a = t * math.pi * 2 / 24
+            ca, sa = math.cos(a), math.sin(a)
+            out.append(("line", [cx + ca * (r + 1.5), cy + sa * (r + 1.5), cx + ca * (r + 4.5), cy + sa * (r + 4.5)], "#262626", 1))
+        out.append(("line", [cx, cy - r - 5, cx, cy - r + 1], "#f0f0f0", 2))
+        out.append(("text", cx, cy + r + 12, f"K{i + 1}", 6.5, KEY_LABEL, "center", True))
     for i, x, y, w, h in faders:
         cx = x + w / 2
         out.append(("rect", cx - 1.5, y + 2, cx + 1.5, y + h - 2, SLOT, "#3a3a3a", 1))
-        for t in range(9):                         # scale ticks
+        for t in range(9):                         # scale ticks on both sides, longer in the middle
             ty = y + 4 + t * (h - 8) / 8
-            out.append(("line", [x + w + 2, ty, x + w + 6, ty], "#555555", 1))
-        out.append(("text", cx, y + h + 8, f"F{i + 1}", 5.5, LABEL, "center", False))
+            ln = 7 if t == 4 else 5
+            out.append(("line", [x - 2 - ln, ty, x - 2, ty], "#d0d0d0", 1))
+            out.append(("line", [x + w + 2, ty, x + w + 2 + ln, ty], "#d0d0d0", 1))
+        out.append(("text", cx, y + h + 9, f"F{i + 1}", 6.5, KEY_LABEL, "center", True))
     for i, x, y, w, h in switches:
-        out.append(("round", x - 2, y - 2, x + w + 2, y + h + 2, 3, BUTTON_LIT, "#000000", 1))
-        out.append(("text", x + w / 2, y + h + 7.5, f"S{i + 1}", 5, "#ffffff", "center", True))
+        out.append(("round", x - 2, y - 2, x + w + 2, y + h + 2, 3, "#9a9a9a", "#000000", 1))
+        out.append(("text", x + w / 2, y + h + 7, f"S{i + 1}", 6, KEY_LABEL, "center", True))
+        out.append(("text", x + w / 2, y + h + 17.5, ARP_DIVISIONS[i], 6, "#ffffff", "center", True))
 
 
 def shapes(layout):

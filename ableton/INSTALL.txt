@@ -1,0 +1,26 @@
+MPK249MX - Ableton Live Remote Script for the Akai MPK249
+==========================================================
+
+Only for Ableton Live users. Other DAWs do not need it.
+
+Easiest way: open the MPK249 Layouts plugin, Layouts tab, and press
+"Install Ableton script...". It copies the script for you.
+
+By hand:
+
+1. Copy the MPK249MX folder into the Remote Scripts folder of your User Library:
+   - Windows: Documents\Ableton\User Library\Remote Scripts
+   - macOS:   ~/Music/Ableton/User Library/Remote Scripts
+   (Create "Remote Scripts" if it is not there. If you moved the User Library,
+   Live shows where it is in Settings > Library > Location of User Library.)
+2. Restart Live.
+3. Settings (Preferences) > Link, Tempo & MIDI: in a free Control Surface row
+   choose MPK249MX, Input: MPK249, Output: MPK249 (the first MPK249 port).
+   Leave the MPK249 port 4 to the MPK249 Layouts plugin.
+4. Optional: put the MPK249 Layouts plugin on a track and turn on
+   "Ableton script link" to see the knob you turn on the keyboard screen and
+   the clip colours on pad bank D.
+
+Based on the MPK261MX script by maxcloutier13
+(https://github.com/maxcloutier13/AbletonLive10_MPK261_MIDIRemoteScript),
+much modified for the MPK249. Not affiliated with Akai Professional or Ableton.

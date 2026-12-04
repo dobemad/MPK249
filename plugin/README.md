@@ -1,0 +1,169 @@
+# MPK249 Layouts (VST3 / AU plugin)
+
+A plugin that keeps a list of Akai MPK249 layouts **inside your DAW project** and puts
+them on the keyboard when the song asks for it: knobs, faders, switches, pads, pad
+colours and the name on the screen. No extra app and no virtual MIDI port needed.
+
+## What it does
+
+- **Layout N** goes on the keyboard when:
+  - the plugin's **Layout** parameter becomes N (automation, Session clip envelopes,
+    a mapped knob, Push...);
+  - a **Program Change N** reaches the plugin (where the DAW passes it to plugins);
+  - optionally a chosen **CC** has value N.
+
+  The VST3 version receives no CC or Program Change (VST3 delivers them only as hidden
+  parameters, and those would hide the plugin's own parameters from Ableton's Remote
+  Scripts): use the Layout parameter there. The AU and Standalone versions get both.
+- Two kinds of layout:
+  - **live**: a preset file (.syx, one preset, as saved by the editor or by the keyboard's
+    *Send Program*) is written into the RAM of the keyboard's active preset. Instant,
+    nothing saved on the keyboard. You can give it its own 8-character screen name.
+  - **stored preset**: one of the keyboard's 30 presets becomes the active one.
+- The preset files are stored in the project: send the project to a friend and the
+  layouts travel with it.
+- **Send the layout when the project opens**: open the set and the keyboard is ready.
+
+## Pad scales
+
+The **Pad scales** tab puts a scale on the pads: root, scale (major, minors, modes,
+pentatonics, blues, chromatic), lowest octave, one bank or all four (the scale goes on
+from bank A to D), and colours: the root notes in one colour, the other notes in another.
+A preview shows the 16 pads. **Send scale to pads** writes it into the active preset's RAM
+(instant, not saved). Tick *Add the scale to every layout sent* to keep the scale when
+you change layout.
+
+Only the pads: the keyboard does not let a preset remap its keys. For the keys use your
+DAW's scale tool (in Live, the Scale MIDI effect). Note names follow the editor app:
+C4 = 60 (Ableton calls the same note C3).
+
+## Edit tab: the preset editor
+
+Pick a live layout, click a pad, knob, fader, switch or DAW button on the drawing and change
+its fields (type, channel, CC, note, colours, mode...). A-D change the pad bank, A-C the
+control bank. With **Keyboard follows the edits** each change goes to the keyboard at once:
+only the changed byte, so it is instant. **New layout** starts from a template (Ableton +
+MPK249MX script, or Generic, a plain MIDI CC layout) or copies the current layout;
+**Save as .syx** writes a preset file for the editor app or a keyboard slot. Stored presets
+can't be edited (the plugin has no copy of them). The **Help** tab explains every option and
+lists the CCs the MPK249MX script uses.
+
+## Arp tab: the arpeggiator
+
+A 16-step grid for the keyboard's arpeggiator pattern (click or drag to switch steps on or
+off), plus type, division, range, gate and swing. Every change goes straight into the
+active preset's RAM (not saved). "Keyboard tempo follows the DAW" switches the keyboard's
+clock to Internal and writes the host tempo whenever it changes, so the arpeggiator runs
+with the transport stopped too (in time, but not locked to the bar). The addresses come
+from the MPK261 map and were checked against an MPK249's RAM.
+
+## Install
+
+Download the zip for your system from the latest run of the *Build the MPK249 Layouts
+plugin* workflow (Actions tab) and copy:
+
+| | Windows | macOS |
+| --- | --- | --- |
+| VST3 | `MPK249 Layouts.vst3` to `C:\Program Files\Common Files\VST3` | to `~/Library/Audio/Plug-Ins/VST3` |
+| AU (Logic, MainStage, GarageBand) | - | `MPK249 Layouts.component` to `~/Library/Audio/Plug-Ins/Components` |
+
+The plugin is not signed. On macOS, if the DAW refuses it, run once in Terminal:
+`xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"MPK249 Layouts.vst3"`
+(and the same for the `.component`).
+
+## Important: the keyboard's 4th port
+
+The plugin talks to the keyboard on its SysEx port (Windows `MIDIOUT4 (MPK249)`, macOS
+`MPK249 Remote`). It opens it only for the fraction of a second it needs, then closes it.
+
+**On Windows a MIDI port can be used by one program at a time**: in your DAW's MIDI
+preferences turn the MPK249's `MIDIIN4` / `MIDIOUT4` ports **off** (the keys, knobs and
+pads use ports 1-3, which stay on). Close the editor app while you play, or the plugin
+cannot open the port. On macOS ports are shared, nothing to do.
+
+## Ableton Live
+
+Two versions come in the same download:
+
+- **MPK249 Layouts FX** (audio effect): put it after the synth on the synth's own track, no
+  rack needed. It passes the audio through untouched. This is the easiest way with Live.
+- **MPK249 Layouts** (instrument, makes no sound): on its own MIDI track, or next to a synth
+  in an Instrument Rack. In other DAWs (and as AU) it can also change layout on Program Change / CC.
+
+1. Put **MPK249 Layouts FX** after your synth (or **MPK249 Layouts** on a MIDI track).
+2. Open it, add the layouts (*Add preset files...* / *Add stored preset...*), give them
+   names. The number on the left is the layout number.
+3. Change layout per scene: in each scene put a clip on that track and, in the clip's
+   *Envelopes*, choose *MPK249 Layouts > Layout* and draw the value (for example 3).
+   In Arrangement view, automate the **Layout** parameter.
+4. Or map the Layout parameter to a control of your choice (Configure, then MIDI Map).
+5. **Follow the selected track**: with the MPK249MX Remote Script ([../ableton](../ableton/README.md);
+   the **Install Ableton script...** button in the Layouts tab copies it into Live's User Library),
+   selecting a track that holds the plugin puts that track's layout on the keyboard.
+   Put one instance on each track that needs its own layout and set its Layout parameter.
+
+The **Send now** parameter sends the current layout again when it goes from off to on:
+map it to a button if you want to restore the layout by hand.
+
+### Parameter display (experimental)
+
+The MPK249MX script watches the parameter that each knob and fader controls. When you
+turn one, Live's status bar shows "device | parameter: value", and the script sends the
+same to the plugin (UDP on 127.0.0.1:47249, this computer only). The plugin writes it on
+the keyboard's screen in place of the preset name: 5 letters of the name and the value
+0-127, e.g. "Fltr1 64". After 1.5 s without changes it puts the layout's name back. One
+plugin anywhere in the set is enough; switch it off with "Ableton script link". Whether the screen updates at once after a RAM write is still to be
+checked: `tools/mpk249_display_test.py` tests it without Live.
+
+### Clip grid on pad bank D (experimental)
+
+With the LiveSuit template, pad bank D (pads 49-64, notes C4..D6 on USB A5) is a 4x4
+clip launcher: the pads fire the clips of 4 tracks x 4 scenes starting at the selected
+track and scene (top row = selected scene). The script sends the clip colours to the
+plugin, which writes them in the pads' RAM: empty slot off, clip in its colour (nearest of
+the 16 pad colours), playing clip blinking. Bank A stays the Drum Rack.
+
+## Other hosts
+
+- **Bitwig, Reaper, Cubase, Logic, Studio One**: automate the Layout parameter, or send
+  a Program Change to the track.
+- **MainStage**: put the plugin in each patch with its layout; or one instance at concert
+  level and set its Layout parameter from each patch.
+- **Gig Performer**: one instance in the global rackspace, set its Layout parameter
+  from each rackspace (or send it a Program Change).
+
+## Build from source
+
+```
+cmake -S plugin -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+JUCE 8 is downloaded by CMake. The protocol code (`Source/MpkCore.*`) does not need
+JUCE and is checked against the Python editor by `tests/core_test.cpp`.
+
+## Not yet
+
+- Following the selected track in other DAWs than Live.
+- The keyboard-wide part of a preset (keyboard zones, arpeggiator, transport) is not
+  changed by a live layout.
+- Live layouts have been measured on the MPK249 only.
+
+## License
+
+AGPLv3, like the rest of the repository (see [../LICENSE](../LICENSE)). JUCE is used under its AGPLv3 open-source option.
+
+### Trademarks and third-party parts
+
+This is an independent community project, not affiliated with or endorsed by Akai
+Professional, inMusic, Ableton, Steinberg or Apple. Akai, MPK and MPK249 are trademarks of
+inMusic Brands; Ableton and Live of Ableton AG; VST is a registered trademark of Steinberg
+Media Technologies GmbH; Audio Units of Apple Inc. The names are used only to say what the
+software works with. The SysEx commands were found by testing a keyboard we own, for
+interoperability; no Akai firmware or software is included.
+
+The Ableton Remote Script in `ableton/MPK249MX` is based on the MPK261MX script by
+[maxcloutier13](https://github.com/maxcloutier13/AbletonLive10_MPK261_MIDIRemoteScript)
+and was much modified for the MPK249. The app and the plugin draw the keyboard as
+vector graphics: no Akai photos or logos are used.
+

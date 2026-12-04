@@ -26,8 +26,7 @@ APP_VERSION = _app_version()
 a = Analysis(
     [os.path.join(ROOT, 'mpk249_gui.py')],
     pathex=[ROOT],
-    datas=[(os.path.join(ROOT, 'keyboard.jpg'), '.'),
-           (os.path.join(ROOT, 'layout.json'), '.')] + collect_data_files('customtkinter'),
+    datas=[(os.path.join(ROOT, 'layout.json'), '.')] + collect_data_files('customtkinter'),
     hiddenimports=['rtmidi', 'PIL.ImageTk', 'PIL._tkinter_finder'],
 )
 pyz = PYZ(a.pure)
@@ -37,12 +36,13 @@ if sys.platform == 'darwin':
     # Apple Silicon needs at least macOS 11; Intel builds from python.org run on 10.13+.
     MIN_MACOS = '11.0' if TARGET_ARCH == 'arm64' else '10.13'
     exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='mpk249_gui',
-              console=False, target_arch=TARGET_ARCH)
+              console=False, target_arch=TARGET_ARCH, icon=os.path.join(SPECPATH, 'icon.icns'))
     coll = COLLECT(exe, a.binaries, a.datas, name='mpk249_gui')
     app = BUNDLE(
         coll,
         name='mpk249_gui.app',
         bundle_identifier='com.dobemad.mpk249editor',
+        icon=os.path.join(SPECPATH, 'icon.icns'),
         version=APP_VERSION,
         info_plist={
             'CFBundleDisplayName': 'MPK249 Visual Editor',
@@ -53,4 +53,4 @@ if sys.platform == 'darwin':
     )
 else:
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name='MPK249_Visual_Editor',
-              console=False, upx=False)
+              console=False, upx=False, icon=os.path.join(SPECPATH, 'icon.ico'))
