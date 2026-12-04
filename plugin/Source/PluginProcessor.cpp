@@ -86,7 +86,16 @@ void MPKLayoutsProcessor::parameterChanged (const juce::String& id, float value)
     {
         if (value > 0.5f)
         {
-            sender.request (juce::roundToInt (params.getRawParameterValue ("layout")->load()), "Send now, track " + getTrackName());
+            int index = juce::roundToInt (params.getRawParameterValue ("layout")->load());
+            if (index <= 0)   // no layout chosen yet (Layout parameter 0): use the first one in the list
+            {
+                const juce::ScopedLock sl (layoutLock);
+                index = layouts.isEmpty() ? 0 : 1;
+            }
+            if (index > 0)
+                sender.request (index, "Send now, track " + getTrackName());
+            else
+                LayoutSender::writeLog ("Send now on track " + getTrackName() + ": the layout list is empty");
             resendTempo();   // also when the layout is skipped: the tempo may have been changed on the keyboard
         }
         return;

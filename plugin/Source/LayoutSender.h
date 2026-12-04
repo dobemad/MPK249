@@ -44,6 +44,8 @@ public:
     juce::String getPortName() const;
 
     juce::String getStatus() const;
+    // One line in <user app data>/MPK249 Layouts/log.txt.
+    static void writeLog (const juce::String& line);
     int getLastApplied() const noexcept { return lastApplied.load(); }
 
     // The keyboard's SysEx output: the saved name if present, else the best MPK2 port 4.

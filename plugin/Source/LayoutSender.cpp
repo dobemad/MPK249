@@ -3,7 +3,7 @@
 static constexpr int kGapMs = 30;   // pause between RAM writes, same as the editor's Send live
 
 // One line per send in <user app data>/MPK249 Layouts/log.txt (Windows: %AppData%), for debugging.
-static void writeLog (const juce::String& line)
+void LayoutSender::writeLog (const juce::String& line)
 {
     static juce::CriticalSection logLock;
     const juce::ScopedLock sl (logLock);
