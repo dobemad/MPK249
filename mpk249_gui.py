@@ -102,13 +102,19 @@ def modal(window, parent):
 
 
 class Tooltip:
-    """Short explanation shown when the mouse rests on a widget (CTk widgets are made of
-    several Tk widgets: leaving one for another inside the same widget does not hide it)."""
-    DELAY = 600   # ms
+    """Short explanation shown when the mouse rests on a widget.
+
+    <Enter>/<Leave> alone are not reliable: CTk widgets are made of several Tk widgets,
+    and a modal dialog (grab) or a moved window can swallow the <Leave>. So while a
+    tooltip is visible it checks every POLL ms that the pointer is still over its
+    widget, in front, and that the window has not moved; otherwise it goes away.
+    Not "topmost": it never stays above other windows or other programs."""
+    DELAY = 600   # ms before showing
+    POLL = 150    # ms between checks while visible
 
     def __init__(self, widget, text, wrap=380):
         self.widget, self.text, self.wrap = widget, text, wrap
-        self.tip = self.job = None
+        self.tip = self.job = self.anchor = None
         for seq, fn in (("<Enter>", self._enter), ("<Leave>", self._leave), ("<ButtonPress>", self.hide)):
             widget.bind(seq, fn, add="+")
 
@@ -118,14 +124,22 @@ class Tooltip:
             self.job = self.widget.after(self.DELAY, self._show)
 
     def _leave(self, _e=None):
+        if not self._pointer_over():
+            self.hide()
+
+    def _pointer_over(self):
+        """True if the widget (or one of its parts) is the window under the mouse."""
         try:
             x, y = self.widget.winfo_pointerxy()
-            wx, wy = self.widget.winfo_rootx(), self.widget.winfo_rooty()
-            if wx <= x < wx + self.widget.winfo_width() and wy <= y < wy + self.widget.winfo_height():
-                return          # moved onto another part of the same widget
-        except tk.TclError:
-            pass
-        self.hide()
+            under = self.widget.winfo_containing(x, y)
+        except (tk.TclError, KeyError):
+            return False
+        me = str(self.widget)
+        return under is not None and (str(under) == me or str(under).startswith(me + "."))
+
+    def _place(self):
+        w = self.widget
+        return w.winfo_rootx(), w.winfo_rooty(), w.winfo_width(), w.winfo_height()
 
     def _cancel(self):
         if self.job is not None:
@@ -136,23 +150,33 @@ class Tooltip:
     def _show(self):
         self.job = None
         try:
-            if not self.widget.winfo_viewable(): return
+            if not self.widget.winfo_viewable() or not self._pointer_over(): return
             tip = self.tip = tk.Toplevel(self.widget)
             tip.wm_overrideredirect(True)
-            try: tip.wm_attributes("-topmost", True)
-            except tk.TclError: pass
             tk.Label(tip, text=self.text, justify="left", wraplength=self.wrap, bg="#ffffe1", fg="#111111",
                      relief="solid", borderwidth=1, padx=6, pady=4).pack()
             tip.update_idletasks()
-            x = self.widget.winfo_rootx() + 8
-            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+            self.anchor = self._place()
+            wx, wy, _ww, wh = self.anchor
+            x, y = wx + 8, wy + wh + 4
             sw, sh = tip.winfo_screenwidth(), tip.winfo_screenheight()
             w, h = tip.winfo_reqwidth(), tip.winfo_reqheight()
             if x + w > sw - 4: x = max(4, sw - w - 4)
-            if y + h > sh - 4: y = max(4, self.widget.winfo_rooty() - h - 4)
+            if y + h > sh - 4: y = max(4, wy - h - 4)
             tip.wm_geometry(f"+{x}+{y}")
+            self.job = self.widget.after(self.POLL, self._watch)
         except tk.TclError:
             self.hide()
+
+    def _watch(self):
+        self.job = None
+        try:
+            ok = (self.tip is not None and self.widget.winfo_exists() and self.widget.winfo_viewable()
+                  and self._place() == self.anchor and self._pointer_over())
+        except tk.TclError:
+            ok = False
+        if ok: self.job = self.widget.after(self.POLL, self._watch)
+        else: self.hide()
 
     def hide(self, _e=None):
         self._cancel()

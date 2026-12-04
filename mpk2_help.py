@@ -124,12 +124,12 @@ SETTINGS = {
     "tempo": "Internal tempo, 30-300 BPM, used by the arpeggiator and Note Repeat when the clock is internal.",
     "time_division": "Note length of Note Repeat and the arpeggiator: 1/4 to 1/32, T = triplet.",
     "nr_mode": "Note Repeat button: Momentary (on while held) or Toggle (press on, press off).",
-    "nr_gate": "Length of each repeated note, as % of the time division (0-99).",
-    "nr_swing": "Swing of Note Repeat, 50% (straight) to 75%.",
     "arp_type": "Order of the arpeggio notes: Up, Down, Inclusive (up and down, end notes twice), "
                 "Exclusive (up and down, end notes once), Random, Chord. 'Double' plays each note twice.",
-    "arp_gate": "Length of each arpeggio note, as % of the time division (0-99).",
-    "arp_swing": "Swing of the arpeggiator, 50% (straight) to 75%.",
+    "arp_range": "How many octaves the arpeggio climbs above the notes you hold, 0-3.",
+    "arp_gate": "Length of each note, as % of the time division (0-99). One value for the arpeggiator "
+                "and Note Repeat: the keyboard keeps them together.",
+    "arp_swing": "Swing, 50% (straight) to 75%. One value for the arpeggiator and Note Repeat.",
     "arp_pattern": "On: the arpeggiator follows a rhythm pattern of steps (some steps are rests).",
     "arp_length": "Number of steps of the pattern, 1-16.",
     "arp_steps": "The 16 steps of the pattern: x = the step plays, - = rest. Only the first 'Pattern length' are used.",
@@ -267,11 +267,12 @@ Settings that belong to the whole preset. They reach the keyboard only with **Se
 ## Tempo and Note Repeat
 - **Tempo**: 30-300 BPM, used by the arpeggiator and Note Repeat on the internal clock.
 - **Time division**: 1/4 to 1/32, T = triplet.
-- **Note repeat**: Mode (Momentary or Toggle), Gate (note length, % of the time division), Swing (50-75%).
+- **Note repeat mode**: Momentary (on while held) or Toggle. Gate and Swing are shared with the arpeggiator.
 
 ## Arpeggiator
 - **Type**: Up, Down, Inclusive (up and down, end notes repeated), Exclusive (up and down, end notes once), Random, Chord. Double plays each note twice.
-- **Gate** and **Swing** as for Note Repeat.
+- **Range**: how many octaves the arpeggio climbs, 0-3.
+- **Gate** (note length, % of the time division) and **Swing** (50-75%): one value for the arpeggiator and Note Repeat together.
 - **Pattern** On: the arpeggio follows a rhythm of **Pattern length** steps; in **Pattern steps** x = play, - = rest.
 
 ## Keyboard split
