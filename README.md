@@ -71,6 +71,14 @@ Presets saved by early versions of this editor can have a blank end table (the l
 **Get live** reads the preset that is active on the keyboard, without going through GLOBAL > SysEx: it reads the keyboard's working memory, so it also shows changes not yet saved. Name and controls come from the keyboard; the preset-wide settings (channel, octave, arpeggiator...) come from the last normal Get or Send of that slot, until a normal Get of that slot defaults are used for them. On Windows this is the only function that opens the keyboard's input and output port together (for less than a second).
 Reload your preset on the keyboard to see the actual changes.
 
+**Keyboard...** asks the keyboard directly, with nothing to do on the keyboard itself:
+- **Identify**: model, firmware version and serial number. Firmware older than 1.02 gets a warning: on Apple Silicon Macs (M1/M2...) such keyboards work only through a powered USB hub, and Akai's 1.02 update fixes it.
+- **Get this preset**: any stored preset (1-30) goes into the editor, even if it is not the active one. It is the same dump as GLOBAL > SysEx > Send Program.
+- **Back up all 30...**: saves the 30 stored presets as `preset_01.syx` ... `preset_30.syx` in a new dated folder.
+- **Global settings**: pad sensitivity, curve and threshold, keyboard curve, gain and key sensitivity, common channel, clock source, tap average, tempo LED, note display, transport to DIN and contrast. **Apply** changes them until the keyboard is switched off; **Apply and save on keyboard** keeps them.
+
+Like Get live, these open the keyboard's input and output port together, only for the exchange.
+
 You can also load/save presets to your computer (.syx files).
 
 On Windows a MIDI port can be used by one program at a time: if the app says it cannot open the port, close Ableton (or disable `MIDIIN4/MIDIOUT4 (MPK249)` in its MIDI preferences) and try again.
@@ -167,6 +175,8 @@ https://github.com/nsmith-/mpk2
 http://practicalusage.com/akai-mpk261-mpk2-series-controlling-the-controller-with-sysex/
 
 http://practicalusage.com/akai-mpk261-one-more-thing/
+
+https://github.com/hypercube-software/Audio-Workshops (protocol notes and memory map of the MPK261: stored-preset request, global settings, identity reply)
 
 https://cdn.inmusicbrands.com/akai/attachments/MPK249/MPK2_Series_Bitwig_Scripts_v1.0.8.zip
 
