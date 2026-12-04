@@ -522,8 +522,8 @@ class PresetSettingsWindow(ctk.CTkToplevel):
                         if f["key"] == "arp_length": w.bind("<KeyRelease>", lambda e: self.update_states(), add="+")
                         self.rows[f["key"]] = (f, label, w)
         tk.Label(self, text="(?) = probable position in the preset, not yet confirmed on a keyboard.   "
-                            "Pattern steps: click a step to turn it on or off.\nThese settings reach the keyboard with "
-                            "Send > To memory (Send > To active preset only sends the controls). Rest the mouse on a name to see what it does.",
+                            "Pattern steps: click a step to turn it on or off.\nThese settings belong to this preset, not to Global. "
+                            "Send > To active preset: they play at once, nothing is stored. Send > To memory: stored in the preset slot.",
                  bg=bg, fg="gray50", justify="left", font=(family, -12)).pack(padx=12, pady=(6, 0), anchor="w")
         buttons = tk.Frame(self, bg=bg); buttons.pack(padx=10, pady=10, fill="x")
         ctk.CTkButton(buttons, text="Save", command=self.save).pack(side="left", expand=True, padx=5)
@@ -575,7 +575,7 @@ class PresetSettingsWindow(ctk.CTkToplevel):
         except (ValueError, KeyError) as e:
             messagebox.showerror("Error", f"Invalid value: {e}", parent=self); return
         log.info("Preset settings saved")
-        self.parent.show_status("Preset settings changed. Use Send > To memory to store them.", "#3fbf3f")
+        self.parent.show_status("Preset settings changed. Send > To active preset to try them, Send > To memory to store them.", "#3fbf3f")
         self.destroy()
 
 

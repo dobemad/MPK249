@@ -203,14 +203,14 @@ The Get and Send buttons open a short list; the Get and Send menus hold the same
 
 ## Get
 - **From memory 1-30** (Ctrl+G opens the list): the keyboard sends a copy of that stored preset, complete with its settings, in about a second. Nothing changes on the keyboard, even if that preset is not the active one.
-- **Active preset** (Ctrl+Shift+G): reads the preset you are playing right now, with the changes not saved yet. Its preset-wide settings are not in the working memory: they come from the last Get or Send of that memory in this session, otherwise defaults are shown.
+- **Active preset** (Ctrl+Shift+G): reads the preset you are playing right now, with the changes not saved yet. Its preset-wide settings are not read from the keyboard: they come from the last Get or Send of that memory in this session, otherwise defaults are shown.
 - **Wait for the keyboard to send** (or Shift+click on Get): the editor only listens, and you send the preset from the keyboard: GLOBAL > SysEx > Send Program, choose the number (not "All") and press the Value dial. Nothing is sent to the keyboard. Cancel stops waiting.
 - **All 30 memories to a folder** (Get menu): a backup, one .syx per memory, in a new dated folder.
 
 ## Send
 - **To memory** (Ctrl+Enter): writes the whole preset (controls and settings) into its memory, the number shown next to the name. The preset that was there is replaced, the app asks first. This is permanent.
 - **Autoselect after send** (tick): after sending, the keyboard switches to that memory, so you hear the new version at once. Without it the keyboard keeps playing the old copy until the preset is selected again.
-- **To active preset (not saved)** (Ctrl+Shift+Enter): writes the controls into the preset you are playing, in less than a second. Nothing is saved: selecting a preset or switching off brings back the stored version. To keep it, store it on the keyboard (PRESET, right cursor to "Store Program", Value dial) or use Send > To memory. Preset settings are not sent this way. Measured on the MPK249 only.
+- **To active preset (not saved)** (Ctrl+Shift+Enter): writes the controls and the preset settings into the preset you are playing, in less than a second. Nothing is saved: selecting a preset or switching off brings back the stored version. To keep it, store it on the keyboard (PRESET, right cursor to "Store Program", Value dial) or use Send > To memory. MIDI to DIN of the mod wheel and pitch bend is not sent this way. Measured on the MPK249 only.
 
 ## Which one?
 - Try ideas quickly: Send > To active preset, then Get > Active preset to read back what you changed on the keyboard.
@@ -295,7 +295,7 @@ The 4 DAW buttons next to the transport work like the switches.
 Numbers go from 0 to 127. Notes go from C-1 (MIDI note 0) to G9 (127): C4 is MIDI note 60, middle C.
 """),
     ("Preset Settings", """
-Settings that belong to the whole preset. They reach the keyboard only with **Send > To memory** (Send > To active preset does not send them, and Get > Active preset cannot read them). Fields marked (?) sit at their probable place in the preset but are not confirmed on a keyboard yet.
+Settings that belong to the whole preset. They belong to the preset, not to Global: **Send > To active preset** plays them at once without storing anything, **Send > To memory** stores them in the preset memory. Get > Active preset does not read them yet. Fields marked (?) sit at their probable place in the preset but are not confirmed on a keyboard yet.
 
 ## Keyboard
 - **MIDI channel**: channel of the keys, also used by controls set to Common.
