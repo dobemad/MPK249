@@ -33,9 +33,9 @@ def test_49_keys():
 
 def test_drawing_follows_aligned_boxes():
     layout = Layout.load_default()
-    before = [s for s in v.shapes(layout) if s[0] == "oval" and s[5] == "#0a0a0a"]   # knob rings
+    before = [s for s in v.shapes(layout) if s[0] == "oval" and s[5] == "#050505"]   # knob rings
     layout.move_group("knobs", 5, -3)
-    after = [s for s in v.shapes(layout) if s[0] == "oval" and s[5] == "#0a0a0a"]
+    after = [s for s in v.shapes(layout) if s[0] == "oval" and s[5] == "#050505"]
     assert len(before) == len(after) == 8
     for b, a in zip(before, after):
         assert (round(a[1] - b[1], 6), round(a[2] - b[2], 6)) == (5, -3)

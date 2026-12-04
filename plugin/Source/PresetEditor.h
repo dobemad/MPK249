@@ -17,6 +17,7 @@ class KeyboardView : public juce::Component
 {
 public:
     std::function<void (ControlRef)> onSelect;
+    std::function<void (int)> onDivision;   // a time division on the red band was clicked (0-7)
     void setDump (const mpk::Bytes* d) { dump = d; repaint(); }
     void setSelected (ControlRef c) { selected = c; repaint(); }
     int padBank = 0, controlBank = 0;
@@ -26,6 +27,7 @@ public:
 
 private:
     juce::AffineTransform toScreen() const;
+    juce::Rectangle<float> divisionBox (int i) const;   // label i on the red band under the switches
     juce::String legend (mpk::Control, int index) const;
     bool sel (mpk::Control, int index) const;
     const mpk::Bytes* dump = nullptr;

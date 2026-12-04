@@ -40,6 +40,12 @@ const char* kindName (mpk::Control c)
 } // namespace
 
 // --- KeyboardView --------------------------------------------------------------------
+juce::Rectangle<float> KeyboardView::divisionBox (int i) const
+{
+    const auto w = box (switches, i);
+    return { w.getCentreX() - 19.0f, w.getBottom() + 13.0f, 38.0f, 9.0f };
+}
+
 juce::AffineTransform KeyboardView::toScreen() const
 {
     const float s = juce::jmin (getWidth() / view.getWidth(), getHeight() / view.getHeight());
@@ -70,6 +76,7 @@ void KeyboardView::paint (juce::Graphics& g)
 {
     const auto t = toScreen();
     const float s = t.mat00;
+    const juce::Colour keyLabel (0xffe0e0e0);            // white print next to knobs, faders, switches
     auto area = [&t] (juce::Rectangle<float> r) { return r.transformedBy (t); };
     auto text = [&] (juce::Rectangle<float> r, const juce::String& str, float size, juce::Colour col, bool bold = false) {
         g.setColour (col);
@@ -147,29 +154,71 @@ void KeyboardView::paint (juce::Graphics& g)
     {
         const int idx = controlBank * 8 + i;
         auto k = box (knobs, i);
-        g.setColour (juce::Colour (0xff0a0a0a));
-        g.fillEllipse (area (k.expanded (4)));
-        g.setColour (juce::Colour (0xff4d4d4d));
-        g.drawEllipse (area (k.expanded (4)), 1.0f);
+        // Knurled black knob: outer ring with grip lines, white pointer at the top.
+        const auto c = k.getCentre();
+        const float r = k.getWidth() / 2;
+        g.setColour (juce::Colour (0xff050505));
+        g.fillEllipse (area (k.expanded (5)));
+        g.setColour (juce::Colour (0xff3a3a3a));
+        g.drawEllipse (area (k.expanded (5)), 1.0f);
+        g.setColour (juce::Colour (0xff262626));
+        for (int tick = 0; tick < 24; ++tick)
+        {
+            const float a = juce::MathConstants<float>::twoPi * (float) tick / 24.0f;
+            const auto p1 = juce::Point<float> (c.x + std::cos (a) * (r + 1.5f), c.y + std::sin (a) * (r + 1.5f)).transformedBy (t);
+            const auto p2 = juce::Point<float> (c.x + std::cos (a) * (r + 4.5f), c.y + std::sin (a) * (r + 4.5f)).transformedBy (t);
+            g.drawLine ({ p1, p2 }, 1.0f);
+        }
+        g.setColour (juce::Colour (0xff1c1c1c));
+        g.fillEllipse (area (k));
+        g.setColour (juce::Colour (0xfff0f0f0));
+        g.drawLine ({ juce::Point<float> (c.x, k.getY() - 5).transformedBy (t), juce::Point<float> (c.x, k.getY() + 1).transformedBy (t) }, 2.0f * s);
         text (k, legend (mpk::Control::Knob, idx), 10, juce::Colours::white, true);
-        text ({ k.getX() - 6, k.getBottom() + 5, k.getWidth() + 12, 9 }, "K" + juce::String (i + 1), 6, textDim);
+        text ({ k.getX() - 6, k.getBottom() + 7, k.getWidth() + 12, 9 }, "K" + juce::String (i + 1), 6.5f, keyLabel, true);
         outline (k.expanded (4), sel (mpk::Control::Knob, idx));
 
         auto f = box (faders, i);
+        g.setColour (juce::Colour (0xffd0d0d0));
+        for (int tick = 0; tick < 9; ++tick)       // scale ticks on both sides, longer in the middle
+        {
+            const float ty = f.getY() + 4 + tick * (f.getHeight() - 8) / 8, ln = tick == 4 ? 7.0f : 5.0f;
+            g.fillRect (area ({ f.getX() - 2 - ln, ty - 0.4f, ln, 0.8f }));
+            g.fillRect (area ({ f.getRight() + 2, ty - 0.4f, ln, 0.8f }));
+        }
         g.setColour (juce::Colour (0xff0b0b0b));
         g.fillRect (area ({ f.getCentreX() - 1.5f, f.getY() + 2, 3, f.getHeight() - 4 }));
         g.setColour (juce::Colour (0xff9a9a9a));
         g.fillRoundedRectangle (area ({ f.getX(), f.getCentreY() - 6, f.getWidth(), 12 }), 2 * s);
         text ({ f.getX() - 8, f.getCentreY() - 6, f.getWidth() + 16, 12 }, legend (mpk::Control::Fader, idx), 7, juce::Colours::black, true);
-        text ({ f.getX() - 6, f.getBottom() + 3, f.getWidth() + 12, 9 }, "F" + juce::String (i + 1), 6, textDim);
+        text ({ f.getX() - 6, f.getBottom() + 4, f.getWidth() + 12, 9 }, "F" + juce::String (i + 1), 6.5f, keyLabel, true);
         outline (f, sel (mpk::Control::Fader, idx));
 
         auto w = box (switches, i);
-        g.setColour (juce::Colour (0xfff2b51c));
+        g.setColour (juce::Colour (0xffb5b5b5));
         g.fillRoundedRectangle (area (w.expanded (2)), 3 * s);
         text (w, legend (mpk::Control::Switch, idx), 7, juce::Colours::black, true);
-        text ({ w.getX() - 6, w.getBottom() + 3, w.getWidth() + 12, 9 }, "S" + juce::String (i + 1), 6, textDim);
+        text ({ w.getX() - 6, w.getBottom() + 3, w.getWidth() + 12, 9 }, "S" + juce::String (i + 1), 6, keyLabel, true);
         outline (w.expanded (2), sel (mpk::Control::Switch, idx));
+    }
+
+    // Red band under the switches: the arpeggiator's time division of each switch, as on the
+    // panel. The layout's division is highlighted; click one to change it.
+    {
+        const auto first = divisionBox (0), last = divisionBox (7);
+        g.setColour (juce::Colour (0xffc41e24));
+        g.fillRect (area ({ first.getX() - 12, first.getY(), last.getRight() - first.getX() + 24, first.getHeight() }));
+        const int current = hasDump ? (int) (*dump)[0x14] : -1;
+        static const char* names[] = { "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T" };
+        for (int i = 0; i < 8; ++i)
+        {
+            const auto d = divisionBox (i);
+            if (i == current)
+            {
+                g.setColour (juce::Colour (0xfff2b51c));
+                g.fillRoundedRectangle (area (d.reduced (2, 1)), 2 * s);
+            }
+            text (d, names[i], 6.5f, i == current ? juce::Colours::black : juce::Colours::white, true);
+        }
     }
 
     if (sel (mpk::Control::Keys, 0))
@@ -180,7 +229,7 @@ void KeyboardView::paint (juce::Graphics& g)
     if (hasDump)
     {
         const auto& kf = mpk::controlFields (mpk::Control::Keys);
-        text ({ 470, 336, 520, 14 }, "KEYS: " + juce::String (mpk::optionLabel (kf[0], mpk::fieldValue (*dump, mpk::Control::Keys, 0, kf[0])))
+        text ({ 250, 337, 410, 14 }, "KEYS: " + juce::String (mpk::optionLabel (kf[0], mpk::fieldValue (*dump, mpk::Control::Keys, 0, kf[0])))
                                         + "   OCTAVE " + juce::String (mpk::optionLabel (kf[1], mpk::fieldValue (*dump, mpk::Control::Keys, 0, kf[1])))
                                         + "   (click the keys to change)", 9, textDim);
     }
@@ -202,6 +251,8 @@ void KeyboardView::mouseDown (const juce::MouseEvent& e)
     const auto p = e.position.transformedBy (toScreen().inverted());
     auto hit = [&p] (juce::Rectangle<float> r) { return r.expanded (4).contains (p); };
     for (int b = 0; b < 4; ++b) if (hit (box (padBanks, b))) { padBank = b; repaint(); return; }
+    for (int d = 0; d < 8; ++d)
+        if (divisionBox (d).contains (p)) { if (onDivision) onDivision (d); return; }
     for (int b = 0; b < 3; ++b) if (hit (box (controlBanks, b))) { controlBank = b; repaint(); return; }
     ControlRef c;
     for (int i = 0; i < 16 && ! c.valid(); ++i) if (hit (padBox (i))) c = { mpk::Control::Pad, padBank * 16 + i };
@@ -230,6 +281,13 @@ PresetEditorPanel::PresetEditorPanel (MPKLayoutsProcessor& p) : proc (p)
                                                              &saveButton, &sendButton, &follow, &info, &fieldTitle })
         addAndMakeVisible (c);
     keyboard.onSelect = [this] (ControlRef c) { select (c); };
+    keyboard.onDivision = [this] (int d) {
+        if (current <= 0 || dump.size() < mpk::kDumpSize) return;
+        dump[0x14] = (uint8_t) d;
+        proc.editLayout (current, dump, 0x14);    // also the keyboard's RAM when it follows the edits
+        layouts = proc.getLayouts();
+        keyboard.repaint();
+    };
     layoutBox.onChange = [this] { current = layoutBox.getSelectedId(); loadCurrent(); };
     nameEdit.onTextChange = [this] { pendingName = nameEdit.getText(); startTimer (250); };
     newButton.onClick = [this] { newFromTemplate(); };

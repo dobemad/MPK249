@@ -386,6 +386,7 @@ int ramAddress (int dumpOffset)
         for (const auto& [ram, dump] : ramMap()) r[dump] = ram;
         r[0x1D] = 0x016;   // keyboard channel and octave (read from RAM; writing them is new)
         r[0x1E] = 0x017;
+        r[0x14] = 0x00D;   // arpeggiator time division (the red band under the switches)
         return r;
     }();
     const auto it = reverse.find (dumpOffset);

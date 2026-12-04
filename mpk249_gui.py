@@ -519,6 +519,13 @@ class KeyboardView(tk.Canvas):
         rect = make(x1, y1, x2, y2, fill=BOX_FILL, outline=BOX_OUTLINE, width=1, tags=tags + ("box",))
         self.items[rect] = (group, key)
         if group == "faders":
+            # Fader cap across the middle of the box (a thick line: refresh() leaves its colour).
+            cy = (y1 + y2) / 2
+            cap = self.create_line(x1 - 2 * self.scale_factor, cy, x2 + 2 * self.scale_factor, cy, fill="#c9c9c9",
+                                   width=max(2, round(9 * self.scale_factor)), tags=tags + ("cap",))
+            mark = self.create_line(x1 - 2 * self.scale_factor, cy, x2 + 2 * self.scale_factor, cy, fill="#1a1a1a",
+                                    width=max(1, round(1.2 * self.scale_factor)), tags=tags + ("cap",))
+            self.items[cap] = self.items[mark] = (group, key)
             fs = self._font(9)
             t1 = self.create_text((x1 + x2) / 2, y1 + 8 * self.scale_factor, text="", fill="white", font=fs, tags=tags + ("top",))
             t2 = self.create_text((x1 + x2) / 2, y2 - 8 * self.scale_factor, text="", fill="white", font=fs, tags=tags + ("bottom",))
