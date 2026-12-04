@@ -104,6 +104,8 @@ void MPKLayoutsProcessor::parameterChanged (const juce::String& id, float value)
             }
             if (index > 0)
                 sender.request (index, "Send now, track " + getTrackName());
+            else if (scaleGoesWithLayouts())
+                sendPadScale();   // no layouts, but the pads follow Live's scale: send the scale alone
             else
                 LayoutSender::writeLog ("Send now on track " + getTrackName() + ": the layout list is empty");
             resendTempo();   // also when the layout is skipped: the tempo may have been changed on the keyboard

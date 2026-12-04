@@ -712,6 +712,11 @@ class MPK249MX(ControlSurface):
     def _mx_watch_scale(self):
         packet = self._mx_scale_packet()
         if packet == getattr(self, '_mx_scale_sent', None):
+            # Again every 2 s, so a plugin loaded later (or a new set) knows the scale too.
+            self._mx_scale_ticks = getattr(self, '_mx_scale_ticks', 0) + 1
+            if self._mx_scale_ticks >= 20:
+                self._mx_scale_ticks = 0
+                self._mx_send_udp(packet)
             return
         first = getattr(self, '_mx_scale_sent', None) is None
         self._mx_send_scale()
