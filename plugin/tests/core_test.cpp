@@ -137,6 +137,12 @@ int main (int argc, char** argv)
         CHECK (mpk::parameterScreenText ("Filter 1 Freq", 64) == "Fltr1 64");
         CHECK (mpk::parameterScreenText ("Pan", 127) == "Pan  127");
         CHECK (mpk::parameterScreenText ("Resonance", 0) == "Rsnnc  0");
+        std::string text;
+        CHECK (mpk::parseTextPacket ("MPK249TEXT\tA Model D Ford", text) && text == "A Model D Ford");
+        CHECK (! mpk::parseTextPacket ("MPK249PARAM\tx\ty\t1", text));
+        CHECK (mpk::screenText8 ("A Model D Ford") == "AMdlDFrd");
+        CHECK (mpk::screenText8 ("Bass") == "Bass    ");
+        CHECK (mpk::screenText8 ("Var 3/8") == "Var 3/8 ");
         const auto m = mpk::screenTextMessage ("AB");
         CHECK (m.size() == 19 && m[4] == 0x31 && m[7] == 8 && m[8] == 0 && m[9] == 0 && m[10] == 'A' && m[12] == ' ');
     }

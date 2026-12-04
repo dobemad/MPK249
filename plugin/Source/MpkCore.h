@@ -132,6 +132,10 @@ Bytes clockSourceMessage (bool external, uint8_t modelId = kMpk249);
 bool parseParameterPacket (const std::string& packet, std::string& name, std::string& valueText, int& value127);
 // 8 characters for the keyboard's screen: the name shortened to 5, then the value 0-127.
 std::string parameterScreenText (const std::string& name, int value127);
+// "MPK249TEXT\t<text>" from the Ableton script (e.g. the preset just loaded).
+bool parseTextPacket (const std::string& packet, std::string& text);
+// Any name in 8 characters: kept if it fits, else words shortened ("A Model D Ford" -> "AMdlDFrd").
+std::string screenText8 (const std::string& name);
 // Writes 8 characters into the active preset's name (RAM 0x000): nothing is saved.
 Bytes screenTextMessage (const std::string& text, uint8_t modelId = kMpk249);
 // Pad colours from the Ableton script (clip colours): UDP packet

@@ -517,6 +517,17 @@ void MPKLayoutsProcessor::ParameterListener::run()
                 job.messages = mpk::padColourMessages (first, off, on);
                 owner.sender.requestMessages (std::move (job));
             }
+            else if (mpk::parseTextPacket (packet, valueText))
+            {
+                // A preset name: stays a little longer than a knob value.
+                LayoutSender::Job job;
+                job.label = "text";
+                job.quiet = true;
+                job.messages.push_back (mpk::screenTextMessage (mpk::screenText8 (valueText)));
+                owner.sender.requestDisplay (std::move (job));
+                lastPacket = juce::Time::getMillisecondCounterHiRes() + 1500.0;
+                shown = true;
+            }
             else if (mpk::parseParameterPacket (packet, name, valueText, value))
             {
                 LayoutSender::Job job;

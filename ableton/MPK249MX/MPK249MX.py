@@ -9,6 +9,8 @@
 # + Clip grid: pad bank D (pads 49-64, notes C4..D6 on USB A5) launches the clips of the
 #   4 tracks x 4 scenes starting at the selected track and scene; the pads take the clip
 #   colours (sent to the plugin, which writes them in the pads' RAM on port 4)
+# + Preset - / + (switches 23 and 24, bank C): macro variations of a rack, otherwise the previous /
+#   next Live preset of the same browser folder (hot-swap, as on Push); the name goes on the screen
 
 from __future__ import with_statement
 import Live
@@ -28,6 +30,11 @@ from _Framework.TransportComponent import TransportComponent
 from _Framework.DrumRackComponent import DrumRackComponent
 from _Framework.MidiMap import MidiMap as MidiMapBase
 from _Framework.MidiMap import make_button, make_encoder
+
+# Preset - / + buttons: switches 23 and 24 (bank C) of the LiveSuit preset, USB A4, CC 112 / 113.
+PRESET_CHANNEL = 3
+PRESET_PREV_CC = 112
+PRESET_NEXT_CC = 113
 
 # Global variable to track overdub state
 _overdub_flag = 0
@@ -68,6 +75,13 @@ class MPK249MX(ControlSurface):
             self._DownButton.add_value_listener(self._move_down)
             self._LeftButton.add_value_listener(self._move_left)
             self._RightButton.add_value_listener(self._move_right)
+
+            # --- Preset - / + (switches 23 and 24, bank C: USB A4, CC 112 and 113) ---
+            self._mx_preset_buttons = [ButtonElement(False, MIDI_CC_TYPE, PRESET_CHANNEL, cc, name='Preset_' + label)
+                                       for cc, label in ((PRESET_PREV_CC, 'Prev'), (PRESET_NEXT_CC, 'Next'))]
+            self._mx_preset_buttons[0].add_value_listener(self._mx_preset_prev)
+            self._mx_preset_buttons[1].add_value_listener(self._mx_preset_next)
+            self._mx_preset_folder = None   # (names, items) of the folder being browsed
 
             # --- DEFINIZIONE CONTROLLI HARDWARE (Refactored) ---
             encoders = [EncoderElement(MIDI_CC_TYPE, bank + 1, 22 + i, Live.MidiMap.MapMode.relative_two_compliment, name='Encoder_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
@@ -424,6 +438,96 @@ class MPK249MX(ControlSurface):
         except Exception:
             pass
 
+    # --- PRESET - / + ---
+    # Racks with macro variations: the buttons step through the variations.
+    # Anything else: the preset is looked up in Live's browser (User Library first) and the
+    # buttons load the previous / next preset of the same folder in its place (hot-swap, as on
+    # Push). Works for any instrument saved as a Live preset (.adg/.adv), plugins included.
+    def _mx_preset_prev(self, value):
+        if value:
+            self._mx_preset_step(-1)
+
+    def _mx_preset_next(self, value):
+        if value:
+            self._mx_preset_step(1)
+
+    def _mx_preset_target(self):
+        device = self.song().appointed_device
+        track = self.song().view.selected_track
+        if device is None and track is not None and len(track.devices) > 0:
+            device = track.devices[0]
+        # A device inside a rack: browse the rack, which is what the preset usually is.
+        while device is not None and isinstance(getattr(device, 'canonical_parent', None), Live.Chain.Chain):
+            device = device.canonical_parent.canonical_parent
+        return device
+
+    def _mx_preset_step(self, step):
+        try:
+            device = self._mx_preset_target()
+            if device is None:
+                self.show_message('MPK249MX: no device to change')
+                return
+            count = getattr(device, 'variation_count', 0) if getattr(device, 'can_have_chains', False) else 0
+            if count > 0:
+                index = (device.selected_variation_index + step) % count
+                device.selected_variation_index = index
+                device.recall_selected_variation()
+                self._mx_preset_show('%s  var %d/%d' % (device.name, index + 1, count), 'Var %d/%d' % (index + 1, count))
+                return
+            self._mx_hotswap_step(device, step)
+        except Exception:
+            self.log_message('MPK249MX preset: %s' % traceback.format_exc())
+
+    @staticmethod
+    def _mx_base_name(name):
+        for ext in ('.adg', '.adv', '.fxp', '.vstpreset', '.aupreset'):
+            if name.lower().endswith(ext):
+                return name[:-len(ext)]
+        return name
+
+    def _mx_find_preset_folder(self, name):
+        # Breadth-first search for a loadable item called `name`; returns the loadable items of
+        # its folder. Limited, so a press never blocks Live for long.
+        browser = self.application().browser
+        roots = [getattr(browser, attr, None) for attr in ('user_library', 'current_project', 'instruments', 'sounds', 'drums', 'plugins')]
+        budget = 20000
+        queue = [r for r in roots if r is not None]
+        while queue and budget > 0:
+            folder = queue.pop(0)
+            children = list(folder.children)
+            budget -= len(children)
+            loadable = [c for c in children if c.is_loadable and not c.is_folder and not getattr(c, 'is_device', False)]
+            for item in loadable:
+                if self._mx_base_name(item.name) == name:
+                    return loadable
+            queue.extend(c for c in children if c.is_folder or getattr(c, 'is_device', False))   # devices hold their presets
+        return None
+
+    def _mx_hotswap_step(self, device, step):
+        name = device.name
+        folder = self._mx_preset_folder
+        names = [self._mx_base_name(i.name) for i in folder] if folder else []
+        if name not in names:
+            self.show_message('MPK249MX: looking for the preset "%s" in the browser...' % name)
+            folder = self._mx_find_preset_folder(name)
+            if not folder:
+                self.show_message('MPK249MX: "%s" is not a saved preset (save it in the User Library to browse its folder)' % name)
+                self.log_message('MPK249MX preset: no browser item called %s' % name)
+                return
+            self._mx_preset_folder = folder
+            names = [self._mx_base_name(i.name) for i in folder]
+        index = (names.index(name) + step) % len(folder)
+        browser = self.application().browser
+        browser.hotswap_target = device
+        browser.load_item(folder[index])
+        self._mx_preset_show('Preset %d/%d: %s' % (index + 1, len(folder), names[index]), names[index])
+        # The new preset may hold its own MPK249 Layouts: put its layout on the keyboard.
+        self.schedule_message(5, self._mx_on_selected_track_changed)
+
+    def _mx_preset_show(self, message, screen):
+        self.show_message('MPK249MX: ' + message)
+        self._mx_send_udp(u'MPK249TEXT\t%s' % screen)
+
     def disconnect(self):
         self.song().view.remove_selected_track_listener(self._mx_on_selected_track_changed)
         for button in self._mx_grid_buttons:
@@ -440,5 +544,7 @@ class MPK249MX(ControlSurface):
         self._DownButton.remove_value_listener(self._move_down)
         self._LeftButton.remove_value_listener(self._move_left)
         self._RightButton.remove_value_listener(self._move_right)
+        self._mx_preset_buttons[0].remove_value_listener(self._mx_preset_prev)
+        self._mx_preset_buttons[1].remove_value_listener(self._mx_preset_next)
 
         super(MPK249MX, self).disconnect()

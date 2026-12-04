@@ -20,6 +20,22 @@ MPK249 with its preset **LiveSuit** (slot 25).
 *Send now* parameter and the plugin puts that track's layout on the keyboard. Tracks
 without the plugin leave the keyboard as it is.
 
+## Preset - / + (switches 23 and 24)
+
+Switches 23 and 24 (bank C, CC 112 and 113 on USB A4 in the LiveSuit preset) step through
+the sounds of the selected track, like the preset buttons of Push:
+
+- **Rack with macro variations**: they recall the previous / next variation.
+- **Anything else**: the script finds the device's preset in Live's browser (User Library
+  first, then Live's own instruments and sounds) and loads the previous / next preset of the
+  same folder in its place.
+
+To browse plugin sounds (Serum, Diva, u-he, Komplete Kontrol, Analog Lab...), save the ones
+you like as Live presets in a User Library folder (the plugin in an Instrument Rack, or
+*Save Preset* on the device). If the rack also holds MPK249 Layouts, its layout goes on the
+keyboard with the sound. The preset name shows in Live's status bar and on the keyboard
+screen (with the plugin's "Ableton script link" on).
+
 ## Install
 
 Get `MPK249MX-for-Ableton-Live.zip` from the [release](https://github.com/dobemad/MPK249/releases)

@@ -503,6 +503,36 @@ bool parseParameterPacket (const std::string& packet, std::string& name, std::st
     return true;
 }
 
+bool parseTextPacket (const std::string& packet, std::string& text)
+{
+    static const std::string head = "MPK249TEXT\t";
+    if (packet.compare (0, head.size(), head) != 0) return false;
+    text = packet.substr (head.size());
+    return ! text.empty();
+}
+
+std::string screenText8 (const std::string& name)
+{
+    std::string clean;
+    for (char c : name)
+        clean += ((unsigned char) c < 0x20 || (unsigned char) c > 0x7E) ? ' ' : c;
+    while (! clean.empty() && clean.back() == ' ') clean.pop_back();
+    while (! clean.empty() && clean.front() == ' ') clean.erase (clean.begin());
+    if (clean.size() <= 8)
+        return clean + std::string (8 - clean.size(), ' ');
+    auto isVowel = [] (char c) { return std::string ("aeiouAEIOU").find (c) != std::string::npos; };
+    std::string compact;
+    bool wordStart = true;
+    for (char c : clean)
+    {
+        if (c == ' ' || c == '_' || c == '-') { wordStart = true; continue; }
+        if (wordStart || ! isVowel (c)) compact += c;
+        wordStart = false;
+    }
+    compact = compact.substr (0, 8);
+    return compact + std::string (8 - compact.size(), ' ');
+}
+
 std::string parameterScreenText (const std::string& name, int value127)
 {
     // "Filter 1 Freq" -> "Fltr1": the first letter of each word, then its consonants and digits.
