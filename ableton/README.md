@@ -5,15 +5,31 @@ MPK249 with its preset **LiveSuit** (slot 25).
 
 | Control | Does |
 | --- | --- |
-| Transport Play / Stop / Loop (CC 118 / 117 / 114, ch 1) | Play, stop, loop |
-| Record (CC 119) | Arrangement: record. Session: launch the selected slot, then overdub on / off |
+| Transport Play / Stop / Loop (CC 118 / 117 / 114, ch 1) | Play, stop, loop (Session view: Loop = Capture MIDI) |
+| Record (CC 119) | Arrangement: record. Session: fixed-length recording (see below) |
 | Back / Forward (CC 116 / 115) | Show Arrangement / Session |
 | DAW Up / Down (CC 88 / 89), Left / Right (CC 20 / 21) | Previous / next scene, previous / next track |
-| Faders, banks A-C (CC 12-19, ch 1-3) | Volume of tracks 1-24 |
-| Knobs, banks A-C (CC 22-29, ch 2-4, relative) | Pan of tracks 1-24 |
-| Switches, banks A-C (CC 32-39, ch 2-4) | Arm tracks 1-24 |
-| Knobs on ch 1 (CC 22-29, relative) | Parameters of the selected device |
+| Knobs bank A (CC 22-29, ch 1, relative) | Parameters of the selected device: a rack's macros 1-8 |
+| Knobs bank B (CC 22-29, ch 2, relative) | Macros 9-16 of the selected rack (other devices: parameters 9-16) |
+| Knobs bank C (CC 22-29, ch 3, relative) | Selected track: 1 pan, 2 send A, 3 send B, 4 groove amount (5-8 free) |
+| Faders bank A / B / C (CC 12-19, ch 1 / 2 / 3) | Volume / send A / send B of tracks 1-8 |
+| Switches bank A (CC 32-39, ch 2) | Select track 1-8 (the selected MIDI track is armed, as on Push) |
+| Switches bank B (CC 32-39, ch 3) | Mute tracks 1-8 |
+| Switches 17-21 (CC 32-36, ch 4) | Undo, Quantize the clip to 1/16, Duplicate the clip's loop, Metronome on / off, Scale on the keys on / off |
+| Switch 22 (CC 37, ch 4) | Recording length 1 / 2 / 4 / 8 bars |
+| Switches 23 / 24 (CC 112 / 113, ch 4) | Preset - / + |
 | Pads, bank A (notes on ch 2) | Drum Rack |
+| Pads, bank D (notes on ch 5) | Clip grid 4 x 4 |
+
+**Track-centred map.** Everything follows the selected track: it is armed when you select it
+(the track armed before by the script is disarmed), the knobs follow its instrument, the keyboard
+gets its layout. To go back to the old map (faders = volume of tracks 1-24, knobs = pan, switches
+= arm tracks 1-24) set `TRACK_MAP = False` at the top of `MPK249MX.py`; `ARM_FOLLOWS_SELECTION =
+False` keeps the switches and knobs but stops the automatic arm.
+
+**Scale on the keys** (switch 21) turns on and off every Live *Scale* MIDI effect on the selected
+track, also inside a rack: put one before the synth to keep the keys in the scale you want.
+**Quantize** and **Duplicate loop** work on the clip shown in the clip view (or the selected slot).
 
 **New: layout follow.** When you select a track that holds the **MPK249 Layouts** plugin
 (see [../plugin/README.md](../plugin/README.md)), the script presses the plugin's

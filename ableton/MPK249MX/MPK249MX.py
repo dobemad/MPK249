@@ -13,6 +13,9 @@
 #   next Live preset of the same browser folder (hot-swap, as on Push); the name goes on the screen
 # + Simple recording (Session view): Loop = Capture MIDI; REC / Enter = record 1/2/4/8 bars
 #   (switch 22) in the first free slot, quantized to 1/16, metronome only while recording
+# + Track-centred map (TRACK_MAP): knobs B = rack macros 9-16, knobs C = selected track, faders B / C =
+#   sends, switches A = select track 1-8 (the selected MIDI track is armed), switches B = mute, switches
+#   17-21 = Undo, Quantize, Duplicate loop, Metronome, Scale on the keys
 
 from __future__ import with_statement
 import Live
@@ -43,6 +46,21 @@ LENGTH_CC = 37
 RECORD_LENGTHS = (1, 2, 4, 8)   # bars
 SIMPLE_RECORD = True            # False: REC works as before (fire the highlighted slot, then overdub)
 
+# Track-centred map (setup phase 1). False = the old map: faders = volume of tracks 1-24,
+# knobs B/C = pan of tracks 1-16, switches = arm tracks 1-24.
+#   Knobs A   (USB A1): parameters of the selected device (a rack: macros 1-8)
+#   Knobs B   (USB A2): macros 9-16 of the rack (other devices: parameters 9-16)
+#   Knobs C   (USB A3): selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; 5-8 free
+#   Faders A / B / C: volume / send A / send B of tracks 1-8
+#   Switches A (USB A2): select track 1-8 (the selected MIDI track is armed: ARM_FOLLOWS_SELECTION)
+#   Switches B (USB A3): mute tracks 1-8
+#   Switches C (USB A4): 17 Undo, 18 Quantize, 19 Duplicate loop, 20 Metronome, 21 Scale on the keys,
+#                        22 recording length, 23 / 24 preset - / +
+TRACK_MAP = True
+ARM_FOLLOWS_SELECTION = True
+SELECT_CHANNEL, MUTE_CHANNEL, FUNCTION_CHANNEL = 1, 2, 3
+FUNCTION_CCS = {32: 'undo', 33: 'quantize', 34: 'duplicate', 35: 'metronome', 36: 'scale'}
+
 # Global variable to track overdub state
 _overdub_flag = 0
 
@@ -69,7 +87,7 @@ class MPK249MX(ControlSurface):
 
         with self.component_guard():
             midimap = MidiMap()
-            mixer_size = 24
+            mixer_size = 24   # TRACK_MAP: 8
             
             # --- Pulsanti di navigazione ---
             self._UpButton = ButtonElement(False, MIDI_CC_TYPE, 0, 88, name='UpButton')
@@ -92,9 +110,13 @@ class MPK249MX(ControlSurface):
 
             # --- DEFINIZIONE CONTROLLI HARDWARE (Refactored) ---
             encoders = [EncoderElement(MIDI_CC_TYPE, bank + 1, 22 + i, Live.MidiMap.MapMode.relative_two_compliment, name='Encoder_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
-            arm_buttons = [ButtonElement(False, MIDI_CC_TYPE, bank + 1, 32 + i, name='Arm_Button_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
-            arm_buttons[21] = None   # switch 22 = recording length (see LENGTH_CC)
             volume_sliders = [SliderElement(MIDI_CC_TYPE, bank, 12 + i, name='Volume_Slider_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
+            if TRACK_MAP:
+                arm_buttons = [None] * 24
+                mixer_size = 8
+            else:
+                arm_buttons = [ButtonElement(False, MIDI_CC_TYPE, bank + 1, 32 + i, name='Arm_Button_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
+                arm_buttons[21] = None   # switch 22 = recording length (see LENGTH_CC)
 
             # --- INIZIALIZZAZIONE COMPONENTI ---
             drum_rack = DrumRackComponent(name='Drum_Rack', is_enabled=False, layer=Layer(pads=midimap['Drum_Pads']))
@@ -130,11 +152,22 @@ class MPK249MX(ControlSurface):
             self._mx_metronome_was = None
 
             # --- ASSEGNAZIONE LAYER AL MIXER (Refactored with a loop) ---
-            for i in range(mixer_size):
-                controls = dict(volume_control=volume_sliders[i], pan_control=encoders[i])
-                if arm_buttons[i] is not None:
-                    controls['arm_button'] = arm_buttons[i]
-                self._mixer.channel_strip(i).layer = Layer(**controls)
+            if TRACK_MAP:
+                # Faders A = volume, faders B = send A, faders C = send B of tracks 1-8.
+                for i in range(mixer_size):
+                    strip = self._mixer.channel_strip(i)
+                    strip.set_volume_control(volume_sliders[i])
+                    strip.set_send_controls((volume_sliders[8 + i], volume_sliders[16 + i]))
+                # Knobs C 1-3 = pan, send A, send B of the selected track.
+                self._mixer.selected_strip().set_pan_control(encoders[8])
+                self._mixer.selected_strip().set_send_controls((encoders[9], encoders[10]))
+                self._mx_setup_track_map(encoders)
+            else:
+                for i in range(mixer_size):
+                    controls = dict(volume_control=volume_sliders[i], pan_control=encoders[i])
+                    if arm_buttons[i] is not None:
+                        controls['arm_button'] = arm_buttons[i]
+                    self._mixer.channel_strip(i).layer = Layer(**controls)
             
             self._mixer.set_enabled(True)
 
@@ -432,6 +465,8 @@ class MPK249MX(ControlSurface):
         track = self.song().view.selected_track
         if track is None:
             return
+        if TRACK_MAP:
+            self.schedule_message(1, self._mx_arm_selected, track)
         parameter = self._layouts_send_parameter(track)
         if parameter is False:
             return
@@ -462,6 +497,140 @@ class MPK249MX(ControlSurface):
             parameter.value = parameter.min
         except Exception:
             pass
+
+    # --- TRACK MAP (setup phase 1) ----------------------------------------------
+    def _mx_setup_track_map(self, encoders):
+        self._mx_macro_knobs = encoders[0:8]          # knobs B: macros 9-16
+        self._mx_groove_knob = encoders[11]            # knob C4: groove amount
+        self._mx_groove_knob.add_value_listener(self._mx_on_groove)
+        self._mx_select_buttons = [ButtonElement(False, MIDI_CC_TYPE, SELECT_CHANNEL, 32 + i, name='Select_%d' % (i + 1)) for i in range(8)]
+        self._mx_mute_buttons = [ButtonElement(True, MIDI_CC_TYPE, MUTE_CHANNEL, 32 + i, name='Mute_%d' % (i + 1)) for i in range(8)]
+        for button in self._mx_select_buttons:
+            button.add_value_listener(self._mx_on_select, identify_sender=True)
+        for button in self._mx_mute_buttons:
+            button.add_value_listener(self._mx_on_mute, identify_sender=True)
+        self._mx_function_buttons = {}
+        for cc, action in FUNCTION_CCS.items():
+            button = ButtonElement(True, MIDI_CC_TYPE, FUNCTION_CHANNEL, cc, name='Function_' + action)
+            button.add_value_listener(getattr(self, '_mx_fn_' + action))
+            self._mx_function_buttons[action] = button
+        self._mx_auto_armed = set()
+        self.song().add_appointed_device_listener(self._mx_on_device_changed)
+        self.schedule_message(2, self._mx_on_device_changed)
+
+    def _mx_on_device_changed(self):
+        # Knobs B follow the selected device: macros 9-16 of a rack (parameter 0 is "Device On").
+        try:
+            device = self.song().appointed_device
+            parameters = list(device.parameters)[9:17] if device is not None else []
+            for i, knob in enumerate(self._mx_macro_knobs):
+                knob.release_parameter()
+                if i < len(parameters):
+                    knob.connect_to(parameters[i])
+        except Exception:
+            self.log_message('MPK249MX knobs B: %s' % traceback.format_exc())
+
+    def _mx_on_groove(self, value):
+        # Relative knob (two's complement): 1-63 up, 65-127 down.
+        step = value if value < 64 else value - 128
+        song = self.song()
+        song.groove_amount = max(0.0, min(1.3, song.groove_amount + step * 0.01))
+        percent = int(round(song.groove_amount * 100))
+        self._mx_say('Groove amount %d%%' % percent, 'Groov%3d' % percent)
+
+    def _mx_on_select(self, value, sender):
+        # The switches of bank A are Toggle in LiveSuit: every message is a press.
+        # Selecting the same track again does nothing, so Momentary works too.
+        tracks = self.get_all_tracks(only_visible=True)
+        index = self._mx_select_buttons.index(sender)
+        if index < len(tracks) and self.song().view.selected_track != tracks[index]:
+            self.song().view.selected_track = tracks[index]
+
+    def _mx_on_mute(self, value, sender):
+        if not value:
+            return
+        tracks = self.get_all_tracks(only_visible=True)
+        index = self._mx_mute_buttons.index(sender)
+        if index < len(tracks):
+            track = tracks[index]
+            track.mute = not track.mute
+            self._mx_say('%s %s' % (track.name, 'muted' if track.mute else 'on'), ('Mute %d' if track.mute else 'On %d') % (index + 1))
+
+    def _mx_arm_selected(self, track):
+        # Like Push: the selected MIDI track is armed, the one armed before by the script is not.
+        if not ARM_FOLLOWS_SELECTION or track is None:
+            return
+        try:
+            for other in list(self._mx_auto_armed):
+                if other != track and other.can_be_armed and other.arm:
+                    other.arm = False
+            self._mx_auto_armed = set()
+            if track.can_be_armed and getattr(track, 'has_midi_input', False) and not track.arm:
+                track.arm = True
+                self._mx_auto_armed.add(track)
+        except Exception:
+            self.log_message('MPK249MX arm: %s' % traceback.format_exc())
+
+    def _mx_target_clip(self):
+        clip = self.song().view.detail_clip
+        if clip is None:
+            slot = self.song().view.highlighted_clip_slot
+            clip = slot.clip if slot is not None and slot.has_clip else None
+        return clip
+
+    def _mx_fn_undo(self, value):
+        if value and self.song().can_undo:
+            self.song().undo()
+            self._mx_say('Undo', 'Undo')
+
+    def _mx_fn_quantize(self, value):
+        if not value:
+            return
+        clip = self._mx_target_clip()
+        if clip is None or not clip.is_midi_clip:
+            self._mx_say('Select a MIDI clip to quantize', 'No clip')
+            return
+        clip.quantize(Live.Song.RecordingQuantization.rec_q_sixtenth, 1.0)
+        self._mx_say('Quantized %s to 1/16' % clip.name, 'Q 1/16')
+
+    def _mx_fn_duplicate(self, value):
+        if not value:
+            return
+        clip = self._mx_target_clip()
+        if clip is None or not clip.is_midi_clip:
+            self._mx_say('Select a MIDI clip to duplicate its loop', 'No clip')
+            return
+        clip.duplicate_loop()
+        bars = (clip.loop_end - clip.loop_start) * self.song().signature_denominator / (4.0 * self.song().signature_numerator)
+        self._mx_say('Loop doubled: %g bars' % bars, 'Loop x2')
+
+    def _mx_fn_metronome(self, value):
+        if not value:
+            return
+        song = self.song()
+        if self._mx_metronome_was is not None:
+            # Recording now: change what comes back after the recording, not the click you hear.
+            self._mx_metronome_was = not self._mx_metronome_was
+            on = self._mx_metronome_was
+        else:
+            song.metronome = not song.metronome
+            on = song.metronome
+        self._mx_say('Metronome %s' % ('on' if on else 'off'), 'Click %s' % ('on' if on else 'off'))
+
+    def _mx_fn_scale(self, value):
+        # Turns on / off every "Scale" MIDI effect of the selected track (also inside racks).
+        if not value:
+            return
+        track = self.song().view.selected_track
+        found = [d for d in self._all_devices(track.devices)
+                 if d.class_name == 'MidiScale' or d.name.strip().lower() == 'scale'] if track is not None else []
+        if not found:
+            self._mx_say("No Scale device on this track: add Live's Scale MIDI effect", 'NoScale')
+            return
+        on = not (found[0].parameters[0].value > 0)
+        for device in found:
+            device.parameters[0].value = 1 if on else 0
+        self._mx_say('Scale on the keys %s' % ('on' if on else 'off'), 'Scale %s' % ('on' if on else 'off'))
 
     # --- SIMPLE RECORDING ---
     def _mx_session_visible(self):
@@ -510,6 +679,8 @@ class MPK249MX(ControlSurface):
                 return
             if track.can_be_armed and not track.arm:
                 track.arm = True
+                if TRACK_MAP:
+                    self._mx_auto_armed.add(track)   # disarmed when you move to another track
             scenes = list(song.scenes)
             start = list(scenes).index(song.view.selected_scene) if song.view.selected_scene in scenes else 0
             slots = list(track.clip_slots)
@@ -646,6 +817,15 @@ class MPK249MX(ControlSurface):
 
     def disconnect(self):
         self.song().view.remove_selected_track_listener(self._mx_on_selected_track_changed)
+        if TRACK_MAP:
+            self.song().remove_appointed_device_listener(self._mx_on_device_changed)
+            self._mx_groove_knob.remove_value_listener(self._mx_on_groove)
+            for button in self._mx_select_buttons:
+                button.remove_value_listener(self._mx_on_select)
+            for button in self._mx_mute_buttons:
+                button.remove_value_listener(self._mx_on_mute)
+            for action, button in self._mx_function_buttons.items():
+                button.remove_value_listener(getattr(self, '_mx_fn_' + action))
         for button in self._mx_grid_buttons:
             button.remove_value_listener(self._mx_on_grid_pad)
         if self._mx_socket is not None:
