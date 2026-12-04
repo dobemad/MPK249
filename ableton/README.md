@@ -19,6 +19,7 @@ MPK249 with its preset **LiveSuit** (slot 25).
 | Switch 22 (CC 37, ch 4) | Recording length 1 / 2 / 4 / 8 bars |
 | Switches 23 / 24 (CC 112 / 113, ch 4) | Preset - / + |
 | Pads, bank A (notes on ch 2) | Drum Rack |
+| Pads, bank B / C | Notes of Live's scale / chord pads, written by MPK249 Layouts (see the plugin README) |
 | Pads, bank D (notes on ch 5) | Clip grid 4 x 4 |
 
 **Track-centred map.** Everything follows the selected track: it is armed when you select it
@@ -29,7 +30,8 @@ False` keeps the switches and knobs but stops the automatic arm.
 
 **Scale on the keys** (switch 21) turns on and off every Live *Scale* MIDI effect on the selected
 track, also inside a rack: put one before the synth and turn on its *Use Current Scale* to keep the keys
-in Live's scale, which knobs C5 (root) and C6 (scale) change.
+in Live's scale, which knobs C5 (root) and C6 (scale) change. The script also sends that scale to
+the MPK249 Layouts plugin, which puts the pads in the same scale.
 **Quantize** and **Duplicate loop** work on the clip shown in the clip view (or the selected slot).
 
 **New: layout follow.** When you select a track that holds the **MPK249 Layouts** plugin

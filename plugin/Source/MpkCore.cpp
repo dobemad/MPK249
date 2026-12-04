@@ -150,7 +150,12 @@ const char* const kPadColours[17] = { "Off", "Red", "Orange", "Amber", "Yellow",
 
 std::vector<int> scaleNotes (int root, int scaleIndex, int octave, int count)
 {
-    const auto& steps = scales()[(size_t) std::clamp (scaleIndex, 0, (int) scales().size() - 1)].steps;
+    return scaleNotes (root, scales()[(size_t) std::clamp (scaleIndex, 0, (int) scales().size() - 1)].steps, octave, count);
+}
+
+std::vector<int> scaleNotes (int root, const std::vector<int>& stepsIn, int octave, int count)
+{
+    const std::vector<int> steps = stepsIn.empty() ? std::vector<int> { 0 } : stepsIn;
     const int base = 12 * (octave + 1) + std::clamp (root, 0, 11);
     std::vector<int> notes;
     for (int i = 0; i < count; ++i)
@@ -179,13 +184,27 @@ Bytes keysMessage (const Bytes& dump)
     return ramWrite (dump[3], 0x016, { dump[0x1D], dump[0x1E] });
 }
 
+std::vector<int> chordPadNotes (int root, const std::vector<int>& stepsIn)
+{
+    const std::vector<int> steps = stepsIn.empty() ? std::vector<int> { 0 } : stepsIn;
+    std::vector<int> notes;
+    for (int zone : { kTriadZoneLow, kSeventhZoneLow })
+    {
+        for (int i = 0; i < 7; ++i)
+            notes.push_back (zone + (std::clamp (root, 0, 11) + steps[(size_t) i % steps.size()]) % 12);
+        notes.push_back (notes[notes.size() - 7]);
+    }
+    return notes;
+}
+
 std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t model)
 {
     // Pad fields in RAM, one array of 64 per field (see mpk2_rammap.py).
     constexpr int TYPE = 0x33C, NOTE = 0x3BC, OFF_COLOUR = 0x57C, ON_COLOUR = 0x5BC;
     const bool all = p.bank >= 4;
     const int first = all ? 0 : 16 * std::clamp (p.bank, 0, 3), count = all ? 64 : 16;
-    const auto notes = scaleNotes (p.root, p.scale, p.octave, count);
+    const auto notes = p.steps.empty() ? scaleNotes (p.root, p.scale, p.octave, count)
+                                       : scaleNotes (p.root, p.steps, p.octave, count);
     Bytes type ((size_t) count, 0), note, off, on ((size_t) count, (uint8_t) std::clamp (p.onColour, 0, 16));
     for (int i = 0; i < count; ++i)
     {
@@ -198,6 +217,26 @@ std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t model)
     {
         msgs.push_back (ramWrite (model, OFF_COLOUR + first, off));
         msgs.push_back (ramWrite (model, ON_COLOUR + first, on));
+    }
+    if (p.chordBank >= 0 && p.chordBank <= 3 && (all ? false : p.chordBank != p.bank))
+    {
+        const int cfirst = 16 * p.chordBank;
+        const auto& steps = p.steps.empty() ? scales()[(size_t) std::clamp (p.scale, 0, (int) scales().size() - 1)].steps : p.steps;
+        const auto cnotes = chordPadNotes (p.root, steps);
+        Bytes ctype (16, 0), cnote, coff, con (16, (uint8_t) std::clamp (p.onColour, 0, 16));
+        for (int i = 0; i < 16; ++i)
+        {
+            cnote.push_back ((uint8_t) cnotes[(size_t) i]);
+            const bool isRoot = i % 8 == 0 || i % 8 == 7;
+            coff.push_back ((uint8_t) std::clamp (isRoot ? p.rootColour : (i < 8 ? p.scaleColour : p.chordColour), 0, 16));
+        }
+        msgs.push_back (ramWrite (model, TYPE + cfirst, ctype));
+        msgs.push_back (ramWrite (model, NOTE + cfirst, cnote));
+        if (p.colours)
+        {
+            msgs.push_back (ramWrite (model, OFF_COLOUR + cfirst, coff));
+            msgs.push_back (ramWrite (model, ON_COLOUR + cfirst, con));
+        }
     }
     return msgs;
 }
@@ -500,6 +539,45 @@ bool parseParameterPacket (const std::string& packet, std::string& name, std::st
     valueText = parts[2];
     try { value127 = std::stoi (parts[3]); } catch (...) { return false; }
     value127 = value127 < 0 ? 0 : (value127 > 127 ? 127 : value127);
+    return true;
+}
+
+bool parseScalePacket (const std::string& packet, int& root, std::vector<int>& steps, std::string& name)
+{
+    static const std::string head = "MPK249SCALE\t";
+    if (packet.compare (0, head.size(), head) != 0) return false;
+    std::vector<std::string> parts;
+    size_t start = head.size();
+    while (true)
+    {
+        const size_t tab = packet.find ('\t', start);
+        parts.push_back (packet.substr (start, tab == std::string::npos ? std::string::npos : tab - start));
+        if (tab == std::string::npos) break;
+        start = tab + 1;
+    }
+    if (parts.size() < 2 || parts[0].empty()) return false;
+    int r = 0;
+    std::vector<int> st;
+    try
+    {
+        r = std::stoi (parts[0]);
+        size_t pos = 0;
+        while (pos < parts[1].size())
+        {
+            const size_t comma = parts[1].find (',', pos);
+            const auto item = parts[1].substr (pos, comma == std::string::npos ? std::string::npos : comma - pos);
+            if (! item.empty()) st.push_back (std::stoi (item));
+            if (comma == std::string::npos) break;
+            pos = comma + 1;
+        }
+    }
+    catch (...) { return false; }
+    if (r < 0 || r > 11 || st.empty() || st.size() > 12) return false;
+    for (int x : st)
+        if (x < 0 || x > 11) return false;
+    root = r;
+    steps = st;
+    name = parts.size() > 2 ? parts[2] : std::string();
     return true;
 }
 

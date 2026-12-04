@@ -137,8 +137,8 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
     if (! l.live)
     {
         job.messages = { mpk::selectPresetMessage (l.slot) };
-        if (scaleAfterLayout)
-            for (auto& m : mpk::padScaleMessages (padScale)) job.messages.push_back (std::move (m));
+        if (scaleGoesWithLayouts())
+            for (auto& m : mpk::padScaleMessages (effectivePadScale())) job.messages.push_back (std::move (m));
         if (arpAfterLayout)
             for (auto& m : mpk::arpMessages (arp)) job.messages.push_back (std::move (m));
         if (tempoFollowsHost && hostBpm.load() > 0)
@@ -150,13 +150,64 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
     job.messages = mpk::liveMessages (dump);
     if (job.messages.empty()) return false;
     job.messages.push_back (mpk::keysMessage (dump));   // keys channel and octave of this layout
-    if (scaleAfterLayout)   // folded into the layout's own writes: layout and scale arrive together
-        job.messages = mpk::mergeRamWrites (std::move (job.messages), mpk::padScaleMessages (padScale));
+    if (scaleGoesWithLayouts())   // folded into the layout's own writes: layout and scale arrive together
+        job.messages = mpk::mergeRamWrites (std::move (job.messages), mpk::padScaleMessages (effectivePadScale()));
     if (arpAfterLayout)
         for (auto& m : mpk::arpMessages (arp)) job.messages.push_back (std::move (m));
     if (tempoFollowsHost && hostBpm.load() > 0)
         job.messages.push_back (mpk::tempoMessage (hostBpm.load()));
     return true;
+}
+
+namespace
+{
+    juce::CriticalSection liveScaleLock;
+    bool liveScaleKnown = false;
+    int liveScaleRoot = 0;
+    std::vector<int> liveScaleSteps;
+    juce::String liveScaleName;
+}
+
+void MPKLayoutsProcessor::setLiveScale (int root, const std::vector<int>& steps, const juce::String& name)
+{
+    const juce::ScopedLock sl (liveScaleLock);
+    liveScaleKnown = true;
+    liveScaleRoot = root;
+    liveScaleSteps = steps;
+    liveScaleName = name;
+}
+
+bool MPKLayoutsProcessor::getLiveScale (int& root, std::vector<int>& steps, juce::String& name)
+{
+    const juce::ScopedLock sl (liveScaleLock);
+    if (! liveScaleKnown) return false;
+    root = liveScaleRoot;
+    steps = liveScaleSteps;
+    name = liveScaleName;
+    return true;
+}
+
+mpk::PadScale MPKLayoutsProcessor::effectivePadScale() const
+{
+    auto p = getPadScale();
+    int root = 0;
+    std::vector<int> steps;
+    juce::String name;
+    if (followLiveScale && getLiveScale (root, steps, name))
+    {
+        p.root = root;
+        p.steps = steps;
+        p.stepsName = name.isNotEmpty() ? name.toStdString() : std::string ("Live scale");
+    }
+    return p;
+}
+
+bool MPKLayoutsProcessor::scaleGoesWithLayouts() const
+{
+    int root = 0;
+    std::vector<int> steps;
+    juce::String name;
+    return scaleAfterLayout || (followLiveScale && getLiveScale (root, steps, name));
 }
 
 mpk::PadScale MPKLayoutsProcessor::getPadScale() const { const juce::ScopedLock sl (layoutLock); return padScale; }
@@ -165,13 +216,17 @@ void MPKLayoutsProcessor::setPadScale (const mpk::PadScale& p) { const juce::Sco
 juce::String MPKLayoutsProcessor::describe (const mpk::PadScale& p)
 {
     static const char* banks[] = { "bank A", "bank B", "bank C", "bank D", "all banks" };
-    return juce::String (mpk::kNoteNames[p.root]) + " " + mpk::scales()[(size_t) p.scale].name + " on the pads ("
-           + banks[juce::jlimit (0, 4, p.bank)] + ")";
+    const juce::String name = p.steps.empty() ? juce::String (mpk::scales()[(size_t) p.scale].name) : juce::String (p.stepsName);
+    auto text = juce::String (mpk::kNoteNames[juce::jlimit (0, 11, p.root)]) + " " + name + " on the pads ("
+                + banks[juce::jlimit (0, 4, p.bank)] + ")";
+    if (p.chordBank >= 0 && p.chordBank <= 3 && p.bank < 4 && p.chordBank != p.bank)
+        text << ", chords on " << banks[p.chordBank];
+    return text;
 }
 
 void MPKLayoutsProcessor::sendPadScale()
 {
-    const auto p = getPadScale();
+    const auto p = effectivePadScale();
     LayoutSender::Job job { describe (p), mpk::padScaleMessages (p) };
     job.key = "scale";
     sender.requestMessages (std::move (job));
@@ -386,6 +441,8 @@ void MPKLayoutsProcessor::getStateInformation (juce::MemoryBlock& dest)
         e->setAttribute ("bank", p.bank); e->setAttribute ("colours", p.colours);
         e->setAttribute ("rootColour", p.rootColour); e->setAttribute ("scaleColour", p.scaleColour);
         e->setAttribute ("onColour", p.onColour); e->setAttribute ("afterLayout", scaleAfterLayout.load());
+        e->setAttribute ("followLive", followLiveScale.load()); e->setAttribute ("chordBank", p.chordBank);
+        e->setAttribute ("chordColour", p.chordColour);
     }
     for (const auto& l : getLayouts())
     {
@@ -438,8 +495,11 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
         p.rootColour = juce::jlimit (0, 16, e->getIntAttribute ("rootColour", 1));
         p.scaleColour = juce::jlimit (0, 16, e->getIntAttribute ("scaleColour", 9));
         p.onColour = juce::jlimit (0, 16, e->getIntAttribute ("onColour", 16));
+        p.chordBank = juce::jlimit (-1, 3, e->getIntAttribute ("chordBank", -1));
+        p.chordColour = juce::jlimit (0, 16, e->getIntAttribute ("chordColour", 10));
         setPadScale (p);
         scaleAfterLayout = e->getBoolAttribute ("afterLayout", false);
+        followLiveScale = e->getBoolAttribute ("followLive", false);
     }
     juce::Array<Layout> list;
     for (auto* e : xml->getChildWithTagNameIterator ("Layout"))
@@ -515,9 +575,16 @@ void MPKLayoutsProcessor::ParameterListener::run()
             const int n = socket->read (buffer, (int) sizeof (buffer) - 1, false);
             const std::string packet (buffer, (size_t) juce::jmax (0, n));
             std::string name, valueText;
-            int value = 0, first = 0;
+            int value = 0, first = 0, scaleRoot = 0;
+            std::vector<int> scaleSteps;
             mpk::Bytes off, on;
-            if (mpk::parsePadColoursPacket (packet, first, off, on))
+            if (mpk::parseScalePacket (packet, scaleRoot, scaleSteps, name))
+            {
+                // Live's scale: remembered for every instance; the script then presses Send now
+                // on the selected track, whose layout carries the pads in the new scale.
+                setLiveScale (scaleRoot, scaleSteps, juce::String (name));
+            }
+            else if (mpk::parsePadColoursPacket (packet, first, off, on))
             {
                 // Pad colours (e.g. the clip colours of the selected track): a normal message,
                 // so a parameter shown on the screen does not replace it.

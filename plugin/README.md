@@ -37,6 +37,28 @@ Only the pads: the keyboard does not let a preset remap its keys. For the keys u
 DAW's scale tool (in Live, the Scale MIDI effect). Note names follow the editor app:
 C4 = 60 (Ableton calls the same note C3).
 
+### Live's scale and chord pads (with the MPK249MX script)
+
+**Follow Live's scale** (off by default; tick it, then choose the bank, e.g. B): the MPK249MX script sends Live's current scale (the
+Scale menu of Live 12 / 13, also changed with knobs C5 and C6) and root and scale come from
+there. Every layout sent carries the pads in that scale, and when the scale changes the script
+sends the selected track's layout again. Needs the plugin's link with the script (*Show the
+knob you turn on the keyboard screen* on).
+
+**Chord pads**: one bank (bank C in the track-centred map) plays chords of the scale. Pads 1-7
+send degrees I-VII as notes 96-107 (Live: C6-B6), pads 9-15 the same degrees as notes 108-119
+(Live: C7-B7); pads 8 and 16 repeat pads 1 and 9. A MIDI Effect Rack before the synth turns
+them into chords:
+
+| Chain | Key zone (Live names) | Devices |
+| --- | --- | --- |
+| Keys | 0-95 (C-2 to B5) | Scale, *Use Current Scale* on (switch 21 turns it on / off) |
+| Triads | 96-107 (C6 to B6) | Pitch -48 semitones (*Use Current Scale* off), then Chord with *Use Current Scale* on, Shift 1 = +2, Shift 2 = +4 (scale degrees) |
+| Sevenths | 108-119 (C7 to B7) | Pitch -60 semitones (*Use Current Scale* off), then Chord with *Use Current Scale* on, Shift +2, +4, +6 |
+
+Save the synth with this MIDI Effect Rack (and MPK249 Layouts) as one Instrument Rack preset:
+every sound you make from it has keys in the scale and chords on the pads.
+
 ## Edit tab: the preset editor
 
 Pick a live layout, click a pad, knob, fader, switch or DAW button on the drawing and change

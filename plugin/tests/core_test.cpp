@@ -80,6 +80,31 @@ int main (int argc, char** argv)
     // Not covered at all: appended unchanged.
     CHECK (mpk::mergeRamWrites ({}, mpk::padScaleMessages (ps)).size() == 4);
 
+    // Live's scale (steps from the script) and chord pads on bank C.
+    {
+        int root = -1; std::vector<int> steps; std::string name;
+        CHECK (mpk::parseScalePacket ("MPK249SCALE\t2\t0,2,3,5,7,9,10\tDorian", root, steps, name));
+        CHECK (root == 2 && steps.size() == 7 && steps[2] == 3 && name == "Dorian");
+        CHECK (! mpk::parseScalePacket ("MPK249SCALE\t12\t0,2", root, steps, name));
+        CHECK (! mpk::parseScalePacket ("MPK249SCALE\t0\t", root, steps, name));
+        CHECK (! mpk::parseScalePacket ("MPK249TEXT\tabc", root, steps, name));
+        CHECK ((mpk::scaleNotes (2, { 0, 2, 3, 5, 7, 9, 10 }, 3, 8) == std::vector<int> { 50, 52, 53, 55, 57, 59, 60, 62 }));   // D3 Dorian
+        // A minor: degrees A B C D E F G -> pitch classes 9 11 0 2 4 5 7.
+        const auto chords = mpk::chordPadNotes (9, { 0, 2, 3, 5, 7, 8, 10 });
+        CHECK (chords.size() == 16);
+        CHECK ((std::vector<int> (chords.begin(), chords.begin() + 8) == std::vector<int> { 105, 107, 96, 98, 100, 101, 103, 105 }));
+        CHECK (chords[8] == 117 && chords[10] == 108 && chords[15] == 117);
+        mpk::PadScale lp;
+        lp.bank = 1; lp.root = 9; lp.steps = { 0, 2, 3, 5, 7, 8, 10 }; lp.chordBank = 2;
+        const auto lmsgs = mpk::padScaleMessages (lp);
+        CHECK (lmsgs.size() == 8);
+        CHECK (lmsgs[1][10] == 45 && lmsgs[1][11] == 47);                       // A2, B2 on bank B
+        CHECK (((lmsgs[5][8] << 7) | lmsgs[5][9]) == 0x3BC + 32 && lmsgs[5][10] == 105);   // chord pads on bank C
+        CHECK (lmsgs[6][10] == 1 && lmsgs[6][11] == 9 && lmsgs[6][19] == 10);   // colours: root, triad, seventh
+        lp.chordBank = 1;   // same bank as the scale: no chord pads
+        CHECK (mpk::padScaleMessages (lp).size() == 4);
+    }
+
     // Preset fields: same values as mpk2_preset.py on preset01.syx.
     using mpk::Control;
     auto field = [] (Control c, const std::string& label, int type) -> const mpk::Field& {

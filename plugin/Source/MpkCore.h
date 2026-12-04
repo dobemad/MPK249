@@ -43,13 +43,28 @@ extern const char* const kPadColours[17];   // same order as the keyboard's colo
 // MIDI notes for `count` pads: scale `scaleIndex` from root (0 = C) in `octave` (-1..8; as in the editor app, C4 = 60, so octave 2 starts at 36).
 std::vector<int> scaleNotes (int root, int scaleIndex, int octave, int count);
 
+// The same with the scale's steps given directly (e.g. Live's current scale).
+std::vector<int> scaleNotes (int root, const std::vector<int>& steps, int octave, int count);
+
 struct PadScale
 {
     int root = 0, scale = 0, octave = 2;
     int bank = 0;                 // 0-3 = A-D, 4 = all banks (the scale goes on across A..D)
     bool colours = true;
     int rootColour = 1, scaleColour = 9, onColour = 0x10;   // red, blue, grey
+    std::vector<int> steps;       // not empty: these steps instead of scales()[scale] (Live's scale)
+    std::string stepsName;        // the name of those steps, e.g. "Dorian"
+    int chordBank = -1;           // 0-3 = chord pads on bank A-D (see chordPadNotes), -1 = none
+    int chordColour = 10;         // sevenths row colour (purple); triads use rootColour / scaleColour
 };
+
+// Chord pads: 16 notes that a Live rack turns into chords. Pads 1-7 = degrees I-VII of the
+// scale as notes 96-107 (C7-B7, pitch class only), pad 8 = pad 1; pads 9-15 = the same degrees
+// as notes 108-119 (C8-B8), pad 16 = pad 9. A rack chain with key zone 96-107, Pitch -48 and
+// Chord +4 +7 makes triads; a chain with zone 108-119, Pitch -60 and Chord +4 +7 +11 makes
+// sevenths. With the Chord device's "Use current scale" on, the added notes fall in the scale.
+std::vector<int> chordPadNotes (int root, const std::vector<int>& steps);
+constexpr int kTriadZoneLow = 96, kSeventhZoneLow = 108;
 
 // SysEx cmd 0x31 messages that put the scale on the pads of the active preset (RAM, not saved):
 // pad type = Note, the notes, and (optionally) off colours (root / other notes) and on colour.
@@ -132,6 +147,8 @@ Bytes clockSourceMessage (bool external, uint8_t modelId = kMpk249);
 bool parseParameterPacket (const std::string& packet, std::string& name, std::string& valueText, int& value127);
 // 8 characters for the keyboard's screen: the name shortened to 5, then the value 0-127.
 std::string parameterScreenText (const std::string& name, int value127);
+// "MPK249SCALE\t<root 0-11>\t<steps a,b,c...>\t<name>": Live's current scale, from the Ableton script.
+bool parseScalePacket (const std::string& packet, int& root, std::vector<int>& steps, std::string& name);
 // "MPK249TEXT\t<text>" from the Ableton script (e.g. the preset just loaded).
 bool parseTextPacket (const std::string& packet, std::string& text);
 // Any name in 8 characters: kept if it fits, else words shortened ("A Model D Ford" -> "AMdlDFrd").

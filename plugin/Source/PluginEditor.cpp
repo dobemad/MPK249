@@ -63,6 +63,7 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
     setup (scaleLabel, "Scale:", scale);
     setup (octaveLabel, "Lowest octave:", octave);
     setup (bankLabel, "Pads:", bank);
+    setup (chordLabel, "Chord pads:", chords);
     setup (rootColLabel, "Root colour:", rootCol);
     setup (scaleColLabel, "Other notes:", scaleCol);
     setup (onColLabel, "When hit:", onCol);
@@ -71,12 +72,21 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
     for (int o = -1; o <= 8; ++o) octave.addItem ("C" + juce::String (o) + "  (note " + juce::String (12 * (o + 1)) + ")", o + 2);
     const char* banks[] = { "Bank A", "Bank B", "Bank C", "Bank D", "All banks (A to D, going up)" };
     for (int b = 0; b < 5; ++b) bank.addItem (banks[b], b + 1);
+    chords.addItem ("Off", 1);
+    for (int b = 0; b < 4; ++b) chords.addItem (juce::String ("Bank ") + (char) ('A' + b) + "  (1-7 triads, 9-15 sevenths)", b + 2);
     for (auto* box : { &rootCol, &scaleCol, &onCol })
         for (int c = 0; c < 17; ++c) box->addItem (mpk::kPadColours[c], c + 1);
     root.setSelectedId (ps.root + 1, juce::dontSendNotification);
     scale.setSelectedId (ps.scale + 1, juce::dontSendNotification);
     octave.setSelectedId (ps.octave + 2, juce::dontSendNotification);
     bank.setSelectedId (ps.bank + 1, juce::dontSendNotification);
+    chords.setSelectedId (ps.chordBank + 2, juce::dontSendNotification);
+    followLive.setToggleState (proc.followLiveScale.load(), juce::dontSendNotification);
+    followLive.onClick = [this] { proc.followLiveScale = followLive.getToggleState(); refreshLive(); repaint(); };
+    liveInfo.setColour (juce::Label::textColourId, textDim);
+    liveInfo.setFont (juce::FontOptions (12.5f));
+    addAndMakeVisible (followLive);
+    addAndMakeVisible (liveInfo);
     rootCol.setSelectedId (ps.rootColour + 1, juce::dontSendNotification);
     scaleCol.setSelectedId (ps.scaleColour + 1, juce::dontSendNotification);
     onCol.setSelectedId (ps.onColour + 1, juce::dontSendNotification);
@@ -87,13 +97,41 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
     send.onClick = [this] { proc.sendPadScale(); };
     send.setColour (juce::TextButton::buttonColourId, accent);
     keysNote.setText ("Only the pads: the keyboard does not let presets remap its keys. For the keys use your DAW's "
-                      "scale tool (in Live: the Scale MIDI effect). The scale is written into the active preset's RAM: "
-                      "instant, not saved on the keyboard.", juce::dontSendNotification);
+                      "scale tool (in Live: the Scale MIDI effect with Use Current Scale). Chord pads need a rack in Live "
+                      "(see the plugin README). Written into the active preset's RAM: instant, not saved on the keyboard.",
+                      juce::dontSendNotification);
     keysNote.setColour (juce::Label::textColourId, textDim);
     keysNote.setFont (juce::FontOptions (12.5f));
     keysNote.setJustificationType (juce::Justification::topLeft);
     for (auto* c : std::initializer_list<juce::Component*> { &colours, &afterLayout, &send, &keysNote })
         addAndMakeVisible (c);
+    refreshLive();
+    startTimer (500);
+}
+
+void ScalePanel::refreshLive()
+{
+    int r = 0;
+    std::vector<int> steps;
+    juce::String name;
+    const bool known = MPKLayoutsProcessor::getLiveScale (r, steps, name);
+    const bool follow = followLive.getToggleState();
+    root.setEnabled (! (follow && known));
+    scale.setEnabled (! (follow && known));
+    shownLive = known ? juce::String (mpk::kNoteNames[r]) + " " + name : juce::String();
+    liveInfo.setText (! follow ? juce::String ("Root and scale chosen here.")
+                      : known ? "Live's scale: " + shownLive + " (change it in Live or with knobs C5 / C6)"
+                              : juce::String ("Waiting for Live's scale from the MPK249MX script..."),
+                      juce::dontSendNotification);
+}
+
+void ScalePanel::timerCallback()
+{
+    int r = 0;
+    std::vector<int> steps;
+    juce::String name;
+    const auto now = MPKLayoutsProcessor::getLiveScale (r, steps, name) ? juce::String (mpk::kNoteNames[r]) + " " + name : juce::String();
+    if (now != shownLive) { refreshLive(); repaint(); }
 }
 
 void ScalePanel::store()
@@ -103,6 +141,8 @@ void ScalePanel::store()
     p.scale = scale.getSelectedId() - 1;
     p.octave = octave.getSelectedId() - 2;
     p.bank = bank.getSelectedId() - 1;
+    p.chordBank = chords.getSelectedId() - 2;
+    p.chordColour = proc.getPadScale().chordColour;
     p.colours = colours.getToggleState();
     p.rootColour = rootCol.getSelectedId() - 1;
     p.scaleColour = scaleCol.getSelectedId() - 1;
@@ -123,9 +163,10 @@ static juce::Colour padColour (int code)
 void ScalePanel::paint (juce::Graphics& g)
 {
     // Preview: the 16 pads of the chosen bank (bank A when all banks), pad 1 bottom left.
-    const auto p = proc.getPadScale();
+    const auto p = proc.effectivePadScale();
     const int bankIndex = p.bank >= 4 ? 0 : p.bank;
-    const auto notes = mpk::scaleNotes (p.root, p.scale, p.octave, p.bank >= 4 ? 64 : 16);
+    const auto notes = p.steps.empty() ? mpk::scaleNotes (p.root, p.scale, p.octave, p.bank >= 4 ? 64 : 16)
+                                       : mpk::scaleNotes (p.root, p.steps, p.octave, p.bank >= 4 ? 64 : 16);
     g.setColour (textDim);
     g.setFont (juce::FontOptions (12.5f));
     g.drawText ("Preview: bank " + juce::String::charToString ((juce::juce_wchar) ('A' + bankIndex)),
@@ -166,6 +207,10 @@ void ScalePanel::resized()
     line (scaleLabel, scale);
     line (octaveLabel, octave);
     line (bankLabel, bank);
+    line (chordLabel, chords);
+    followLive.setBounds (r.removeFromTop (24));
+    liveInfo.setBounds (r.removeFromTop (20));
+    r.removeFromTop (4);
     colours.setBounds (r.removeFromTop (26));
     r.removeFromTop (4);
     line (rootColLabel, rootCol);

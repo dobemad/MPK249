@@ -290,6 +290,12 @@ class MPK249MX(ControlSurface):
         except Exception:
             pass
         try:
+            self._mx_watch_scale()
+        except Exception as e:
+            if not getattr(self, '_mx_scale_error_logged', False):
+                self._mx_scale_error_logged = True
+                self.log_message('MPK249MX scale: %s' % traceback.format_exc())
+        try:
             if self.CLIP_GRID:
                 self._mx_update_grid_colours()
         except Exception as e:
@@ -476,6 +482,7 @@ class MPK249MX(ControlSurface):
             self.show_message('MPK249MX: track %s, no MPK249 Layouts [%s]' % (track.name, names))
             self.log_message('MPK249MX layout follow: no MPK249 Layouts on %s [%s]' % (track.name, names))
             return
+        self._mx_send_scale()   # the plugin puts the pads in Live's scale with this layout
         self.show_message('MPK249MX: sending layout of track %s' % track.name)
         self.log_message('MPK249MX layout follow: Send now on %s' % track.name)
         # Live does not allow changes from inside a listener: do it on the next tick.
@@ -687,6 +694,35 @@ class MPK249MX(ControlSurface):
         for device in found:
             device.parameters[0].value = 1 if on else 0
         self._mx_say('Scale on the keys %s' % ('on' if on else 'off'), 'Scale %s' % ('on' if on else 'off'))
+
+    # --- LIVE'S SCALE -> PADS (setup phase 2) ------------------------------------
+    # Live's current scale (root, intervals, name) goes to the MPK249 Layouts plugin as
+    # "MPK249SCALE\t<root>\t<intervals>\t<name>". When it changes, Send now is pressed again on
+    # the selected track: its layout goes to the keyboard with the pads in the new scale.
+    def _mx_scale_packet(self):
+        song = self.song()
+        intervals = ','.join(str(int(i) % 12) for i in list(song.scale_intervals))
+        return u'MPK249SCALE\t%d\t%s\t%s' % (song.root_note % 12, intervals or '0', song.scale_name)
+
+    def _mx_send_scale(self):
+        packet = self._mx_scale_packet()
+        self._mx_scale_sent = packet
+        self._mx_send_udp(packet)
+
+    def _mx_watch_scale(self):
+        packet = self._mx_scale_packet()
+        if packet == getattr(self, '_mx_scale_sent', None):
+            return
+        first = getattr(self, '_mx_scale_sent', None) is None
+        self._mx_send_scale()
+        if first:
+            return   # at start the first track selection sends the layout
+        track = self.song().view.selected_track
+        parameter = self._layouts_send_parameter(track) if track is not None else None
+        if parameter:
+            self.log_message('MPK249MX scale: %s, Send now on %s' % (packet.split('\t', 1)[1].replace('\t', ' '), track.name))
+            self.schedule_message(1, self._press_send, parameter)
+            self.schedule_message(8, self._mx_resend_grid)
 
     # --- SIMPLE RECORDING ---
     def _mx_session_visible(self):

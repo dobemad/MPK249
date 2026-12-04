@@ -90,6 +90,14 @@ public:
     void sendPadScale();                                 // put the scale on the pads now
     std::atomic<bool> scaleAfterLayout { false };        // add the scale to every layout sent
     static juce::String describe (const mpk::PadScale&);
+    // Live's current scale, sent by the MPK249MX script ("MPK249SCALE" packets). Shared by every
+    // instance in the process. With followLiveScale on, root and scale come from Live and the
+    // pad scale goes with every layout sent.
+    std::atomic<bool> followLiveScale { false };
+    static void setLiveScale (int root, const std::vector<int>& steps, const juce::String& name);
+    static bool getLiveScale (int& root, std::vector<int>& steps, juce::String& name);
+    mpk::PadScale effectivePadScale() const;            // the pad scale with Live's root and steps when followed
+    bool scaleGoesWithLayouts() const;
     // --- arpeggiator (message thread) ---
     mpk::Arp getArp() const;
     void setArp (const mpk::Arp&, bool sendNow);         // sendNow: write it into the keyboard's RAM

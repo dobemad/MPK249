@@ -4,7 +4,7 @@
 #include "PresetEditor.h"
 
 // Pad scales: tonic, scale, octave, bank and colours, with a preview of the 4x4 pads.
-class ScalePanel : public juce::Component
+class ScalePanel : public juce::Component, private juce::Timer
 {
 public:
     explicit ScalePanel (MPKLayoutsProcessor&);
@@ -13,9 +13,13 @@ public:
 
 private:
     void store();
+    void timerCallback() override;   // shows Live's scale when it changes
+    void refreshLive();
     MPKLayoutsProcessor& proc;
-    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, rootColLabel, scaleColLabel, onColLabel, keysNote;
-    juce::ComboBox root, scale, octave, bank, rootCol, scaleCol, onCol;
+    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, chordLabel, rootColLabel, scaleColLabel, onColLabel, keysNote, liveInfo;
+    juce::ComboBox root, scale, octave, bank, chords, rootCol, scaleCol, onCol;
+    juce::ToggleButton followLive { "Follow Live's scale (needs the MPK249MX script)" };
+    juce::String shownLive;
     juce::ToggleButton colours { "Colour the pads (root / other notes)" }, afterLayout { "Add the scale to every layout sent" };
     juce::TextButton send { "Send scale to pads" };
     juce::Rectangle<int> preview;
