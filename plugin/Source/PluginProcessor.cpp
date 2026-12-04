@@ -85,7 +85,10 @@ void MPKLayoutsProcessor::parameterChanged (const juce::String& id, float value)
     if (id == "send")
     {
         if (value > 0.5f)
+        {
             sender.request (juce::roundToInt (params.getRawParameterValue ("layout")->load()), "Send now, track " + getTrackName());
+            resendTempo();   // also when the layout is skipped: the tempo may have been changed on the keyboard
+        }
         return;
     }
     const int index = juce::roundToInt (value);
@@ -180,6 +183,17 @@ void MPKLayoutsProcessor::setTempoFollowsHost (bool on)
         job.messages.push_back (mpk::tempoMessage (hostBpm.load()));
         sentBpm = hostBpm.load();
     }
+    sender.requestMessages (std::move (job));
+}
+
+void MPKLayoutsProcessor::resendTempo()
+{
+    const int bpm = hostBpm.load();
+    if (! tempoFollowsHost || bpm <= 0) return;
+    sentBpm = bpm;
+    LayoutSender::Job job { "tempo " + juce::String (bpm) + " (track " + getTrackName() + ")",
+                            { mpk::clockSourceMessage (false), mpk::tempoMessage (bpm) } };
+    job.key = "tempo";
     sender.requestMessages (std::move (job));
 }
 
