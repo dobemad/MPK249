@@ -565,7 +565,29 @@ class MPK249MX(ControlSurface):
     def _mx_show_scale(self):
         song = self.song()
         root = self.NOTE_NAMES[song.root_note % 12]
-        self._mx_say('Scale: %s %s' % (root, song.scale_name), ('%s %s' % (root, song.scale_name))[:8])
+        self._mx_say('Scale: %s %s' % (root, song.scale_name), '%s %s' % (root, song.scale_name))
+        self._mx_scale_to_devices()
+
+    def _mx_scale_to_devices(self):
+        # Live's Scale MIDI effects on the selected track: with "Use Current Scale" on they follow
+        # Live's scale by themselves; their own Base (root) is set too, for the ones without it.
+        track = self.song().view.selected_track
+        if track is None:
+            return
+        for device in self._all_devices(track.devices):
+            if device.class_name != 'MidiScale':
+                continue
+            names = [p.name for p in device.parameters]
+            if not getattr(self, '_mx_scale_params_logged', False):
+                self._mx_scale_params_logged = True
+                self.log_message('MPK249MX scale device parameters: %s' % ', '.join(names))
+            for parameter in device.parameters:
+                if parameter.name.strip().lower() in ('base', 'root', 'root note'):
+                    try:
+                        if parameter.is_quantized and len(parameter.value_items) >= 12:
+                            parameter.value = self.song().root_note % 12
+                    except Exception:
+                        self.log_message('MPK249MX scale device: %s' % traceback.format_exc())
 
     def _mx_on_root(self, value):
         steps = self._mx_knob_steps('root', value)
@@ -709,25 +731,35 @@ class MPK249MX(ControlSurface):
         self._mx_scale_sent = packet
         self._mx_send_udp(packet)
 
+    SCALE_SETTLE_TICKS = 5   # 0.5 s without changes before the layout goes to the keyboard
+
     def _mx_watch_scale(self):
         packet = self._mx_scale_packet()
-        if packet == getattr(self, '_mx_scale_sent', None):
-            # Again every 2 s, so a plugin loaded later (or a new set) knows the scale too.
-            self._mx_scale_ticks = getattr(self, '_mx_scale_ticks', 0) + 1
-            if self._mx_scale_ticks >= 20:
-                self._mx_scale_ticks = 0
-                self._mx_send_udp(packet)
+        pending = getattr(self, '_mx_scale_pending', 0)
+        if packet != getattr(self, '_mx_scale_sent', None):
+            first = getattr(self, '_mx_scale_sent', None) is None
+            self._mx_send_scale()
+            if not first:   # at start the first track selection sends the layout
+                self._mx_scale_pending = self.SCALE_SETTLE_TICKS
             return
-        first = getattr(self, '_mx_scale_sent', None) is None
-        self._mx_send_scale()
-        if first:
-            return   # at start the first track selection sends the layout
-        track = self.song().view.selected_track
-        parameter = self._layouts_send_parameter(track) if track is not None else None
-        if parameter:
-            self.log_message('MPK249MX scale: %s, Send now on %s' % (packet.split('\t', 1)[1].replace('\t', ' '), track.name))
-            self.schedule_message(1, self._press_send, parameter)
-            self.schedule_message(8, self._mx_resend_grid)
+        if pending > 0:
+            # Wait until the knob stops: one layout, then the scale's name on the screen
+            # (the layout writes its own name there, so the name comes after it).
+            self._mx_scale_pending = pending - 1
+            if self._mx_scale_pending == 0:
+                track = self.song().view.selected_track
+                parameter = self._layouts_send_parameter(track) if track is not None else None
+                if parameter:
+                    self.log_message('MPK249MX scale: %s, Send now on %s' % (packet.split('\t', 1)[1].replace('\t', ' '), track.name))
+                    self._press_send(parameter)
+                    self.schedule_message(8, self._mx_resend_grid)
+                    self.schedule_message(6, self._mx_show_scale)
+            return
+        # Again every 2 s, so a plugin loaded later (or a new set) knows the scale too.
+        self._mx_scale_ticks = getattr(self, '_mx_scale_ticks', 0) + 1
+        if self._mx_scale_ticks >= 20:
+            self._mx_scale_ticks = 0
+            self._mx_send_udp(packet)
 
     # --- SIMPLE RECORDING ---
     def _mx_session_visible(self):
