@@ -105,6 +105,10 @@ public:
 
 private:
     void parameterChanged (const juce::String&, float) override;
+    void updateTrackProperties (const TrackProperties&) override;
+    juce::String getTrackName() const;
+    mutable juce::CriticalSection trackLock;
+    juce::String trackName;
     void handleAsyncUpdate() override;
     bool buildJob (int index, LayoutSender::Job&);
 

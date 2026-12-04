@@ -85,14 +85,26 @@ void MPKLayoutsProcessor::parameterChanged (const juce::String& id, float value)
     if (id == "send")
     {
         if (value > 0.5f)
-            sender.request (juce::roundToInt (params.getRawParameterValue ("layout")->load()));
+            sender.request (juce::roundToInt (params.getRawParameterValue ("layout")->load()), "Send now, track " + getTrackName());
         return;
     }
     const int index = juce::roundToInt (value);
-    if (index > 0) sender.request (index);
+    if (index > 0) sender.request (index, "Layout parameter, track " + getTrackName());
 }
 
-void MPKLayoutsProcessor::apply (int index) { sender.request (index); }
+void MPKLayoutsProcessor::apply (int index) { sender.request (index, "track " + getTrackName()); }
+
+void MPKLayoutsProcessor::updateTrackProperties (const TrackProperties& properties)
+{
+    const juce::ScopedLock sl (trackLock);
+    trackName = properties.name;
+}
+
+juce::String MPKLayoutsProcessor::getTrackName() const
+{
+    const juce::ScopedLock sl (trackLock);
+    return trackName.isNotEmpty() ? "\"" + trackName + "\"" : juce::String ("?");
+}
 
 bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
 {
@@ -413,7 +425,7 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
     params.removeParameterListener ("layout", this);
     p->setValueNotifyingHost (p->convertTo0to1 ((float) current));
     params.addParameterListener ("layout", this);
-    if (sendOnLoad && current > 0) sender.request (current);   // the project brings its keyboard back
+    if (sendOnLoad && current > 0) sender.request (current, "project opened");   // the project brings its keyboard back
 }
 
 juce::AudioProcessorEditor* MPKLayoutsProcessor::createEditor() { return new MPKLayoutsEditor (*this); }

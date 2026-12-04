@@ -402,6 +402,7 @@ class MPK249MX(ControlSurface):
             self.log_message('MPK249MX layout follow: no MPK249 Layouts on %s [%s]' % (track.name, names))
             return
         self.show_message('MPK249MX: sending layout of track %s' % track.name)
+        self.log_message('MPK249MX layout follow: Send now on %s' % track.name)
         # Live does not allow changes from inside a listener: do it on the next tick.
         self.schedule_message(1, self._press_send, parameter)
         # The layout overwrites the pad colours: send the clip colours again once it is on.

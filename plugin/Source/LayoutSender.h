@@ -26,7 +26,8 @@ public:
     ~LayoutSender() override;
 
     // Ask for layout `index` (1-based). If a send is running, only the last request is kept.
-    void request (int index);
+    // reason: why ("Send now", "Layout parameter"...), written in the log with the track name.
+    void request (int index, const juce::String& reason = {});
     // Send any other messages (e.g. a pad scale) the same way, after the pending layout.
     void requestMessages (Job job);
     // Text for the keyboard's screen (parameter display): lowest priority, only the last kept.
@@ -49,14 +50,14 @@ public:
 private:
     void run() override;
     void setStatus (const juce::String& s);
-    void sendJob (const Job& job, int index);
+    void sendJob (const Job& job, int index, const juce::String& reason = {});
     void readJob (const Read& read);
 
     Provider provider;
     std::atomic<int> pending { 0 }, lastApplied { 0 };
     juce::WaitableEvent wake;
     mutable juce::CriticalSection lock;
-    juce::String portName, status { "Ready" };
+    juce::String portName, status { "Ready" }, pendingReason;
     std::vector<Job> pendingCustom;
     std::unique_ptr<Job> pendingDisplay;
     std::unique_ptr<Read> pendingRead;

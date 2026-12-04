@@ -26,9 +26,13 @@ LayoutSender::~LayoutSender()
     stopThread (3000);
 }
 
-void LayoutSender::request (int index)
+void LayoutSender::request (int index, const juce::String& reason)
 {
     if (index <= 0) return;
+    {
+        const juce::ScopedLock sl (lock);
+        pendingReason = reason;
+    }
     pending = index;
     wake.signal();
 }
@@ -94,8 +98,10 @@ void LayoutSender::run()
             const int index = pending.exchange (0);
             std::unique_ptr<Job> custom;
             std::unique_ptr<Read> read;
+            juce::String reason;
             {
                 const juce::ScopedLock sl (lock);
+                if (index > 0) reason = pendingReason;
                 if (index <= 0 && ! pendingCustom.empty())
                 {
                     custom = std::make_unique<Job> (std::move (pendingCustom.front()));
@@ -107,7 +113,7 @@ void LayoutSender::run()
             if (index > 0)
             {
                 Job job;
-                if (provider (index, job)) sendJob (job, index);
+                if (provider (index, job)) sendJob (job, index, reason);
                 else setStatus ("Layout " + juce::String (index) + " is not in the list");
             }
             else if (custom != nullptr)
@@ -120,7 +126,7 @@ void LayoutSender::run()
     }
 }
 
-void LayoutSender::sendJob (const Job& job, int index)
+void LayoutSender::sendJob (const Job& job, int index, const juce::String& reason)
 {
     const auto info = findPort (getPortName());
     if (info.identifier.isEmpty())
@@ -154,7 +160,8 @@ void LayoutSender::sendJob (const Job& job, int index)
               + " | " + juce::String ((int) job.messages.size()) + " messages on " + info.name
               + " | open " + juce::String (juce::roundToInt (opened - started)) + " ms"
               + ", send " + juce::String (juce::roundToInt (sent - opened)) + " ms"
-              + ", close " + juce::String (juce::roundToInt (closed - sent)) + " ms");
+              + ", close " + juce::String (juce::roundToInt (closed - sent)) + " ms"
+              + (reason.isNotEmpty() ? " | " + reason : juce::String()));
     if (index > 0) lastApplied = index;
     setStatus ((index > 0 ? juce::String (index) + ": " : juce::String()) + job.label + " is on the keyboard ("
                + juce::String ((juce::Time::getMillisecondCounterHiRes() - started) / 1000.0, 2) + " s)");
