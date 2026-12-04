@@ -523,7 +523,8 @@ class PresetSettingsWindow(ctk.CTkToplevel):
                         self.rows[f["key"]] = (f, label, w)
         tk.Label(self, text="(?) = probable position in the preset, not yet confirmed on a keyboard.   "
                             "Pattern steps: click a step to turn it on or off.\nThese settings belong to this preset, not to Global. "
-                            "Send > To active preset: they play at once, nothing is stored. Send > To memory: stored in the preset slot.",
+                            "Send > To active preset: they play at once, nothing is stored. Send > To memory: stored in the preset slot.\n"
+                            "Rest the mouse on a name to see what it does.",
                  bg=bg, fg="gray50", justify="left", font=(family, -12)).pack(padx=12, pady=(6, 0), anchor="w")
         buttons = tk.Frame(self, bg=bg); buttons.pack(padx=10, pady=10, fill="x")
         ctk.CTkButton(buttons, text="Save", command=self.save).pack(side="left", expand=True, padx=5)

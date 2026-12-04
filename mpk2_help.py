@@ -295,7 +295,7 @@ The 4 DAW buttons next to the transport work like the switches.
 Numbers go from 0 to 127. Notes go from C-1 (MIDI note 0) to G9 (127): C4 is MIDI note 60, middle C.
 """),
     ("Preset Settings", """
-Settings that belong to the whole preset. They belong to the preset, not to Global: **Send > To active preset** plays them at once without storing anything, **Send > To memory** stores them in the preset memory. Get > Active preset does not read them yet. Fields marked (?) sit at their probable place in the preset but are not confirmed on a keyboard yet.
+Settings of the whole preset (not Global settings): **Send > To active preset** plays them at once without storing anything, **Send > To memory** stores them in the preset memory. Get > Active preset does not read them yet. Fields marked (?) sit at their probable place in the preset but are not confirmed on a keyboard yet.
 
 ## Keyboard
 - **MIDI channel**: channel of the keys, also used by controls set to Common.
