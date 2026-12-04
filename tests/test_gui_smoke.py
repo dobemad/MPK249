@@ -25,6 +25,7 @@ class FakeDriver:
     def __init__(self):
         self.state = {"in": 0, "out": 0, "both": False}
         self.inputs, self.sent = [], []
+        self.responder = None   # fn(sent bytes) -> answers queued on the last input
         drv = self
 
         class MidiIn:
@@ -40,7 +41,10 @@ class FakeDriver:
             def get_ports(self): return OUTS
             def open_port(self, i):
                 drv.state["out"] += 1; drv.state["both"] |= drv.state["in"] > 0
-            def send_message(self, m): drv.sent.append(bytes(m))
+            def send_message(self, m):
+                drv.sent.append(bytes(m))
+                if drv.responder and drv.inputs:
+                    for answer in drv.responder(bytes(m)): drv.inputs[-1].queue.append(list(answer))
             def close_port(self): drv.state["out"] -= 1
 
         self.MidiIn, self.MidiOut = MidiIn, MidiOut
@@ -153,3 +157,47 @@ def test_drawing_and_photo(app):
     assert v.style == "vector" and v.find_withtag("lcd")
     assert len(v.find_withtag("box")) == 8 + 8 + 8 + 16 + 4 + 3 + 5
     assert not app.errors
+
+
+def test_keyboard_window(app, tmp_path, monkeypatch):
+    """Identify, get a stored preset, back up 30, read and write the global settings."""
+    glob = bytearray(0x31); glob[2], glob[3], glob[6], glob[7], glob[8], glob[9], glob[0x0B] = 50, 4, 60, 20, 10, 10, 3
+
+    def respond(m):
+        if m[:5] == bytes([0xF0, 0x7E, 0x7F, 0x06, 0x01]):
+            return [bytes.fromhex("f07e00060247240019000100020000127f7f" "41313233343536373839303132333400f7")]
+        if m[4] == 0x12: return [make_dump(number=m[7])]
+        if m[4] == 0x20: return [bytes([0xF0, 0x47, 0, 0x24, 0x30, 0, 0x34, 0x31, 0, 0]) + bytes(glob) + b"\xF7"]
+        if m[4] == 0x30:
+            glob[m[9]] = m[10]
+            return [bytes([0xF0, 0x47, 0, 0x24, 0x38, 0, 4, 1, m[8], m[9], 0, 0xF7])]
+        return []
+    app.driver.responder = respond
+    w = app.g.KeyboardWindow(app); pump(app, 0.2)
+
+    w.identify()
+    assert wait_for(app, lambda: w.job is None)
+    assert "MPK249, firmware 1.02" in w.info_label.cget("text")
+
+    w.slot_var.set("17"); w.get_preset()
+    assert wait_for(app, lambda: w.job is None and app.preset.sysex_data is not None)
+    assert app.preset.get_preset_number() == 17
+
+    monkeypatch.setattr(app.g.filedialog, "askdirectory", lambda **k: str(tmp_path))
+    monkeypatch.setattr(app.g, "open_folder", lambda p: None)
+    w.backup()
+    assert wait_for(app, lambda: w.job is None, timeout=10)
+    folder = next(tmp_path.glob("MPK_backup_*"))
+    assert len(list(folder.glob("preset_*.syx"))) == 30
+
+    w.read_globals()
+    assert wait_for(app, lambda: w.job is None)
+    assert w.global_vars["kb_curve"][0].get() == "10"
+    w.global_vars["pad_threshold"][0].set("7")
+    w.write_globals(False)
+    assert wait_for(app, lambda: w.job is None and w.globals_read["pad_threshold"] == 7)
+    assert glob[5] == 7
+    assert not any(m[4] == 0x7B for m in app.driver.sent), "saved to flash without being asked"
+    assert app.driver.state == {"in": 0, "out": 0, "both": True}   # both open only during the exchanges, then closed
+    assert not app.errors
+    w.close()
