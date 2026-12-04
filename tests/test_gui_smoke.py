@@ -78,6 +78,11 @@ def app(tmp_path, monkeypatch):
     a.destroy()
 
 
+def autoselect(app):
+    """The 'select after send' option (named autoselect_var once the menus are reorganised)."""
+    return getattr(app, "autoselect_var", None) or app.load_after_send_var
+
+
 def pump(app, seconds):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -125,10 +130,11 @@ def test_get_hover_send_get(app):
     tick(); pump(app, 1.0)
     assert max(b - a for a, b in zip(ticks, ticks[1:])) < 0.5
 
+    autoselect(app).set(False)
     app.send_preset_to_keyboard()
     assert wait_for(app, lambda: app.driver.sent and app.sending is None)
     assert app.driver.sent[0] == bytes(app.preset.sysex_data)
-    assert not app.driver.state["both"], "MIDIIN4 and MIDIOUT4 were open at the same time"
+    assert not app.driver.state["both"], "Send without autoselect opened MIDIIN4 and MIDIOUT4 together"
 
     app.get_preset_from_keyboard()
     app.driver.inputs[-1].queue.append(list(make_dump(number=12)))
@@ -219,4 +225,30 @@ def test_get_asks_the_chosen_preset(app):
     app.driver.inputs[-1].queue.append(list(make_dump(number=5)))
     assert wait_for(app, lambda: app.preset.get_preset_number() == 5)
     assert len(app.driver.sent) == n, "the listening Get sent something to the keyboard"
+    assert not app.errors
+
+
+@pytest.mark.parametrize("active", [3, 30, None])
+def test_send_autoselect_without_detour(app, active):
+    """Autoselect reads the active preset first: no step through another preset."""
+    def respond(m):
+        if active is not None and m[4] == 0x20 and m[8:10] == bytes([0, 1]):
+            return [bytes([0xF0, 0x47, 0, 0x24, 0x30, 0, 4, 1, 0, 1, active - 1, 0xF7])]
+        return []
+    app.driver.responder = respond
+    app.g.LOAD_DELAY = 0.01
+    app.load_preset_from_data(make_dump(number=30))
+    autoselect(app).set(True)
+    app.send_preset_to_keyboard()
+    assert wait_for(app, lambda: app.sending is None, timeout=8)
+    sent = app.driver.sent
+    selects = [m for m in sent if m[4] == 0x30 and len(m) == 12]
+    dump_i = sent.index(bytes(app.preset.sysex_data))
+    if active == 3:
+        assert [m[10] for m in selects] == [29]                    # straight to 30
+    elif active == 30:
+        assert selects == [] and any(m[4] == 0x31 for m in sent[dump_i:])   # RAM refreshed, no select
+    else:
+        assert [m[10] for m in selects] == [0, 29]                 # no answer: old way (via 1)
+    assert app.driver.state["in"] == 0 and app.driver.state["out"] == 0
     assert not app.errors
