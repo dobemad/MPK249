@@ -217,13 +217,18 @@ def test_help_window_and_tooltips(app):
 
     app.load_preset_from_data(make_dump())
     ed = app.g.ControlEditor(app, "switch", 1, "A1"); pump(app, 0.2)
+    assert not ed.help_visible and not ed.help_box.winfo_ismapped(), "the help panel starts hidden"
+    ed.toggle_help(); pump(app, 0.1)
+    assert ed.help_box.winfo_ismapped() and app.settings["editor_help"] is True
     ed.widgets["type"].set("Keystroke"); ed.update_states()
     assert ed.tips["type"].text.startswith("Keystroke:")
     assert ed.help_text.get("1.0", "end").startswith("Keystroke"), "the help panel must follow the Type"
     ed.destroy()
     ed = app.g.ControlEditor(app, "fader", 1, "A1"); pump(app, 0.2)
+    assert ed.help_visible, "the last choice (panel open) is remembered"
     ed.widgets["type"].set("AFTERTOUCH"); ed.update_states()
     panel = ed.help_text.get("1.0", "end")
     assert panel.startswith("AFTERTOUCH") and "Min:" in panel and "CC:" not in panel
+    ed.toggle_help(); assert app.settings["editor_help"] is False
     ed.destroy()
     assert not app.errors
