@@ -89,6 +89,16 @@ Bytes ramWriteMessage (uint8_t modelId, int address, const Bytes& data);
 // versions wrote zeros there and the keyboard does not like it.
 Bytes repairTail (const Bytes& dump);
 
+// --- Reading the keyboard (SysEx 0x21 / 0x20, answers 0x31 / 0x30) -------------
+constexpr int kRamSize = 0x600;                       // program RAM 0x000-0x5FF
+Bytes readRequest (int address, int count = 64, uint8_t modelId = kMpk249);         // active preset's RAM
+Bytes readGlobalRequest (int address, int count = 64, uint8_t modelId = kMpk249);   // global RAM: 0x0001 = active preset - 1
+// Address and data of a read answer, or false.
+bool parseReadAnswer (const Bytes& msg, int& address, Bytes& data);
+// A full dump rebuilt from the active preset's RAM: name, controls and the preset-wide
+// settings found in RAM come from `ram`; the rest from `templateDump`. `slot` (1-30) sets byte 7.
+Bytes ramToDump (const Bytes& ram, const Bytes& templateDump, int slot);
+
 // Program (1-128) of a Program Change message, or 0. channel 0 = any, else 1-16.
 int programChange (const uint8_t* msg, size_t size, int channel = 0);
 } // namespace mpk

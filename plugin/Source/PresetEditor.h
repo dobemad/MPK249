@@ -63,7 +63,8 @@ private:
     juce::Label layoutLabel, nameLabel, info, fieldTitle;
     juce::ComboBox layoutBox;
     juce::TextEditor nameEdit;
-    juce::TextButton newButton { "New layout..." }, saveButton { "Save as .syx..." }, sendButton { "Send to keyboard" };
+    juce::TextButton newButton { "New layout..." }, saveButton { "Save as .syx..." }, sendButton { "Send to keyboard" },
+                     editableButton { "Make editable (read it from the keyboard)" };
     juce::ToggleButton follow { "Keyboard follows the edits" };
     juce::OwnedArray<juce::Label> fieldLabels;
     juce::OwnedArray<juce::Component> fieldEditors;

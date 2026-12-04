@@ -27,6 +27,7 @@ class MPKLayoutsEditor : public juce::AudioProcessorEditor,
 {
 public:
     explicit MPKLayoutsEditor (MPKLayoutsProcessor&);
+    ~MPKLayoutsEditor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -60,7 +61,8 @@ private:
     juce::Label title, portLabel, labelLabel, displayLabel, status, help;
     juce::ComboBox portBox, channelBox, ccBox;
     juce::TextButton refreshPorts { "Refresh" }, addFile { "Add preset files..." }, addSlot { "Add stored preset..." },
-                     remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" };
+                     remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },
+                     editable { "Make editable" };
     juce::ToggleButton pcToggle { "Program Change selects layout" }, loadToggle { "Send the layout when the project opens" };
     juce::TextEditor labelEdit, displayEdit;
     juce::ListBox list { "Layouts", this };

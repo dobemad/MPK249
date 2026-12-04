@@ -67,6 +67,10 @@ public:
     void setScreenName (int index, const juce::String& name);
     int addLayoutFromDump (const juce::String& label, const mpk::Bytes& dump);   // new index, 0 if full
     std::atomic<bool> liveEdit { true };
+    // Reads stored layout `index` from the keyboard and turns it into an editable live layout.
+    // `done` (message thread) gets an empty string when it worked, else the error.
+    void makeEditable (int index, std::function<void (juce::String)> done);
+    std::function<void()> onLayoutsChanged;              // the editor refreshes (message thread)
 
     // --- options ---
     std::atomic<bool> usePC { true }, sendOnLoad { true };
@@ -91,6 +95,7 @@ private:
     juce::Array<Layout> layouts;
     mpk::PadScale padScale;
     std::atomic<int> midiRequest { 0 };
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MPKLayoutsProcessor)
 };

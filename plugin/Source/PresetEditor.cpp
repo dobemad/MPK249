@@ -219,6 +219,17 @@ PresetEditorPanel::PresetEditorPanel (MPKLayoutsProcessor& p) : proc (p)
     layoutBox.onChange = [this] { current = layoutBox.getSelectedId(); loadCurrent(); };
     nameEdit.onTextChange = [this] { pendingName = nameEdit.getText(); startTimer (250); };
     newButton.onClick = [this] { newFromTemplate(); };
+    addChildComponent (editableButton);
+    editableButton.onClick = [this] {
+        editableButton.setEnabled (false);
+        proc.makeEditable (current, [safe = juce::Component::SafePointer<PresetEditorPanel> (this)] (juce::String error) {
+            if (safe == nullptr) return;
+            safe->editableButton.setEnabled (true);
+            if (error.isNotEmpty())
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "MPK249 Layouts", error);
+            safe->selectLayout (safe->current);
+        });
+    };
     saveButton.onClick = [this] { saveAsFile(); };
     sendButton.onClick = [this] { if (current > 0) proc.selectLayout (current); };
     sendButton.setColour (juce::TextButton::buttonColourId, accent);
@@ -275,10 +286,11 @@ void PresetEditorPanel::loadCurrent()
         info.setText ("No layouts yet. Press \"New layout...\" to start from a template, or add preset files in the Layouts tab.",
                       juce::dontSendNotification);
     else if (! ok && current > 0)
-        info.setText ("This layout is a preset stored in the keyboard: the plugin only selects it, so it can't be edited here. "
-                      "Start a New layout, or add the preset as a .syx file in the Layouts tab.", juce::dontSendNotification);
+        info.setText ("This layout is a preset stored in the keyboard: the plugin only selects it. Press \"Make editable\" to "
+                      "read it from the keyboard (about a second) and edit it here.", juce::dontSendNotification);
     else
         info.setText ("Click a pad, knob, fader, switch or DAW button. A-D and A-C change bank.", juce::dontSendNotification);
+    editableButton.setVisible (! ok && current > 0);
     keyboard.setDump (ok ? &dump : nullptr);
     select (ok ? sel : ControlRef());
 }
@@ -446,5 +458,6 @@ void PresetEditorPanel::resized()
         fieldEditors[i]->setBounds (row.reduced (0, 2));
     }
     r.removeFromTop (4);
+    if (editableButton.isVisible()) editableButton.setBounds (r.removeFromTop (30).removeFromLeft (320));
     info.setBounds (r);
 }

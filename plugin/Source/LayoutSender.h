@@ -19,6 +19,12 @@ public:
     void request (int index);
     // Send any other messages (e.g. a pad scale) the same way, after the pending layout.
     void requestMessages (Job job);
+    // Read a stored preset from the keyboard: select `slot` (1-30), read its RAM, and call
+    // `done` on the message thread with the RAM image (empty on error) and a message.
+    // nameOnly: read just the 8-character name, then put the previous preset back.
+    // This opens the keyboard's 4th input AND output together for about a second.
+    struct Read { int slot = 1; bool nameOnly = false; std::function<void (mpk::Bytes ram, juce::String error)> done; };
+    void requestRead (Read read);
     void setPortName (const juce::String& name);   // empty = find the keyboard by itself
     juce::String getPortName() const;
 
@@ -32,6 +38,7 @@ private:
     void run() override;
     void setStatus (const juce::String& s);
     void sendJob (const Job& job, int index);
+    void readJob (const Read& read);
 
     Provider provider;
     std::atomic<int> pending { 0 }, lastApplied { 0 };
@@ -39,4 +46,5 @@ private:
     mutable juce::CriticalSection lock;
     juce::String portName, status { "Ready" };
     std::unique_ptr<Job> pendingCustom;
+    std::unique_ptr<Read> pendingRead;
 };

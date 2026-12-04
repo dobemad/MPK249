@@ -13,7 +13,8 @@ The plugin makes no sound. It keeps a list of keyboard layouts inside your proje
 TABS
 Layouts - the list. Number N is the layout that goes on the keyboard when the Layout parameter is N.
   Add preset files: a .syx preset (one preset, saved by the editor app or by the keyboard's Send Program). It is written live into the RAM of the keyboard's active preset: instant, nothing saved. Turning the keyboard off or changing preset brings the stored one back.
-  Add stored preset: one of the 30 presets saved in the keyboard. Sending it = selecting that preset on the keyboard.
+  Add stored preset: one of the 30 presets saved in the keyboard. Sending it = selecting that preset on the keyboard. The plugin asks the keyboard for its name (it selects the slot for a moment, then goes back).
+  Make editable: reads a stored preset from the keyboard (about a second; it opens port 4 in and out together) and turns it into a live layout you can change in the Edit tab. Preset-wide settings that are not readable come from the LiveSuit template.
   Up / Down / Remove: order of the list. Name: shown in the list. Screen (8): name on the keyboard display (live layouts only).
   Send to keyboard (or double-click a row): sends that layout now and sets the Layout parameter to it.
   Send the layout when the project opens: the project brings its keyboard back.
@@ -187,7 +188,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     status.setColour (juce::Label::textColourId, textDim);
 
     for (auto* c : std::initializer_list<juce::Component*> { &title, &help, &portLabel, &portBox, &refreshPorts, &list, &addFile,
-                                                             &addSlot, &remove, &up, &down, &tryButton, &labelLabel, &labelEdit,
+                                                             &addSlot, &remove, &up, &down, &tryButton, &editable, &labelLabel, &labelEdit,
                                                              &displayLabel, &displayEdit, &pcToggle, &channelBox, &ccBox,
                                                              &loadToggle, &status })
         addAndMakeVisible (c);
@@ -253,6 +254,22 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         if (row >= 0) proc.selectLayout (row + 1);
     };
     tryButton.setColour (juce::TextButton::buttonColourId, accent);
+    editable.onClick = [this] {
+        const int row = list.getSelectedRow();
+        if (row < 0) return;
+        editable.setEnabled (false);
+        proc.makeEditable (row + 1, [safe = juce::Component::SafePointer<MPKLayoutsEditor> (this), row] (juce::String error) {
+            if (safe == nullptr) return;
+            if (error.isNotEmpty())
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "MPK249 Layouts", error);
+            else { safe->editPanel.selectLayout (row + 1); safe->showTab (2); }
+        });
+    };
+    proc.onLayoutsChanged = [safe = juce::Component::SafePointer<MPKLayoutsEditor> (this)] {
+        if (safe == nullptr) return;
+        safe->refresh();
+        safe->editPanel.reload();
+    };
     // The VST3 gets no Program Change or CC (see CMakeLists.txt): use the Layout parameter there.
     midiOptions = p.wrapperType != juce::AudioProcessor::wrapperType_VST3;
 
@@ -264,10 +281,12 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     startTimerHz (5);
 }
 
+MPKLayoutsEditor::~MPKLayoutsEditor() { proc.onLayoutsChanged = nullptr; }
+
 void MPKLayoutsEditor::showTab (int t)
 {
     tab = t;
-    for (auto* c : std::initializer_list<juce::Component*> { &help, &list, &addFile, &addSlot, &remove, &up, &down, &tryButton,
+    for (auto* c : std::initializer_list<juce::Component*> { &help, &list, &addFile, &addSlot, &remove, &up, &down, &tryButton, &editable,
                                                              &labelLabel, &labelEdit, &displayLabel, &displayEdit, &pcToggle,
                                                              &channelBox, &ccBox, &loadToggle })
         c->setVisible (t == 0);
@@ -334,6 +353,7 @@ void MPKLayoutsEditor::selectedRowsChanged (int row)
     for (auto* c : std::initializer_list<juce::Component*> { &remove, &up, &down, &tryButton, &labelEdit })
         c->setEnabled (has);
     displayEdit.setEnabled (has && layouts.getReference (row).live);
+    editable.setEnabled (has && ! layouts.getReference (row).live);
     labelEdit.setText (has ? layouts.getReference (row).label : juce::String(), juce::dontSendNotification);
     displayEdit.setText (has ? layouts.getReference (row).display : juce::String(), juce::dontSendNotification);
 }
@@ -455,14 +475,17 @@ void MPKLayoutsEditor::resized()
     displayEdit.setBounds (fields.reduced (2, 0));
     r.removeFromBottom (8);
     auto buttons = r.removeFromBottom (30);
-    const int big = juce::jmax (120, (buttons.getWidth() - 190) / 3);
+    const int big = juce::jmax (110, (buttons.getWidth() - 60 - 60 - 80 - 120 - 6 * 6) / 3);
     addFile.setBounds (buttons.removeFromLeft (big));
     buttons.removeFromLeft (6);
     addSlot.setBounds (buttons.removeFromLeft (big));
     buttons.removeFromLeft (6);
     tryButton.setBounds (buttons.removeFromRight (big));
     buttons.removeFromRight (6);
-    remove.setBounds (buttons.removeFromRight (juce::jmax (70, buttons.getWidth() / 3)).reduced (2, 0));
+    editable.setBounds (buttons.removeFromRight (120));
+    buttons.removeFromRight (6);
+    remove.setBounds (buttons.removeFromRight (80));
+    buttons.removeFromRight (6);
     up.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (2, 0));
     down.setBounds (buttons.reduced (2, 0));
     r.removeFromBottom (8);

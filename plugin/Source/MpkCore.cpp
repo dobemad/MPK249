@@ -388,6 +388,45 @@ Bytes repairTail (const Bytes& dump)
     return d;
 }
 
+Bytes readRequest (int a, int n, uint8_t model)
+{
+    return { 0xF0, kAkaiId, 0x00, model, 0x21, 0x00, 0x03, (uint8_t) n, (uint8_t) ((a >> 7) & 0x7F), (uint8_t) (a & 0x7F), 0xF7 };
+}
+
+Bytes readGlobalRequest (int a, int n, uint8_t model)
+{
+    return { 0xF0, kAkaiId, 0x00, model, 0x20, 0x00, 0x03, (uint8_t) n, (uint8_t) ((a >> 7) & 0x7F), (uint8_t) (a & 0x7F), 0xF7 };
+}
+
+bool parseReadAnswer (const Bytes& m, int& address, Bytes& data)
+{
+    if (m.size() < 11 || m[0] != 0xF0 || m[1] != kAkaiId || (m[4] != 0x30 && m[4] != 0x31) || m.back() != 0xF7) return false;
+    const size_t n = m[7];
+    if (m.size() != n + 11) return false;
+    address = (m[8] << 7) | m[9];
+    data.assign (m.begin() + 10, m.end() - 1);
+    return true;
+}
+
+Bytes ramToDump (const Bytes& ram, const Bytes& templateDump, int slot)
+{
+    // Preset-wide settings found in RAM (mpk2_rammap.HEADER_MAP, measured on all 30 presets).
+    static const std::vector<std::pair<int, std::vector<int>>> header {
+        { 0x008, { 0x11 } }, { 0x009, { 0x12 } }, { 0x00D, { 0x14 } }, { 0x00F, { 0x16, 0x5E1 } }, { 0x010, { 0x17, 0x5E2 } },
+        { 0x012, { 0x5DE } }, { 0x013, { 0x5E0 } }, { 0x016, { 0x1D } }, { 0x017, { 0x1E } }, { 0x01B, { 0x23 } },
+        { 0x01D, { 0x5F7 } }, { 0x01A, { 0x21 } }, { 0x02E, { 0x28 } }, { 0x036, { 0x2A } }, { 0x03E, { 0x30 } },
+        { 0x049, { 0x36 } }, { 0x04A, { 0x3C } }, { 0x028, { 0x24 } }, { 0x030, { 0x29 } }, { 0x038, { 0x2C } },
+        { 0x041, { 0x32 } }, { 0x042, { 0x38 } },
+    };
+    Bytes d = repairTail (templateDump);
+    if (ram.size() < (size_t) kRamSize || d.size() < kDumpSize) return d;
+    for (const auto& [a, p] : ramMap()) d[(size_t) p] = ram[(size_t) a];
+    for (const auto& [a, offsets] : header)
+        for (int p : offsets) d[(size_t) p] = ram[(size_t) a];
+    d[7] = (uint8_t) std::clamp (slot, 1, 30);
+    return d;
+}
+
 static bool isRamWrite (const Bytes& m)
 {
     return m.size() >= 11 && m[4] == 0x31 && (size_t) m[7] + 11 == m.size();

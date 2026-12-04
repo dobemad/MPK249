@@ -107,6 +107,23 @@ int main (int argc, char** argv)
     CHECK (mpk::ramAddress (0x10) == -1);   // preset header: not in RAM
     CHECK (mpk::repairTail (dump)[0x5FA] == 0x04 && mpk::repairTail (dump)[0x5FA + 23] == 7);
 
+    // RAM read -> dump, against the RAM image read from the keyboard (tests/data/preset30_ram.bin).
+    {
+        const auto ram = readFile (root + "/tests/data/preset30_ram.bin");
+        const auto real = readFile (root + "/tests/data/preset30.syx");
+        CHECK (ram.size() == (size_t) mpk::kRamSize);
+        const auto rebuilt = mpk::ramToDump (ram, dump, 30);
+        CHECK (rebuilt.size() == mpk::kDumpSize && rebuilt[7] == 30);
+        int differ = 0;
+        for (size_t i = 0x3D; i < 0x5DE; ++i) differ += rebuilt[i] != real[i];
+        CHECK (differ == 0);                      // every control byte comes back
+        CHECK (mpk::presetName (rebuilt) == mpk::presetName (real));
+        CHECK ((mpk::readRequest (0x40) == mpk::Bytes { 0xF0, 0x47, 0x00, 0x24, 0x21, 0x00, 0x03, 0x40, 0x00, 0x40, 0xF7 }));
+        mpk::Bytes answer { 0xF0, 0x47, 0x00, 0x24, 0x31, 0x00, 0x05, 0x02, 0x00, 0x08, 0x11, 0x22, 0xF7 };
+        int addr = -1; mpk::Bytes data;
+        CHECK (mpk::parseReadAnswer (answer, addr, data) && addr == 8 && data == (mpk::Bytes { 0x11, 0x22 }));
+    }
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }

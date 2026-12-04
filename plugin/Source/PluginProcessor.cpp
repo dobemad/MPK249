@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "BinaryData.h"
 #include "PluginEditor.h"
 
 static juce::AudioProcessorValueTreeState::ParameterLayout makeParams()
@@ -29,6 +30,7 @@ MPKLayoutsProcessor::MPKLayoutsProcessor()
 
 MPKLayoutsProcessor::~MPKLayoutsProcessor()
 {
+    *alive = false;
     params.removeParameterListener ("layout", this);
     params.removeParameterListener ("send", this);
     cancelPendingUpdate();
@@ -190,13 +192,62 @@ int MPKLayoutsProcessor::addLayoutFromDump (const juce::String& label, const mpk
 
 void MPKLayoutsProcessor::addStoredLayout (int slot)
 {
-    const juce::ScopedLock sl (layoutLock);
-    if (layouts.size() >= kMaxLayouts) return;
-    Layout l;
-    l.live = false;
-    l.slot = juce::jlimit (1, 30, slot);
-    l.label = "Preset " + juce::String (l.slot);
-    layouts.add (l);
+    {
+        const juce::ScopedLock sl (layoutLock);
+        if (layouts.size() >= kMaxLayouts) return;
+        Layout l;
+        l.live = false;
+        l.slot = juce::jlimit (1, 30, slot);
+        l.label = "Preset " + juce::String (l.slot);
+        layouts.add (l);
+    }
+    // Ask the keyboard for the preset's name (it selects the slot for a moment, then goes back).
+    slot = juce::jlimit (1, 30, slot);
+    sender.requestRead ({ slot, true, [this, flag = alive, slot] (mpk::Bytes ram, juce::String) {
+        if (! *flag || ram.size() < (size_t) mpk::kNameLen) return;
+        juce::String name;
+        for (int i = 0; i < mpk::kNameLen; ++i)
+            if (ram[(size_t) i] >= 0x20 && ram[(size_t) i] < 0x7F) name += (juce::juce_wchar) ram[(size_t) i];
+        name = name.trim();
+        {
+            const juce::ScopedLock sl (layoutLock);
+            for (auto& l : layouts)
+                if (! l.live && l.slot == slot && l.label == "Preset " + juce::String (slot))
+                    l.label = juce::String (slot) + " " + name;
+        }
+        if (onLayoutsChanged) onLayoutsChanged();
+    } });
+}
+
+void MPKLayoutsProcessor::makeEditable (int index, std::function<void (juce::String)> done)
+{
+    int slot = 0;
+    {
+        const juce::ScopedLock sl (layoutLock);
+        if (index < 1 || index > layouts.size() || layouts.getReference (index - 1).live) return;
+        slot = layouts.getReference (index - 1).slot;
+    }
+    sender.requestRead ({ slot, false, [this, flag = alive, index, slot, done] (mpk::Bytes ram, juce::String error) {
+        if (! *flag) return;
+        if (error.isEmpty())
+        {
+            // Settings not found in RAM (and the header) come from the LiveSuit template.
+            const mpk::Bytes tmpl ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
+                                   (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+            const auto dump = mpk::ramToDump (ram, tmpl, slot);
+            const juce::ScopedLock sl (layoutLock);
+            if (index <= layouts.size() && ! layouts.getReference (index - 1).live && layouts.getReference (index - 1).slot == slot)
+            {
+                auto& l = layouts.getReference (index - 1);
+                l.live = true;
+                l.dump = juce::MemoryBlock (dump.data(), dump.size());
+                l.display = {};
+                if (l.label.startsWith ("Preset ")) l.label = juce::String (mpk::presetName (dump)).trim();
+            }
+        }
+        if (onLayoutsChanged) onLayoutsChanged();
+        if (done) done (error);
+    } });
 }
 
 void MPKLayoutsProcessor::getStateInformation (juce::MemoryBlock& dest)

@@ -63,6 +63,15 @@ void LayoutSender::requestMessages (Job job)
     wake.signal();
 }
 
+void LayoutSender::requestRead (Read read)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        pendingRead = std::make_unique<Read> (std::move (read));
+    }
+    wake.signal();
+}
+
 void LayoutSender::run()
 {
     while (! threadShouldExit())
@@ -72,9 +81,11 @@ void LayoutSender::run()
         {
             const int index = pending.exchange (0);
             std::unique_ptr<Job> custom;
+            std::unique_ptr<Read> read;
             {
                 const juce::ScopedLock sl (lock);
                 if (index <= 0) custom = std::move (pendingCustom);
+                if (index <= 0 && custom == nullptr) read = std::move (pendingRead);
             }
             if (index > 0)
             {
@@ -84,6 +95,8 @@ void LayoutSender::run()
             }
             else if (custom != nullptr)
                 sendJob (*custom, 0);
+            else if (read != nullptr)
+                readJob (*read);
             else
                 break;
         }
@@ -125,4 +138,112 @@ void LayoutSender::sendJob (const Job& job, int index)
     if (index > 0) lastApplied = index;
     setStatus ((index > 0 ? juce::String (index) + ": " : juce::String()) + job.label + " is on the keyboard ("
                + juce::String ((juce::Time::getMillisecondCounterHiRes() - started) / 1000.0, 2) + " s)");
+}
+
+namespace
+{
+// Collects the keyboard's SysEx answers on the MIDI input thread.
+struct Answers : public juce::MidiInputCallback
+{
+    void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
+    {
+        if (! m.isSysEx()) return;
+        const auto* d = m.getRawData();
+        const juce::ScopedLock sl (lock);
+        got.emplace_back (d, d + m.getRawDataSize());
+        arrived.signal();
+    }
+    // Waits for the answer to address `addr`.
+    bool wait (int addr, mpk::Bytes& data, int timeoutMs = 600)
+    {
+        const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
+        for (;;)
+        {
+            {
+                const juce::ScopedLock sl (lock);
+                for (auto it = got.begin(); it != got.end(); ++it)
+                {
+                    int a = -1;
+                    mpk::Bytes d;
+                    if (mpk::parseReadAnswer (*it, a, d) && a == addr) { data = std::move (d); got.erase (it); return true; }
+                }
+                got.clear();
+            }
+            const auto now = juce::Time::getMillisecondCounter();
+            if (now >= end) return false;
+            arrived.wait ((int) (end - now));
+        }
+    }
+    juce::CriticalSection lock;
+    juce::WaitableEvent arrived;
+    std::vector<mpk::Bytes> got;
+};
+
+juce::MidiDeviceInfo findInput()
+{
+    juce::MidiDeviceInfo best;
+    int bestScore = 0;
+    for (const auto& d : juce::MidiInput::getAvailableDevices())
+    {
+        const int score = mpk::port4Score (d.name.toStdString());
+        if (score > bestScore) { best = d; bestScore = score; }
+    }
+    return best;
+}
+} // namespace
+
+void LayoutSender::readJob (const Read& read)
+{
+    mpk::Bytes ram;
+    juce::String error;
+    const auto outInfo = findPort (getPortName());
+    const auto inInfo = findInput();
+    if (outInfo.identifier.isEmpty() || inInfo.identifier.isEmpty())
+        error = "MPK keyboard not found (port 4 in and out)";
+    else
+    {
+        setStatus ("Reading preset " + juce::String (read.slot) + " from the keyboard...");
+        Answers answers;
+        auto out = juce::MidiOutput::openDevice (outInfo.identifier);
+        auto in = juce::MidiInput::openDevice (inInfo.identifier, &answers);
+        if (out == nullptr || in == nullptr)
+            error = "Cannot open the keyboard's port 4: another program uses it (turn it off in the DAW's MIDI preferences)";
+        else
+        {
+            in->start();
+            auto send = [&out] (const mpk::Bytes& m) { out->sendMessageNow (juce::MidiMessage::createSysExMessage (m.data() + 1, (int) m.size() - 2)); };
+            mpk::Bytes data;
+            int previous = 0;
+            if (read.nameOnly)
+            {
+                send (mpk::readGlobalRequest (0, 2));
+                if (answers.wait (0, data) && data.size() > 1) previous = data[1] + 1;
+            }
+            send (mpk::selectPresetMessage (read.slot));
+            juce::Thread::sleep (250);                       // let the keyboard load the preset
+            const int size = read.nameOnly ? mpk::kNameLen : mpk::kRamSize;
+            for (int addr = 0; addr < size && error.isEmpty(); addr += 64)
+            {
+                const int n = juce::jmin (64, size - addr);
+                send (mpk::readRequest (addr, n));
+                if (answers.wait (addr, data) && (int) data.size() == n) ram.insert (ram.end(), data.begin(), data.end());
+                else error = "No answer from the keyboard (address " + juce::String::toHexString (addr) + ")";
+            }
+            if (read.nameOnly && previous > 0 && previous != read.slot)
+            {
+                juce::Thread::sleep (30);
+                send (mpk::selectPresetMessage (previous));
+            }
+            in->stop();
+        }
+        in.reset();
+        out.reset();
+    }
+    writeLog ((error.isEmpty() ? "read preset " : "read FAILED preset ") + juce::String (read.slot)
+              + (read.nameOnly ? " (name)" : "") + (error.isEmpty() ? juce::String() : ": " + error));
+    if (! read.nameOnly) lastApplied = 0;
+    setStatus (error.isEmpty() ? "Preset " + juce::String (read.slot) + " read from the keyboard" : error);
+    if (! error.isEmpty()) ram.clear();
+    auto done = read.done;
+    juce::MessageManager::callAsync ([done, ram, error] { if (done) done (ram, error); });
 }
