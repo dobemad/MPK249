@@ -227,7 +227,8 @@ class MPK2Preset:
 # buttons). Offsets found by comparing the 30 factory presets of an MPK249 with the
 # parameter lists of the Akai MPK249 User Guide (pp. 11, 19-22, 39-40) and nsmith-/mpk2.
 # Fields marked verify=True are the probable byte but have not been confirmed on a
-# keyboard yet: the editor shows them with a "?".
+# keyboard yet: the editor shows them with a "?". Arp type and range were confirmed on an
+# MPK249 on 4 Dec 2026 (Arp Type Down -> 0x5DE = 2, Range 3 -> 0x5E0 = 3).
 TIME_DIVISIONS = ["1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T"]
 ARP_TYPES = ["Up", "Up Double", "Down", "Down Double", "Inclusive", "Inclusive Double", "Exclusive",
              "Exclusive Double", "Random", "Random Double", "Chord"]
@@ -284,13 +285,14 @@ SETTINGS = [
         _field("tempo", "Tempo (BPM)", 0x11, "tempo", lo=30, hi=300),
         _field("time_division", "Time division", 0x14, "choice", options=TIME_DIVISIONS),
         _field("nr_mode", "Note repeat mode", 0x15, "choice", options=["Momentary", "Toggle"], verify=True),
-        _field("nr_gate", "Note repeat gate %", 0x16, "int", lo=0, hi=99),
-        _field("nr_swing", "Note repeat swing %", 0x17, "int", lo=50, hi=75),
     ]),
     ("Arpeggiator", [
-        _field("arp_type", "Type", 0x5DE, "choice", options=ARP_TYPES, verify=True),
-        _field("arp_gate", "Gate %", 0x5E1, "int", lo=0, hi=99),
-        _field("arp_swing", "Swing %", 0x5E2, "int", lo=50, hi=75),
+        _field("arp_type", "Type", 0x5DE, "choice", options=ARP_TYPES),
+        _field("arp_range", "Range (octaves)", 0x5E0, "int", lo=0, hi=3),
+        # One gate and one swing for arpeggiator and note repeat, stored twice in the dump
+        # (a change on the keyboard moved 0x16 and 0x5E1 together, test of 4 Dec 2026).
+        _field("arp_gate", "Gate % (arp + note repeat)", 0x5E1, "int", lo=0, hi=99, mirror=0x16),
+        _field("arp_swing", "Swing % (arp + note repeat)", 0x5E2, "int", lo=50, hi=75, mirror=0x17),
         _field("arp_pattern", "Pattern", 0x5E3, "onoff"),
         _field("arp_length", "Pattern length", 0x5E4, "int", lo=1, hi=16, only={"arp_pattern": ["On"]}),
         _field("arp_steps", "Pattern steps", 0x5E5, "steps", only={"arp_pattern": ["On"]}, verify=True),
@@ -341,6 +343,7 @@ def _set_setting(data, f, v):
         if k == "signed": data[o] = n + f["bias"]
         elif k == "tempo": data[o], data[o + 1] = n >> 7, n & 0x7F
         else: data[o] = n
+        if "mirror" in f: data[f["mirror"]] = data[o]
     elif k == "steps":
         s = str(v).strip()
         if len(s) != 16 or set(s) - set("x-"): raise ValueError(f"{f['label']}: 16 characters, x = on, - = off")

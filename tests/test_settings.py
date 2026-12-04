@@ -16,7 +16,7 @@ def test_read_factory_settings():
     assert s["mw_cc"] == 1 and s["exp_cc"] == 11
     assert s["fs1_cc"] == 64 and s["fs2_cc"] == 65
     assert s["kb_octave"] == 0 and s["kb_transpose"] == 0
-    assert s["time_division"] == "1/16" and s["nr_swing"] == 50
+    assert s["time_division"] == "1/16" and s["arp_swing"] == 50 and s["arp_gate"] == 50
     assert s["transport"] == "MIDI CC"
     assert s["arp_steps"] == "x" * 16
 
@@ -57,3 +57,11 @@ def test_fields_for_type():
     assert "cc" not in fields_for("knob", "AFTERTOUCH")
     assert set(fields_for("knob", "INC_DEC1")) >= {"msb", "lsb", "value"}
     assert "note" not in fields_for("pad", "ProgramChange")
+
+
+def test_arp_test_on_keyboard():
+    """Bytes the keyboard wrote after Arp Type Down, Range 3, Gate 51 (MPK249, 4 Dec 2026)."""
+    p = preset()
+    p.set_settings(arp_type="Down", arp_range=3, arp_gate=51)
+    assert (p.sysex_data[0x5DE], p.sysex_data[0x5E0]) == (2, 3)
+    assert p.sysex_data[0x16] == p.sysex_data[0x5E1] == 51
