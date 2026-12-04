@@ -72,6 +72,14 @@ HEADER_MAP = {
     0x01A: (0x21,), 0x02E: (0x28,), 0x036: (0x2A,), 0x03E: (0x30,), 0x049: (0x36,), 0x04A: (0x3C,),
     0x028: (0x24,), 0x030: (0x29,), 0x038: (0x2C,), 0x041: (0x32,), 0x042: (0x38,),
 }
+# From the MPK261 memory map (hypercube-software/Audio-Workshops), same layout on the MPK249:
+# note repeat mode, arp pattern on/off and length, keyboard aftertouch, footswitch modes.
+HEADER_MAP.update({0x00E: (0x15,), 0x014: (0x5E3,), 0x015: (0x5E4,), 0x018: (0x1F,),
+                   0x045: (0x34,), 0x046: (0x3A,)})
+# Arp pattern steps: 1 byte per step in RAM (0x04B-0x05A), 1 bit per step in the dump
+# (0x5E5-0x5E8, 4 steps in the low bits of each byte, step 1 = bit 0 as in mpk2_preset).
+RAM_ARP_STEPS = 0x04B
+DUMP_ARP_STEPS = 0x5E5
 
 
 def ram_to_dump(ram, template, slot=None):
@@ -86,6 +94,8 @@ def ram_to_dump(ram, template, slot=None):
     for a, offsets in HEADER_MAP.items():
         for p in offsets:
             dump[p] = ram[a]
+    for b in range(4):
+        dump[DUMP_ARP_STEPS + b] = sum(1 << i for i in range(4) if ram[RAM_ARP_STEPS + b * 4 + i])
     if slot is not None:
         dump[7] = slot
     return bytes(dump)
