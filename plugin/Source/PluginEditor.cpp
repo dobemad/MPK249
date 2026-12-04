@@ -258,7 +258,8 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         const int row = list.getSelectedRow();
         if (row < 0) return;
         editable.setEnabled (false);
-        proc.makeEditable (row + 1, [safe = juce::Component::SafePointer<MPKLayoutsEditor> (this), row] (juce::String error) {
+        juce::Component::SafePointer<MPKLayoutsEditor> safe (this);   // (MSVC: no init-capture of `this` in a nested lambda)
+        proc.makeEditable (row + 1, [safe, row] (juce::String error) {
             if (safe == nullptr) return;
             if (error.isNotEmpty())
                 juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "MPK249 Layouts", error);

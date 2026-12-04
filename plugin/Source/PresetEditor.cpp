@@ -237,7 +237,8 @@ PresetEditorPanel::PresetEditorPanel (MPKLayoutsProcessor& p) : proc (p)
     addChildComponent (editableButton);
     editableButton.onClick = [this] {
         editableButton.setEnabled (false);
-        proc.makeEditable (current, [safe = juce::Component::SafePointer<PresetEditorPanel> (this)] (juce::String error) {
+        juce::Component::SafePointer<PresetEditorPanel> safe (this);   // (MSVC: no init-capture of `this` in a nested lambda)
+        proc.makeEditable (current, [safe] (juce::String error) {
             if (safe == nullptr) return;
             safe->editableButton.setEnabled (true);
             if (error.isNotEmpty())
