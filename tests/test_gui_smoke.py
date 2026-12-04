@@ -213,5 +213,11 @@ def test_help_window_and_tooltips(app):
     ed = app.g.ControlEditor(app, "switch", 1, "A1"); pump(app, 0.2)
     ed.widgets["type"].set("Keystroke"); ed.update_states()
     assert ed.tips["type"].text.startswith("Keystroke:")
+    assert ed.help_text.get("1.0", "end").startswith("Keystroke"), "the help panel must follow the Type"
+    ed.destroy()
+    ed = app.g.ControlEditor(app, "fader", 1, "A1"); pump(app, 0.2)
+    ed.widgets["type"].set("AFTERTOUCH"); ed.update_states()
+    panel = ed.help_text.get("1.0", "end")
+    assert panel.startswith("AFTERTOUCH") and "Min:" in panel and "CC:" not in panel
     ed.destroy()
     assert not app.errors

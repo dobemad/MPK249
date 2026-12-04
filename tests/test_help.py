@@ -32,3 +32,15 @@ def test_every_field_and_type_has_help():
             for field in fields:
                 assert mpk2_help.FIELDS.get(field), field
             assert mpk2_help.field_help(kind, "type", type_name).startswith(type_name)
+
+
+def test_control_help_lists_the_fields_of_each_type():
+    from mpk2_preset import fields_for
+    for kind, types in FIELDS_BY_TYPE.items():
+        assert mpk2_help.SWITCHING[kind]
+        for type_name in types:
+            active = fields_for(kind, type_name)
+            text = mpk2_help.control_help(kind, type_name, active)
+            assert text.startswith("## " + type_name)
+            for f in active[1:]:
+                assert f"**{mpk2_help.field_label(f)}**" in text, (kind, type_name, f)
