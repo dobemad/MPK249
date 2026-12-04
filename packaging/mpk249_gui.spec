@@ -7,12 +7,21 @@
 # Build each architecture on a runner of that architecture with the python.org
 # Python 3.12 (not Homebrew), so the bundle also runs on macOS 12 Monterey.
 import os
+import re
 import sys
 
 from PyInstaller.utils.hooks import collect_data_files
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
-APP_VERSION = os.environ.get('MPK_APP_VERSION', '2.0.0')
+
+def _app_version():
+    # Single source of truth: APP_VERSION in mpk249_gui.py (MPK_APP_VERSION overrides it).
+    with open(os.path.join(ROOT, 'mpk249_gui.py'), encoding='utf-8') as f:
+        m = re.search(r'^APP_VERSION = "([^"]+)"', f.read(), re.M)
+    return os.environ.get('MPK_APP_VERSION') or (m.group(1) if m else '0.0.0')
+
+
+APP_VERSION = _app_version()
 
 a = Analysis(
     [os.path.join(ROOT, 'mpk249_gui.py')],

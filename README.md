@@ -9,11 +9,13 @@ _Disclaimer:_ Use of this material can possibly void your warranty, corrupt your
 ## GUI Download & Install
 
 Version 2.0 is **one app for Windows and Mac**, built automatically by GitHub Actions from the same source code.
-Download the latest version from the [Releases page](https://github.com/dobemad/MPK249/releases/latest):
+Download the latest version (direct links to the files of the [latest release](https://github.com/dobemad/MPK249/releases/latest)):
 
-- Windows: `MPK249_Visual_Editor.exe` (no installation, just run it)
-- Mac with Apple Silicon (M1/M2/M3/M4...): `MPK249_Visual_Editor_AppleSilicon.dmg`
-- Mac with Intel processor: `MPK249_Visual_Editor_Intel.dmg`
+- Windows: [MPK249_Visual_Editor.exe](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor.exe) (no installation, just run it)
+- Mac with Apple Silicon (M1/M2/M3/M4...): [MPK249_Visual_Editor_AppleSilicon.dmg](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor_AppleSilicon.dmg)
+- Mac with Intel processor: [MPK249_Visual_Editor_Intel.dmg](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor_Intel.dmg)
+
+Older versions are on the [Releases page](https://github.com/dobemad/MPK249/releases).
 
 To know which Mac version you need, click the Apple logo > About This Mac: if it says "Chip Apple M..." use Apple Silicon, if it says "Processor ... Intel" use Intel. Both run on macOS 12 Monterey and newer.
 
@@ -53,11 +55,9 @@ Fixed: the preset number you type in the Preset Info dialog (1-30) is now the sa
 
 Plug your keyboard and open the app. The status bar says "Keyboard ready" when the MIDI ports are found.
 
-To load a preset from the keyboard:
+To load a preset from the keyboard, click **Get from Keyboard** and pick the preset (1-30): the app asks the keyboard for it, nothing to do on the keyboard. The preset does not need to be the active one. Like Get live, this opens the keyboard's input and output port together for a moment.
 
-1. Click **Get from Keyboard**: the app starts listening.
-2. On the keyboard go to GLOBAL --> SysEx --> Send Program.
-3. Pick the preset number you want to edit (do not use the 'All' option) and push the encoder to send the preset to the editor.
+The original Get is still there: **Shift+click** Get from Keyboard, or pick **Listen** at the bottom of its menu. The app only listens (input port only); then on the keyboard go to GLOBAL --> SysEx --> Send Program, pick the preset (not 'All') and push the encoder.
 
 Click on any knob, fader, switch, pad or DAW button to edit it. Use the A/B/C and A/B/C/D buttons on the picture to change bank.
 
@@ -70,6 +70,14 @@ Presets saved by early versions of this editor can have a blank end table (the l
 
 **Get live** reads the preset that is active on the keyboard, without going through GLOBAL > SysEx: it reads the keyboard's working memory, so it also shows changes not yet saved. Name and controls come from the keyboard; the preset-wide settings (channel, octave, arpeggiator...) come from the last normal Get or Send of that slot, until a normal Get of that slot defaults are used for them. On Windows this is the only function that opens the keyboard's input and output port together (for less than a second).
 Reload your preset on the keyboard to see the actual changes.
+
+**Keyboard...** asks the keyboard directly, with nothing to do on the keyboard itself:
+- **Identify**: model, firmware version and serial number. Firmware older than 1.02 gets a warning: on Apple Silicon Macs (M1/M2...) such keyboards work only through a powered USB hub, and Akai's 1.02 update fixes it.
+- **Get this preset**: same as Get from Keyboard.
+- **Back up all 30...**: saves the 30 stored presets as `preset_01.syx` ... `preset_30.syx` in a new dated folder.
+- **Global settings**: pad sensitivity, curve and threshold, keyboard curve, gain and key sensitivity, common channel, clock source, tap average, tempo LED, note display, transport to DIN and contrast. **Apply** changes them until the keyboard is switched off; **Apply and save on keyboard** keeps them.
+
+Like Get live, these open the keyboard's input and output port together, only for the exchange.
 
 You can also load/save presets to your computer (.syx files).
 
@@ -133,7 +141,15 @@ Tests: `pip install -r requirements-build.txt` and then `python -m pytest tests`
 
 ## Building the apps
 
-GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml)) builds the Windows exe and the two Mac dmg files on every change to the app, and attaches them to a release when you publish one. The files are also in the "Artifacts" section of each run.
+GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml)) builds the Windows exe and the two Mac dmg files on every change to the app. The files are in the "Artifacts" section of each run.
+
+To publish a new version:
+
+1. Set `APP_VERSION` in [mpk249_gui.py](mpk249_gui.py) (for example `2.0.1`) and merge it into `main`.
+2. Push a tag with the same version: `git tag v2.0.1 && git push origin v2.0.1`.
+   Or on GitHub: Releases > Draft a new release > choose tag `v2.0.1` > Publish.
+
+The workflow checks that the tag matches `APP_VERSION`, builds the three files and creates the release with the files attached (with a tag pushed by hand) or attaches them to the release you published. A tag with a dash, like `v2.1.0-beta1`, becomes a pre-release. The download links above always point to the newest release that is not a pre-release.
 
 To build by hand: on Windows `pip install -r requirements-build.txt` then `pyinstaller packaging/mpk249_gui.spec`; on Mac see [macos/build_mac.sh](macos/build_mac.sh).
 
@@ -157,6 +173,8 @@ https://github.com/nsmith-/mpk2
 http://practicalusage.com/akai-mpk261-mpk2-series-controlling-the-controller-with-sysex/
 
 http://practicalusage.com/akai-mpk261-one-more-thing/
+
+https://github.com/hypercube-software/Audio-Workshops (protocol notes and memory map of the MPK261: stored-preset request, global settings, identity reply)
 
 https://cdn.inmusicbrands.com/akai/attachments/MPK249/MPK2_Series_Bitwig_Scripts_v1.0.8.zip
 
