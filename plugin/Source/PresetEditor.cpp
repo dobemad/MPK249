@@ -33,6 +33,7 @@ const char* kindName (mpk::Control c)
         case mpk::Control::Pad: return "Pad"; case mpk::Control::Knob: return "Knob";
         case mpk::Control::Fader: return "Fader"; case mpk::Control::Switch: return "Switch";
         case mpk::Control::Daw: return "DAW button";
+        case mpk::Control::Keys: return "Keys";
     }
     return "";
 }
@@ -172,6 +173,19 @@ void KeyboardView::paint (juce::Graphics& g)
         outline (w.expanded (2), sel (mpk::Control::Switch, idx));
     }
 
+    if (sel (mpk::Control::Keys, 0))
+    {
+        g.setColour (juce::Colours::white);
+        g.drawRect (area ({ 64, 350, 934, 40 }), 2.5f);
+    }
+    if (hasDump)
+    {
+        const auto& kf = mpk::controlFields (mpk::Control::Keys);
+        text ({ 470, 336, 520, 14 }, "KEYS: " + juce::String (mpk::optionLabel (kf[0], mpk::fieldValue (*dump, mpk::Control::Keys, 0, kf[0])))
+                                        + "   OCTAVE " + juce::String (mpk::optionLabel (kf[1], mpk::fieldValue (*dump, mpk::Control::Keys, 0, kf[1])))
+                                        + "   (click the keys to change)", 9, textDim);
+    }
+
     // DAW buttons.
     for (int i = 0; i < 5; ++i)
     {
@@ -199,6 +213,7 @@ void KeyboardView::mouseDown (const juce::MouseEvent& e)
         else if (hit (box (switches, i))) c = { mpk::Control::Switch, controlBank * 8 + i };
     }
     for (int i = 0; i < 5 && ! c.valid(); ++i) if (hit (dawBox (i))) c = { mpk::Control::Daw, i };
+    if (! c.valid() && p.y >= 352.0f) c = { mpk::Control::Keys, 0 };
     if (c.valid() && onSelect) onSelect (c);
 }
 
@@ -318,7 +333,8 @@ void PresetEditorPanel::buildFields()
         return;
     }
     juce::String name = kindName (sel.kind);
-    if (sel.kind == mpk::Control::Pad) name << " " << juce::String::charToString ((juce::juce_wchar) ("ABCD"[sel.index / 16])) << (sel.index % 16 + 1);
+    if (sel.kind == mpk::Control::Keys) name = "Keys (the keyboard's own channel and octave)";
+    else if (sel.kind == mpk::Control::Pad) name << " " << juce::String::charToString ((juce::juce_wchar) ("ABCD"[sel.index / 16])) << (sel.index % 16 + 1);
     else if (sel.kind == mpk::Control::Daw) name << " " << mpk::kDawNames[sel.index];
     else name << " " << juce::String::charToString ((juce::juce_wchar) ("ABC"[sel.index / 8])) << (sel.index % 8 + 1);
     fieldTitle.setText (name, juce::dontSendNotification);

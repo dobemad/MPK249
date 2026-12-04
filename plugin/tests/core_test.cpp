@@ -124,6 +124,11 @@ int main (int argc, char** argv)
         CHECK (mpk::parseReadAnswer (answer, addr, data) && addr == 8 && data == (mpk::Bytes { 0x11, 0x22 }));
     }
 
+    // Keys channel / octave.
+    CHECK (mpk::ramAddress (0x1D) == 0x016 && mpk::ramAddress (0x1E) == 0x017);
+    CHECK ((mpk::keysMessage (dump) == mpk::Bytes { 0xF0, 0x47, 0x00, 0x24, 0x31, 0x00, 0x05, 0x02, 0x00, 0x16, dump[0x1D], dump[0x1E], 0xF7 }));
+    CHECK (mpk::controlFields (mpk::Control::Keys)[0].offset == 0x1D);
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }

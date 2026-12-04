@@ -61,7 +61,7 @@ std::vector<Bytes> mergeRamWrites (std::vector<Bytes> base, const std::vector<By
 
 // --- Preset editing ----------------------------------------------------------
 // The editable fields of each control in a dump, as in mpk2_preset.py.
-enum class Control { Pad, Knob, Fader, Switch, Daw };
+enum class Control { Pad, Knob, Fader, Switch, Daw, Keys };   // Keys: the keyboard's own channel and octave
 struct Option { int value; std::string label; };
 struct Field
 {
@@ -80,6 +80,10 @@ void setFieldValue (Bytes& dump, Control, int index, const Field&, int value);
 std::string optionLabel (const Field&, int value);   // the option's label, or the number
 std::string noteName (int note);                     // 60 -> "C4"
 extern const char* const kDawNames[5];               // Enter, Left, Right, Up, Down (dump order)
+
+// RAM writes for the keyboard's channel and octave (preset header, RAM 0x016-0x017).
+// Not part of liveMessages(): measured by reading only, so they go as a separate message.
+Bytes keysMessage (const Bytes& dump);
 
 // RAM address of a dump byte (-1 if it has none) and the 0x31 message writing that one byte now.
 int ramAddress (int dumpOffset);

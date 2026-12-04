@@ -173,6 +173,12 @@ static Bytes ramWrite (uint8_t model, int addr, const Bytes& data)
 
 Bytes ramWriteMessage (uint8_t model, int addr, const Bytes& data) { return ramWrite (model, addr, data); }
 
+Bytes keysMessage (const Bytes& dump)
+{
+    if (dump.size() < kDumpSize) return {};
+    return ramWrite (dump[3], 0x016, { dump[0x1D], dump[0x1E] });
+}
+
 std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t model)
 {
     // Pad fields in RAM, one array of 64 per field (see mpk2_rammap.py).
@@ -267,7 +273,7 @@ const std::vector<Option>& offOn() { static const auto o = opts ({ "Off", "On" }
 
 int controlCount (Control c)
 {
-    switch (c) { case Control::Pad: return 64; case Control::Daw: return 5; default: return 24; }
+    switch (c) { case Control::Pad: return 64; case Control::Daw: return 5; case Control::Keys: return 1; default: return 24; }
 }
 
 int controlOffset (Control c, int index)
@@ -279,6 +285,7 @@ int controlOffset (Control c, int index)
         case Control::Fader:  return FADER_OFFSET + index * FADER_SIZE;
         case Control::Switch: return SWITCH_OFFSET + index * CONTROL_SIZE;
         case Control::Daw:    return DAW_OFFSET + index * CONTROL_SIZE;
+        case Control::Keys:   return 0;
     }
     return 0;
 }
@@ -335,8 +342,13 @@ const std::vector<Field>& controlFields (Control c)
         { "Mode", 3, 0, 1, opts ({ "Momentary", "Toggle" }), { 0, 1, 2, 3 } },
         { "MIDI to DIN", 7, 0, 1, offOn(), { 0, 1, 2, 3 } },
     };
+    static const std::vector<Field> keys {
+        { "Channel", 0x1D, 0, 0, channelOptions(), {} },
+        { "Octave", 0x1E, 0, 0, { { 0, "-4" }, { 1, "-3" }, { 2, "-2" }, { 3, "-1" }, { 4, "0" }, { 5, "+1" }, { 6, "+2" }, { 7, "+3" }, { 8, "+4" } }, {} },
+    };
     switch (c)
     {
+        case Control::Keys:  return keys;
         case Control::Pad:   return pad;
         case Control::Knob:  return knob;
         case Control::Fader: return fader;
@@ -372,6 +384,8 @@ int ramAddress (int dumpOffset)
     static const std::map<int, int> reverse = [] {
         std::map<int, int> r;
         for (const auto& [ram, dump] : ramMap()) r[dump] = ram;
+        r[0x1D] = 0x016;   // keyboard channel and octave (read from RAM; writing them is new)
+        r[0x1E] = 0x017;
         return r;
     }();
     const auto it = reverse.find (dumpOffset);
