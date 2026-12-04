@@ -123,7 +123,7 @@ Settings that belong to the whole preset. They reach the keyboard only with **Se
 - **Type**: Up, Down, Inclusive (up and down, end notes repeated), Exclusive (up and down, end notes once), Random, Chord. Double plays each note twice.
 - **Range**: how many octaves the arpeggio climbs, 0-3.
 - **Gate** (note length, % of the time division) and **Swing** (50-75%): one value for the arpeggiator and Note Repeat together.
-- **Pattern** On: the arpeggio follows a rhythm of **Pattern length** steps; in **Pattern steps** x = play, - = rest.
+- **Pattern** On: the arpeggio follows a rhythm of **Pattern length** steps; in **Pattern steps** click a step to switch it on (it plays) or off (rest).
 
 ### Keyboard split (MPK261 only)
 The MPK249 has no split: the editor shows this page only for MPK261 presets.

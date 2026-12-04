@@ -172,7 +172,7 @@ SETTINGS = {
     "arp_swing": "Swing, 50% (straight) to 75%. One value for the arpeggiator and Note Repeat.",
     "arp_pattern": "On: the arpeggiator follows a rhythm pattern of steps (some steps are rests).",
     "arp_length": "Number of steps of the pattern, 1-16.",
-    "arp_steps": "The 16 steps of the pattern: x = the step plays, - = rest. Only the first 'Pattern length' are used.",
+    "arp_steps": "The 16 steps of the pattern: click a step to switch it on (it plays) or off (rest). Only the first 'Pattern length' steps are used.",
     "split": "On: the keys are split in two zones, A below the split note and B from the split note up.",
     "split_note": "First note of zone B.",
     "split_b_channel": "MIDI channel of zone B (zone A uses the keyboard channel).",
@@ -316,7 +316,7 @@ Settings that belong to the whole preset. They reach the keyboard only with **Se
 - **Type**: Up, Down, Inclusive (up and down, end notes repeated), Exclusive (up and down, end notes once), Random, Chord. Double plays each note twice.
 - **Range**: how many octaves the arpeggio climbs, 0-3.
 - **Gate** (note length, % of the time division) and **Swing** (50-75%): one value for the arpeggiator and Note Repeat together.
-- **Pattern** On: the arpeggio follows a rhythm of **Pattern length** steps; in **Pattern steps** x = play, - = rest.
+- **Pattern** On: the arpeggio follows a rhythm of **Pattern length** steps; in **Pattern steps** click a step to switch it on (it plays) or off (rest).
 
 ## Keyboard split (MPK261 only)
 The MPK249 has no split: the editor shows this page only for MPK261 presets.
