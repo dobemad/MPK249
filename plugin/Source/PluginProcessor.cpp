@@ -92,7 +92,7 @@ void MPKLayoutsProcessor::parameterChanged (const juce::String& id, float value)
     if (index > 0) sender.request (index, "Layout parameter, track " + getTrackName());
 }
 
-void MPKLayoutsProcessor::apply (int index) { sender.request (index, "track " + getTrackName()); }
+void MPKLayoutsProcessor::apply (int index) { sender.request (index, "track " + getTrackName(), true); }
 
 void MPKLayoutsProcessor::updateTrackProperties (const TrackProperties& properties)
 {

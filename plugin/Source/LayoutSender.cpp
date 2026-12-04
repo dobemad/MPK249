@@ -26,12 +26,22 @@ LayoutSender::~LayoutSender()
     stopThread (3000);
 }
 
-void LayoutSender::request (int index, const juce::String& reason)
+namespace
+{
+    // What the last layout send (from any instance in this process) put on the keyboard.
+    // Cleared by anything else that rewrites the preset (scale, arp, reads, preset changes).
+    juce::CriticalSection lastLayoutLock;
+    std::vector<mpk::Bytes> lastLayout;
+    void forgetLastLayout() { const juce::ScopedLock sl (lastLayoutLock); lastLayout.clear(); }
+}
+
+void LayoutSender::request (int index, const juce::String& reason, bool force)
 {
     if (index <= 0) return;
     {
         const juce::ScopedLock sl (lock);
         pendingReason = reason;
+        if (force) pendingForce = true;
     }
     pending = index;
     wake.signal();
@@ -74,6 +84,7 @@ void LayoutSender::requestDisplay (Job job)
 {
     {
         const juce::ScopedLock sl (lock);
+        if (job.key.isEmpty()) job.key = "display";
         pendingDisplay = std::make_unique<Job> (std::move (job));
     }
     wake.signal();
@@ -112,39 +123,72 @@ void LayoutSender::run()
             }
             if (index > 0)
             {
+                const bool force = pendingForce.exchange (false);
                 Job job;
-                if (provider (index, job)) sendJob (job, index, reason);
-                else setStatus ("Layout " + juce::String (index) + " is not in the list");
+                if (! provider (index, job))
+                    setStatus ("Layout " + juce::String (index) + " is not in the list");
+                else
+                {
+                    bool same;
+                    {
+                        const juce::ScopedLock sl (lastLayoutLock);
+                        same = ! force && ! lastLayout.empty() && lastLayout == job.messages;
+                    }
+                    if (same)
+                    {
+                        writeLog ("skipped layout " + juce::String (index) + " " + job.label + ": already on the keyboard"
+                                  + (reason.isNotEmpty() ? " | " + reason : juce::String()));
+                        lastApplied = index;
+                        setStatus (juce::String (index) + ": " + job.label + " is already on the keyboard");
+                    }
+                    else
+                    {
+                        forgetLastLayout();
+                        if (sendJob (job, index, reason))
+                        {
+                            const juce::ScopedLock sl (lastLayoutLock);
+                            lastLayout = job.messages;
+                        }
+                    }
+                }
             }
             else if (custom != nullptr)
+            {
+                // Pad colours, tempo and screen text leave the layout in place; anything else changes it.
+                if (custom->key != "pads" && custom->key != "tempo" && custom->key != "clock" && custom->key != "display")
+                    forgetLastLayout();
                 sendJob (*custom, 0);
+            }
             else if (read != nullptr)
+            {
+                forgetLastLayout();   // a read selects other presets
                 readJob (*read);
+            }
             else
                 break;
         }
     }
 }
 
-void LayoutSender::sendJob (const Job& job, int index, const juce::String& reason)
+bool LayoutSender::sendJob (const Job& job, int index, const juce::String& reason)
 {
     const auto info = findPort (getPortName());
     if (info.identifier.isEmpty())
     {
-        if (job.quiet) return;
+        if (job.quiet) return false;
         writeLog ("no port 4 found");
         setStatus ("MPK keyboard not found: is it connected? Choose its port 4 (MIDIOUT4 / Remote)");
-        return;
+        return false;
     }
     const auto started = juce::Time::getMillisecondCounterHiRes();
     auto out = juce::MidiOutput::openDevice (info.identifier);
     const auto opened = juce::Time::getMillisecondCounterHiRes();
     if (out == nullptr)
     {
-        if (job.quiet) return;
+        if (job.quiet) return false;
         writeLog ("cannot open " + info.name);
         setStatus ("Cannot open " + info.name + ": another program uses it (on Windows turn this port off in the DAW's MIDI preferences)");
-        return;
+        return false;
     }
     for (size_t i = 0; i < job.messages.size() && ! threadShouldExit(); ++i)
     {
@@ -155,7 +199,7 @@ void LayoutSender::sendJob (const Job& job, int index, const juce::String& reaso
     const auto sent = juce::Time::getMillisecondCounterHiRes();
     out.reset();
     const auto closed = juce::Time::getMillisecondCounterHiRes();
-    if (job.quiet) return;
+    if (job.quiet) return true;
     writeLog ("sent " + (index > 0 ? "layout " + juce::String (index) + " " : juce::String ("custom ")) + job.label
               + " | " + juce::String ((int) job.messages.size()) + " messages on " + info.name
               + " | open " + juce::String (juce::roundToInt (opened - started)) + " ms"
@@ -165,6 +209,7 @@ void LayoutSender::sendJob (const Job& job, int index, const juce::String& reaso
     if (index > 0) lastApplied = index;
     setStatus ((index > 0 ? juce::String (index) + ": " : juce::String()) + job.label + " is on the keyboard ("
                + juce::String ((juce::Time::getMillisecondCounterHiRes() - started) / 1000.0, 2) + " s)");
+    return true;
 }
 
 namespace
