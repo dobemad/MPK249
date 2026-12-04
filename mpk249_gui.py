@@ -30,7 +30,7 @@ except ImportError:  # the editor still works on files without MIDI
 
 from mpk2_rammap import live_messages, ram_to_dump, default_template, read_request, read_global_request, parse_read_answer, RAM_SIZE
 from mpk2_preset import (MPK2Preset, tail_is_blank, repair_tail, note_map, color_map, channel_map, key1_map_rev,
-                         key2_map_rev, daw_names, note_map_rev, SETTINGS, setting_options, fields_for)
+                         key2_map_rev, daw_names, note_map_rev, settings_for, setting_options, fields_for)
 from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS
 from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json, save_json,
                          SETTINGS_FILE)
@@ -284,8 +284,11 @@ class PresetSettingsWindow(ctk.CTkToplevel):
         self.parent = parent
         self.title("Preset Settings")
         self.rows = {}   # key -> (field, label, widget)
-        sections = dict(SETTINGS)
+        sections = dict(settings_for(parent.preset.sysex_data[3]))
         values = self.values = parent.preset.get_settings()
+        # Only pages with something this model uses (no Split page on an MPK249).
+        tabs = [(n, [[t for t in col if t in sections] for col in cols]) for n, cols in self.TABS]
+        self.TABS = [(n, [c for c in cols if c]) for n, cols in tabs if any(cols)]
         bg = theme_color(self.cget("fg_color"))
         fg = theme_color(LABEL_ON)
         family = ctk.CTkFont().cget("family")

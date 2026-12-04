@@ -306,6 +306,16 @@ SETTINGS = [
 
 SETTINGS_BY_KEY = {f["key"]: f for _, fields in SETTINGS for f in fields}
 
+# Sections that only some models use (model byte of the dump). The split bytes come from
+# notes on an MPK261 (nsmith-/mpk2); an MPK249 has no Split menu and ignored them in a
+# test on 4 Dec 2026, so the editor hides them there and leaves those bytes as they are.
+SECTION_MODELS = {"Keyboard split": {0x25}}
+
+
+def settings_for(model_id):
+    """[(section title, fields)] the editor shows for a model (0x24 MPK249, 0x25 MPK261, 0x23 MPK225)."""
+    return [(t, f) for t, f in SETTINGS if model_id in SECTION_MODELS.get(t, {model_id})]
+
 
 def setting_options(field):
     """Values the editor offers for a field (None = free number)."""
@@ -357,7 +367,8 @@ def _set_setting(data, f, v):
 def _preset_settings(self):
     """{key: value} of every preset-wide setting, empty without a full MPK249 dump."""
     if not self.sysex_data or len(self.sysex_data) < 0x5FA: return {}
-    return {key: _get_setting(self.sysex_data, f) for key, f in SETTINGS_BY_KEY.items()}
+    return {f["key"]: _get_setting(self.sysex_data, f)
+            for _, fields in settings_for(self.sysex_data[3]) for f in fields}
 
 
 def _set_preset_settings(self, **values):
