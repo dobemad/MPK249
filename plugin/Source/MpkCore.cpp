@@ -480,4 +480,58 @@ int programChange (const uint8_t* msg, size_t size, int channel)
     if (channel != 0 && (msg[0] & 0x0F) + 1 != channel) return 0;
     return msg[1] + 1;
 }
+
+// ---------------------------------------------------------------- parameter display
+
+bool parseParameterPacket (const std::string& packet, std::string& name, std::string& valueText, int& value127)
+{
+    std::vector<std::string> parts;
+    size_t start = 0;
+    for (;;)
+    {
+        const auto tab = packet.find ('\t', start);
+        parts.push_back (packet.substr (start, tab == std::string::npos ? std::string::npos : tab - start));
+        if (tab == std::string::npos) break;
+        start = tab + 1;
+    }
+    if (parts.size() < 4 || parts[0] != "MPK249PARAM") return false;
+    name = parts[1];
+    valueText = parts[2];
+    try { value127 = std::stoi (parts[3]); } catch (...) { return false; }
+    value127 = value127 < 0 ? 0 : (value127 > 127 ? 127 : value127);
+    return true;
+}
+
+std::string parameterScreenText (const std::string& name, int value127)
+{
+    // "Filter 1 Freq" -> "Fltr1": the first letter of each word, then its consonants and digits.
+    auto isVowel = [] (char c) { return std::string ("aeiouAEIOU").find (c) != std::string::npos; };
+    std::string full, compact;
+    bool wordStart = true;
+    for (char c : name)
+    {
+        if ((unsigned char) c < 0x20 || (unsigned char) c > 0x7E) c = ' ';
+        if (c == ' ' || c == '_' || c == '-') { wordStart = true; continue; }
+        full += c;
+        if (wordStart || ! isVowel (c)) compact += c;
+        wordStart = false;
+    }
+    std::string shortName = (full.size() <= 5 ? full : compact).substr (0, 5);
+    while (shortName.size() < 5) shortName += ' ';
+    std::string value = std::to_string (value127 < 0 ? 0 : (value127 > 127 ? 127 : value127));
+    while (value.size() < 3) value = " " + value;
+    return shortName + value;
+}
+
+Bytes screenTextMessage (const std::string& text, uint8_t modelId)
+{
+    Bytes data;
+    for (int i = 0; i < kNameLen; ++i)
+    {
+        char c = i < (int) text.size() ? text[(size_t) i] : ' ';
+        if ((unsigned char) c < 0x20 || (unsigned char) c > 0x7E) c = ' ';
+        data.push_back ((uint8_t) c);
+    }
+    return ramWriteMessage (modelId, 0x000, data);
+}
 } // namespace mpk

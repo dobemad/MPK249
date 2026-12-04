@@ -63,6 +63,15 @@ void LayoutSender::requestMessages (Job job)
     wake.signal();
 }
 
+void LayoutSender::requestDisplay (Job job)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        pendingDisplay = std::make_unique<Job> (std::move (job));
+    }
+    wake.signal();
+}
+
 void LayoutSender::requestRead (Read read)
 {
     {
@@ -86,6 +95,7 @@ void LayoutSender::run()
                 const juce::ScopedLock sl (lock);
                 if (index <= 0) custom = std::move (pendingCustom);
                 if (index <= 0 && custom == nullptr) read = std::move (pendingRead);
+                if (index <= 0 && custom == nullptr && read == nullptr) custom = std::move (pendingDisplay);
             }
             if (index > 0)
             {
@@ -108,6 +118,7 @@ void LayoutSender::sendJob (const Job& job, int index)
     const auto info = findPort (getPortName());
     if (info.identifier.isEmpty())
     {
+        if (job.quiet) return;
         writeLog ("no port 4 found");
         setStatus ("MPK keyboard not found: is it connected? Choose its port 4 (MIDIOUT4 / Remote)");
         return;
@@ -117,6 +128,7 @@ void LayoutSender::sendJob (const Job& job, int index)
     const auto opened = juce::Time::getMillisecondCounterHiRes();
     if (out == nullptr)
     {
+        if (job.quiet) return;
         writeLog ("cannot open " + info.name);
         setStatus ("Cannot open " + info.name + ": another program uses it (on Windows turn this port off in the DAW's MIDI preferences)");
         return;
@@ -130,6 +142,7 @@ void LayoutSender::sendJob (const Job& job, int index)
     const auto sent = juce::Time::getMillisecondCounterHiRes();
     out.reset();
     const auto closed = juce::Time::getMillisecondCounterHiRes();
+    if (job.quiet) return;
     writeLog ("sent " + (index > 0 ? "layout " + juce::String (index) + " " : juce::String ("custom ")) + job.label
               + " | " + juce::String ((int) job.messages.size()) + " messages on " + info.name
               + " | open " + juce::String (juce::roundToInt (opened - started)) + " ms"

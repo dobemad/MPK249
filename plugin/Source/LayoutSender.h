@@ -9,7 +9,7 @@
 class LayoutSender : private juce::Thread
 {
 public:
-    struct Job { juce::String label; std::vector<mpk::Bytes> messages; };
+    struct Job { juce::String label; std::vector<mpk::Bytes> messages; bool quiet = false; };   // quiet: no log, no status
     using Provider = std::function<bool (int index, Job& job)>;   // builds the job for layout `index`
 
     explicit LayoutSender (Provider provider);
@@ -19,6 +19,8 @@ public:
     void request (int index);
     // Send any other messages (e.g. a pad scale) the same way, after the pending layout.
     void requestMessages (Job job);
+    // Text for the keyboard's screen (parameter display): lowest priority, only the last kept.
+    void requestDisplay (Job job);
     // Read a stored preset from the keyboard: select `slot` (1-30), read its RAM, and call
     // `done` on the message thread with the RAM image (empty on error) and a message.
     // nameOnly: read just the 8-character name, then put the previous preset back.
@@ -45,6 +47,6 @@ private:
     juce::WaitableEvent wake;
     mutable juce::CriticalSection lock;
     juce::String portName, status { "Ready" };
-    std::unique_ptr<Job> pendingCustom;
+    std::unique_ptr<Job> pendingCustom, pendingDisplay;
     std::unique_ptr<Read> pendingRead;
 };

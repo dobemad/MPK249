@@ -26,11 +26,13 @@ MPKLayoutsProcessor::MPKLayoutsProcessor()
 {
     params.addParameterListener ("layout", this);
     params.addParameterListener ("send", this);
+    parameterListener.startThread();
 }
 
 MPKLayoutsProcessor::~MPKLayoutsProcessor()
 {
     *alive = false;
+    parameterListener.stopThread (2000);
     params.removeParameterListener ("layout", this);
     params.removeParameterListener ("send", this);
     cancelPendingUpdate();
@@ -262,6 +264,7 @@ void MPKLayoutsProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setAttribute ("sendOnLoad", sendOnLoad.load());
     root.setAttribute ("port", sender.getPortName());
     root.setAttribute ("liveEdit", liveEdit.load());
+    root.setAttribute ("showParameters", showParameters.load());
     {
         const auto p = getPadScale();
         auto* e = root.createNewChildElement ("PadScale");
@@ -296,6 +299,7 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
     sendOnLoad = xml->getBoolAttribute ("sendOnLoad", true);
     sender.setPortName (xml->getStringAttribute ("port"));
     liveEdit = xml->getBoolAttribute ("liveEdit", true);
+    showParameters = xml->getBoolAttribute ("showParameters", true);
     if (auto* e = xml->getChildByName ("PadScale"))
     {
         mpk::PadScale p;
@@ -333,3 +337,79 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
 juce::AudioProcessorEditor* MPKLayoutsProcessor::createEditor() { return new MPKLayoutsEditor (*this); }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new MPKLayoutsProcessor(); }
+
+// ---------------------------------------------------------------- parameter display
+
+juce::String MPKLayoutsProcessor::screenNameOnKeyboard() const
+{
+    const int index = sender.getLastApplied();
+    const juce::ScopedLock sl (layoutLock);
+    if (index < 1 || index > layouts.size()) return {};
+    const auto& l = layouts.getReference (index - 1);
+    if (l.live)
+    {
+        if (l.display.isNotEmpty()) return l.display;
+        return juce::String (mpk::presetName (mpk::Bytes ((const uint8_t*) l.dump.getData(),
+                                                          (const uint8_t*) l.dump.getData() + l.dump.getSize())));
+    }
+    // Stored preset: its label is "N NAME" once the name was read from the keyboard.
+    const auto prefix = juce::String (l.slot) + " ";
+    return l.label.startsWith (prefix) ? l.label.substring (prefix.length()) : juce::String();
+}
+
+void MPKLayoutsProcessor::ParameterListener::run()
+{
+    constexpr int kPort = 47249;           // same as DISPLAY_PORT in the MPK249MX script
+    constexpr double kRestoreMs = 1500.0;  // the preset name comes back after this pause
+    std::unique_ptr<juce::DatagramSocket> socket;
+    double lastPacket = 0.0;
+    bool shown = false;
+
+    while (! threadShouldExit())
+    {
+        if (! owner.showParameters.load())
+        {
+            socket.reset();
+            wait (500);
+            continue;
+        }
+        if (socket == nullptr)
+        {
+            // Only one plugin in the set gets the port; the others retry, so one takes over
+            // when that plugin is removed.
+            auto s = std::make_unique<juce::DatagramSocket> (false);
+            if (! s->bindToPort (kPort, "127.0.0.1")) { wait (2000); continue; }
+            socket = std::move (s);
+        }
+        if (socket->waitUntilReady (true, 200) == 1)
+        {
+            char buffer[512];
+            const int n = socket->read (buffer, (int) sizeof (buffer) - 1, false);
+            std::string name, valueText;
+            int value = 0;
+            if (n > 0 && mpk::parseParameterPacket (std::string (buffer, (size_t) n), name, valueText, value))
+            {
+                LayoutSender::Job job;
+                job.label = "parameter";
+                job.quiet = true;
+                job.messages.push_back (mpk::screenTextMessage (mpk::parameterScreenText (name, value)));
+                owner.sender.requestDisplay (std::move (job));
+                lastPacket = juce::Time::getMillisecondCounterHiRes();
+                shown = true;
+            }
+        }
+        else if (shown && juce::Time::getMillisecondCounterHiRes() - lastPacket > kRestoreMs)
+        {
+            shown = false;
+            const auto restore = owner.screenNameOnKeyboard();
+            if (restore.isNotEmpty())
+            {
+                LayoutSender::Job job;
+                job.label = "screen name";
+                job.quiet = true;
+                job.messages.push_back (mpk::screenTextMessage (restore.toStdString()));
+                owner.sender.requestDisplay (std::move (job));
+            }
+        }
+    }
+}

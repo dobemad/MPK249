@@ -63,7 +63,8 @@ private:
     juce::TextButton refreshPorts { "Refresh" }, addFile { "Add preset files..." }, addSlot { "Add stored preset..." },
                      remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },
                      editable { "Make editable" };
-    juce::ToggleButton pcToggle { "Program Change selects layout" }, loadToggle { "Send the layout when the project opens" };
+    juce::ToggleButton pcToggle { "Program Change selects layout" }, loadToggle { "Send the layout when the project opens" },
+                      paramToggle { "Show the knob you turn on the keyboard screen (Ableton script)" };
     juce::TextEditor labelEdit, displayEdit;
     juce::ListBox list { "Layouts", this };
     juce::StringArray portNames;

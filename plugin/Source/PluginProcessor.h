@@ -83,6 +83,13 @@ public:
     std::atomic<bool> scaleAfterLayout { false };        // add the scale to every layout sent
     static juce::String describe (const mpk::PadScale&);
 
+    // --- parameter display ---
+    // The Ableton script sends the name and value of the parameter you turn (UDP, this
+    // computer only); the plugin writes them in place of the preset name on the keyboard's
+    // screen and puts the name back after a moment. One plugin in the set is enough.
+    std::atomic<bool> showParameters { true };
+    juce::String screenNameOnKeyboard() const;           // name to put back ("" = unknown)
+
     LayoutSender sender;
     juce::AudioProcessorValueTreeState params;
 
@@ -95,6 +102,14 @@ private:
     juce::Array<Layout> layouts;
     mpk::PadScale padScale;
     std::atomic<int> midiRequest { 0 };
+    struct ParameterListener : juce::Thread
+    {
+        explicit ParameterListener (MPKLayoutsProcessor& p) : juce::Thread ("MPK249 parameter display"), owner (p) {}
+        ~ParameterListener() override { stopThread (2000); }
+        void run() override;
+        MPKLayoutsProcessor& owner;
+    };
+    ParameterListener parameterListener { *this };
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MPKLayoutsProcessor)

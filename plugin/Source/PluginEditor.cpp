@@ -28,6 +28,7 @@ Send now: sends the current layout again when it goes from off to on. The MPK249
 
 ABLETON AND THE MPK249MX SCRIPT
 Install the MPK249MX folder in User Library/Remote Scripts, choose it as Control Surface with input and output "MPK249" (port 1). Leave port 4 off. Put one plugin on each track that needs its own layout: selecting the track puts that layout on the keyboard.
+Parameter display: when you turn a knob or move a fader, the script shows "device | parameter: value" in Live's status bar and sends it to the plugin, which writes it on the keyboard's screen in place of the preset name (5 letters + the value 0-127, e.g. "Fltr1 64") and puts the name back after 1.5 s. One plugin anywhere in the set is enough. Turn it off with "Show the knob you turn on the keyboard screen" in the Layouts tab.
 The script listens to these CCs, so a layout that keeps them keeps the DAW controls working:
   Transport: Play 118, Stop 117, Loop 114, Record 119, Back 116 (Arrangement), Forward 115 (Session) - channel 1
   DAW buttons: Up 88 / Down 89 (scenes), Left 20 / Right 21 (tracks) - channel 1
@@ -190,7 +191,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     for (auto* c : std::initializer_list<juce::Component*> { &title, &help, &portLabel, &portBox, &refreshPorts, &list, &addFile,
                                                              &addSlot, &remove, &up, &down, &tryButton, &editable, &labelLabel, &labelEdit,
                                                              &displayLabel, &displayEdit, &pcToggle, &channelBox, &ccBox,
-                                                             &loadToggle, &status })
+                                                             &loadToggle, &paramToggle, &status })
         addAndMakeVisible (c);
 
     for (auto* t : { &layoutsTab, &scalesTab })
@@ -243,6 +244,8 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     pcToggle.onClick = [this] { proc.usePC = pcToggle.getToggleState(); };
     loadToggle.setToggleState (proc.sendOnLoad.load(), juce::dontSendNotification);
     loadToggle.onClick = [this] { proc.sendOnLoad = loadToggle.getToggleState(); };
+    paramToggle.setToggleState (proc.showParameters.load(), juce::dontSendNotification);
+    paramToggle.onClick = [this] { proc.showParameters = paramToggle.getToggleState(); };
 
     addFile.onClick = [this] { addFiles(); };
     addSlot.onClick = [this] { addStored(); };
@@ -289,7 +292,7 @@ void MPKLayoutsEditor::showTab (int t)
     tab = t;
     for (auto* c : std::initializer_list<juce::Component*> { &help, &list, &addFile, &addSlot, &remove, &up, &down, &tryButton, &editable,
                                                              &labelLabel, &labelEdit, &displayLabel, &displayEdit, &pcToggle,
-                                                             &channelBox, &ccBox, &loadToggle })
+                                                             &channelBox, &ccBox, &loadToggle, &paramToggle })
         c->setVisible (t == 0);
     pcToggle.setVisible (t == 0 && midiOptions);
     channelBox.setVisible (t == 0 && midiOptions);
@@ -468,6 +471,8 @@ void MPKLayoutsEditor::resized()
     auto opts = r.removeFromBottom (28);
     pcToggle.setBounds (opts.removeFromLeft (opts.getWidth() / 2));
     channelBox.setBounds (opts.reduced (2, 0));
+    r.removeFromBottom (4);
+    paramToggle.setBounds (r.removeFromBottom (28));
     r.removeFromBottom (8);
     auto fields = r.removeFromBottom (28);
     labelLabel.setBounds (fields.removeFromLeft (50));

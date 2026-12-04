@@ -104,5 +104,13 @@ bool parseReadAnswer (const Bytes& msg, int& address, Bytes& data);
 Bytes ramToDump (const Bytes& ram, const Bytes& templateDump, int slot);
 
 // Program (1-128) of a Program Change message, or 0. channel 0 = any, else 1-16.
+// --- parameter display (the Ableton script sends the parameter you turn) ---
+// UDP packet "MPK249PARAM\t<name>\t<value text>\t<0-127>" -> false if it is not one.
+bool parseParameterPacket (const std::string& packet, std::string& name, std::string& valueText, int& value127);
+// 8 characters for the keyboard's screen: the name shortened to 5, then the value 0-127.
+std::string parameterScreenText (const std::string& name, int value127);
+// Writes 8 characters into the active preset's name (RAM 0x000): nothing is saved.
+Bytes screenTextMessage (const std::string& text, uint8_t modelId = kMpk249);
+
 int programChange (const uint8_t* msg, size_t size, int channel = 0);
 } // namespace mpk

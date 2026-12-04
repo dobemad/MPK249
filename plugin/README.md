@@ -88,6 +88,17 @@ cannot open the port. On macOS ports are shared, nothing to do.
 The **Send now** parameter sends the current layout again when it goes from off to on:
 map it to a button if you want to restore the layout by hand.
 
+### Parameter display (experimental)
+
+The MPK249MX script watches the parameter that each knob and fader controls. When you
+turn one, Live's status bar shows "device | parameter: value", and the script sends the
+same to the plugin (UDP on 127.0.0.1:47249, this computer only). The plugin writes it on
+the keyboard's screen in place of the preset name: 5 letters of the name and the value
+0-127, e.g. "Fltr1 64". After 1.5 s without changes it puts the layout's name back. One
+plugin anywhere in the set is enough; switch it off with "Show the knob you turn on the
+keyboard screen". Whether the screen updates at once after a RAM write is still to be
+checked: `tools/mpk249_display_test.py` tests it without Live.
+
 ## Other hosts
 
 - **Bitwig, Reaper, Cubase, Logic, Studio One**: automate the Layout parameter, or send

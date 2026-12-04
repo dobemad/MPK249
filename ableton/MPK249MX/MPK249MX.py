@@ -1,9 +1,12 @@
 # Custom script for the Akai MPK249 in AbletonLive
 # HYBRID v7 (Live 11) + LOOP functionality + Navigation - REFACTORED
 # + Layout follow: selecting a track that holds the "MPK249 Layouts" plugin puts its layout on the keyboard
+# + Parameter display: the name and value of the parameter you turn are shown in Live's status bar
+#   and sent to the "MPK249 Layouts" plugin, which writes them on the keyboard's screen
 
 from __future__ import with_statement
 import Live
+import socket
 from _Framework.ControlSurface import ControlSurface
 from _Framework.Layer import Layer
 from _Framework.InputControlElement import MIDI_CC_TYPE, MIDI_NOTE_TYPE
@@ -96,6 +99,69 @@ class MPK249MX(ControlSurface):
 
         # --- LAYOUT FOLLOW (MPK249 Layouts plugin) ---
         self.song().view.add_selected_track_listener(self._mx_on_selected_track_changed)
+
+        # --- PARAMETER DISPLAY ---
+        # The knobs and faders are mapped by Live itself, so the script never sees their
+        # MIDI: it watches the mapped parameters instead (update_display runs every 100 ms).
+        self._mx_watched = [midimap['Encoders'].get_button(i, 0) for i in range(8)] + encoders + volume_sliders
+        self._mx_seen = {}
+        self._mx_socket = None
+        self._mx_error_logged = False
+
+    # --- Parameter display ---
+    DISPLAY_PORT = 47249   # UDP port on this computer where the MPK249 Layouts plugin listens
+
+    def update_display(self):
+        super(MPK249MX, self).update_display()
+        try:
+            self._mx_watch_parameters()
+        except Exception as e:
+            if not self._mx_error_logged:
+                self._mx_error_logged = True
+                self.log_message('MPK249MX parameter display: %s' % e)
+
+    def _mx_watch_parameters(self):
+        moved = None
+        for i, element in enumerate(self._mx_watched):
+            getter = getattr(element, 'mapped_parameter', None)
+            parameter = getter() if getter is not None else getattr(element, '_parameter_to_map_to', None)
+            if parameter is None:
+                self._mx_seen.pop(i, None)
+                continue
+            key = getattr(parameter, '_live_ptr', id(parameter))
+            value = parameter.value
+            old = self._mx_seen.get(i)
+            self._mx_seen[i] = (key, value)
+            if old is None or old[0] != key or old[1] == value:
+                continue          # new mapping (bank or device changed) or no change
+            if getattr(parameter, 'automation_state', 0) == 1:
+                continue          # moved by its automation, not by you
+            moved = parameter
+        if moved is not None:
+            self._mx_show_parameter(moved)
+
+    def _mx_show_parameter(self, parameter):
+        owner = parameter.canonical_parent
+        if not isinstance(owner, Live.Device.Device):
+            owner = getattr(owner, 'canonical_parent', owner)    # mixer: the track
+        value_text = parameter.str_for_value(parameter.value)
+        self.show_message('%s  |  %s: %s' % (owner.name, parameter.name, value_text))
+        span = parameter.max - parameter.min
+        value127 = int(round(127.0 * (parameter.value - parameter.min) / span)) if span > 0 else 0
+        self._mx_send_display(parameter.name, value_text, value127)
+
+    def _mx_send_display(self, name, value_text, value127):
+        # One small UDP packet to the plugin: "MPK249PARAM\t<name>\t<value text>\t<0-127>".
+        # Nobody listening = nothing happens.
+        try:
+            if self._mx_socket is None:
+                self._mx_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            text = u'MPK249PARAM\t%s\t%s\t%d' % (name, value_text, value127)
+            self._mx_socket.sendto(text.encode('utf-8'), ('127.0.0.1', self.DISPLAY_PORT))
+        except Exception as e:
+            if not self._mx_error_logged:
+                self._mx_error_logged = True
+                self.log_message('MPK249MX parameter display: %s' % e)
 
     # Funzioni per cambiare vista
     def _on_arrangement_view_button_pressed(self, value):
@@ -236,6 +302,9 @@ class MPK249MX(ControlSurface):
 
     def disconnect(self):
         self.song().view.remove_selected_track_listener(self._mx_on_selected_track_changed)
+        if self._mx_socket is not None:
+            self._mx_socket.close()
+            self._mx_socket = None
         self._record_button.remove_value_listener(self._on_record_button_pressed)
         self._BackButton.remove_value_listener(self._on_arrangement_view_button_pressed)
         self._FwdButton.remove_value_listener(self._on_session_view_button_pressed)

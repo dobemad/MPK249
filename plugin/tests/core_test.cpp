@@ -129,6 +129,18 @@ int main (int argc, char** argv)
     CHECK ((mpk::keysMessage (dump) == mpk::Bytes { 0xF0, 0x47, 0x00, 0x24, 0x31, 0x00, 0x05, 0x02, 0x00, 0x16, dump[0x1D], dump[0x1E], 0xF7 }));
     CHECK (mpk::controlFields (mpk::Control::Keys)[0].offset == 0x1D);
 
+    {   // parameter display
+        std::string name, value; int v = 0;
+        CHECK (mpk::parseParameterPacket ("MPK249PARAM\tFilter 1 Freq\t1.20 kHz\t64", name, value, v));
+        CHECK (name == "Filter 1 Freq" && value == "1.20 kHz" && v == 64);
+        CHECK (! mpk::parseParameterPacket ("hello\tx\ty\t1", name, value, v));
+        CHECK (mpk::parameterScreenText ("Filter 1 Freq", 64) == "Fltr1 64");
+        CHECK (mpk::parameterScreenText ("Pan", 127) == "Pan  127");
+        CHECK (mpk::parameterScreenText ("Resonance", 0) == "Rsnnc  0");
+        const auto m = mpk::screenTextMessage ("AB");
+        CHECK (m.size() == 19 && m[4] == 0x31 && m[7] == 8 && m[8] == 0 && m[9] == 0 && m[10] == 'A' && m[12] == ' ');
+    }
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }
