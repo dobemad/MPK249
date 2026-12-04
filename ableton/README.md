@@ -15,7 +15,7 @@ MPK249 with its preset **LiveSuit** (slot 25).
 | Faders bank A / B / C (CC 12-19, ch 1 / 2 / 3) | Volume / send A / send B of tracks 1-8 |
 | Switches bank A (CC 32-39, ch 2) | Select track 1-8 (the selected MIDI track is armed, as on Push); press again = arm on / off |
 | Switches bank B (CC 32-39, ch 3) | Mute tracks 1-8 |
-| Switches 17-21 (CC 32-36, ch 4) | Undo, Quantize the clip to 1/16, Duplicate the clip's loop, Metronome on / off, Scale on the keys on / off |
+| Switches 17-21 (CC 32-36, ch 4) | Undo, Quantize the clip to 1/16, Duplicate the clip's loop, Metronome on / off, Live's Scale mode on / off (with the track's Scale devices) |
 | Switch 22 (CC 37, ch 4) | Recording length 1 / 2 / 4 / 8 bars |
 | Switches 23 / 24 (CC 112 / 113, ch 4) | Preset - / + |
 | Pads, bank A (notes on ch 2) | Drum Rack |

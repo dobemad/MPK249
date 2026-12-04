@@ -55,7 +55,7 @@ SIMPLE_RECORD = True            # False: REC works as before (fire the highlight
 #   Switches A (USB A2): select track 1-8 (the selected MIDI track is armed: ARM_FOLLOWS_SELECTION);
 #                        press again on the selected track = arm on / off
 #   Switches B (USB A3): mute tracks 1-8
-#   Switches C (USB A4): 17 Undo, 18 Quantize, 19 Duplicate loop, 20 Metronome, 21 Scale on the keys,
+#   Switches C (USB A4): 17 Undo, 18 Quantize, 19 Duplicate loop, 20 Metronome, 21 Live's Scale mode (and the keys),
 #                        22 recording length, 23 / 24 preset - / +
 TRACK_MAP = True
 ARM_FOLLOWS_SELECTION = True
@@ -710,24 +710,23 @@ class MPK249MX(ControlSurface):
         self._mx_say('Metronome %s' % ('on' if on else 'off'), 'Click %s' % ('on' if on else 'off'))
 
     def _mx_fn_scale(self, value):
-        # Turns on / off every "Scale" MIDI effect of the selected track (also inside racks).
+        # Live's Scale mode on / off (the Scale button at the top), and with it every "Scale" MIDI
+        # effect of the selected track (also inside racks), so the keys follow the same switch.
         if not value:
             return
-        track = self.song().view.selected_track
+        song = self.song()
+        on = not song.scale_mode
+        song.scale_mode = on
+        track = song.view.selected_track
         found = [d for d in self._all_devices(track.devices)
                  if d.class_name == 'MidiScale' or d.name.strip().lower() == 'scale'] if track is not None else []
-        if not found:
-            self._mx_say("No Scale device on this track: add Live's Scale MIDI effect", 'NoScale')
-            return
-        on = not (found[0].parameters[0].value > 0)
         for device in found:
             device.parameters[0].value = 1 if on else 0
-        self._mx_say('Scale on the keys %s' % ('on' if on else 'off'), 'Scale %s' % ('on' if on else 'off'))
+        root = self.NOTE_NAMES[song.root_note % 12]
+        keys = ' (keys too)' if found else ''
+        self._mx_say('Scale %s: %s %s%s' % ('on' if on else 'off', root, song.scale_name, keys),
+                     'Scale %s' % ('on' if on else 'off'))
 
-    # --- LIVE'S SCALE -> PADS (setup phase 2) ------------------------------------
-    # Live's current scale (root, intervals, name) goes to the MPK249 Layouts plugin as
-    # "MPK249SCALE\t<root>\t<intervals>\t<name>". When it changes, Send now is pressed again on
-    # the selected track: its layout goes to the keyboard with the pads in the new scale.
     def _mx_scale_packet(self):
         song = self.song()
         intervals = ','.join(str(int(i) % 12) for i in list(song.scale_intervals))
