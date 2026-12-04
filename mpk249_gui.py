@@ -522,8 +522,7 @@ class PresetSettingsWindow(ctk.CTkToplevel):
                         if f["key"] == "arp_length": w.bind("<KeyRelease>", lambda e: self.update_states(), add="+")
                         self.rows[f["key"]] = (f, label, w)
         tk.Label(self, text="(?) = probable position in the preset, not yet confirmed on a keyboard.   "
-                            "Pattern steps: click a step to turn it on or off.
-These settings reach the keyboard with "
+                            "Pattern steps: click a step to turn it on or off.\nThese settings reach the keyboard with "
                             "Send > To memory (Send > To active preset only sends the controls). Rest the mouse on a name to see what it does.",
                  bg=bg, fg="gray50", justify="left", font=(family, -12)).pack(padx=12, pady=(6, 0), anchor="w")
         buttons = tk.Frame(self, bg=bg); buttons.pack(padx=10, pady=10, fill="x")
