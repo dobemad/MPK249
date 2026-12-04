@@ -23,6 +23,8 @@ BUTTONS = {
     "send": "Send the preset to the keyboard: into its memory (permanent), or into the active preset "
             "to try it at once without saving.",
     "cancel": "Stop waiting for a preset from the keyboard.",
+    "editor_help": "Show or hide the help on this control: what the selected Type does, what changes with "
+                   "another Type, and what each field means (F1). The choice is remembered.",
     "style_switch": "Show photo / Show drawing: switch between the drawing of the keyboard and its photo.",
 }
 
@@ -260,7 +262,7 @@ Things of the whole keyboard and of the editor, not of a preset.
 - **Show photo / Show drawing** (bottom right corner): switch between the drawing and the photo of the keyboard.
 """),
     ("Controls", """
-Click a control on the picture to edit it. Only the fields used by the chosen Type can be edited: the others are greyed out and left as they are in the preset.
+Click a control on the picture to edit it. Only the fields used by the chosen Type can be edited: the others are greyed out and left as they are in the preset. The **?** button (or F1) in the editor opens a help panel on the chosen Type and its fields.
 
 ## Fields used by every type
 - **Channel**: Common = the keyboard channel (Preset Settings > Keyboard). USBA1-16 / USBB1-16 = channel 1-16 on USB port A or B: the MPK shows up as more than one MIDI device, B is the second one.

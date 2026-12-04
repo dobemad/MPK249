@@ -894,13 +894,20 @@ class ControlEditor(ctk.CTkToplevel):
         frame = ctk.CTkFrame(body); frame.pack(side="left", fill="y")
         self.build_fields(frame, self.FIELDS[self.kind])
         # Help panel: what the selected Type does, which fields count, what changes with another Type.
-        self.help_text = help_text_widget(body, width=48, height=max(24, 2 * len(self.FIELDS[self.kind])))
-        bar = ctk.CTkScrollbar(body, command=self.help_text.yview); bar.pack(side="right", fill="y")
+        # Hidden until asked for ("?" button or F1); the last choice is remembered.
+        self.help_box = tk.Frame(body, bg=theme_color(self.cget("fg_color")))
+        self.help_text = help_text_widget(self.help_box, width=48, height=max(24, 2 * len(self.FIELDS[self.kind])))
+        bar = ctk.CTkScrollbar(self.help_box, command=self.help_text.yview); bar.pack(side="right", fill="y")
         self.help_text.configure(yscrollcommand=bar.set)
         self.help_text.pack(side="left", fill="both", expand=True, padx=(10, 0))
         buttons = ctk.CTkFrame(self); buttons.pack(padx=10, pady=(0, 10), fill="x")
         ctk.CTkButton(buttons, text="Save", command=self.save_changes).pack(side="left", expand=True, padx=5)
+        self.help_button = tip(ctk.CTkButton(buttons, text="?", width=32, fg_color="gray30", command=self.toggle_help),
+                               HELP["editor_help"])
+        self.help_button.pack(side="left", padx=5)
         ctk.CTkButton(buttons, text="Cancel", command=self.destroy, fg_color="gray").pack(side="right", expand=True, padx=5)
+        self.show_help(bool(parent.settings.get("editor_help", False)), remember=False)
+        self.bind("<F1>", lambda e: self.toggle_help())
         self.populate_data()
         self.update_states()
         self.bind("<Escape>", lambda e: self.destroy())
@@ -908,6 +915,16 @@ class ControlEditor(ctk.CTkToplevel):
 
     def active_fields(self):
         return fields_for(self.kind, self.widgets["type"].get())
+
+    def toggle_help(self):
+        self.show_help(not self.help_visible)
+
+    def show_help(self, on, remember=True):
+        self.help_visible = on
+        if on: self.help_box.pack(side="left", fill="both", expand=True)
+        else: self.help_box.pack_forget()
+        self.help_button.configure(fg_color=("#3a7ebf", "#1f538d") if on else "gray30")
+        if remember: self.parent.remember("editor_help", on)
 
     def update_states(self):
         """Enable only the fields the selected Type uses; the others are greyed out and left unchanged."""
@@ -2148,7 +2165,11 @@ class App(ctk.CTk):
         if self.require_preset(): PresetSettingsWindow(self)
 
     def toggle_load_after_send(self):
-        self.settings["load_after_send"] = bool(self.autoselect_var.get())
+        self.remember("load_after_send", bool(self.autoselect_var.get()))
+
+    def remember(self, key, value):
+        """Store a user choice in the settings file (kept between sessions)."""
+        self.settings[key] = value
         try: save_json(os.path.join(self.config_dir, SETTINGS_FILE), self.settings)
         except OSError: pass
 
