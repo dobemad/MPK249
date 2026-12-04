@@ -29,7 +29,7 @@ The Get and Send buttons open a short list; the Get and Send menus hold the same
 
 ### Send
 - **To memory** (Ctrl+Enter): writes the whole preset (controls and settings) into its memory, the number shown next to the name. The preset that was there is replaced, the app asks first. This is permanent.
-- **Autoselect after send** (tick): after sending, the keyboard switches to that memory, so you hear the new version at once. Without it the keyboard keeps playing the old copy until the preset is selected again.
+- **Autoselect after send** (tick): after sending, the keyboard switches to that memory, so you hear the new version at once. The editor first reads which preset is active, so the keyboard goes straight to the memory (or, if it is already the active one, its working memory is refreshed). Without it the keyboard keeps playing the old copy until the preset is selected again.
 - **To active preset (not saved)** (Ctrl+Shift+Enter): writes the controls and the preset settings into the preset you are playing, in less than a second. Nothing is saved: selecting a preset or switching off brings back the stored version. To keep it, store it on the keyboard (PRESET, right cursor to "Store Program", Value dial) or use Send > To memory. MIDI to DIN of the mod wheel and pitch bend is not sent this way. Measured on the MPK249 only.
 
 ### Which one?
