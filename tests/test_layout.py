@@ -19,12 +19,6 @@ def test_layout_file_is_valid():
             assert 0 <= x and x + bw <= w and 0 <= y and y + bh <= h, group
 
 
-def test_layout_matches_image():
-    from PIL import Image
-    with Image.open(os.path.join(ROOT, "keyboard.jpg")) as im:
-        assert tuple(im.size) == Layout.load_default().image_size
-
-
 def test_pad_order_bottom_left_first():
     boxes = {k: (x, y) for k, x, y, _, _ in Layout.load_default().boxes("pads")}
     assert boxes[0][1] > boxes[12][1]       # pad 1 below pad 13

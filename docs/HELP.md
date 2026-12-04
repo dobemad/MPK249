@@ -78,7 +78,6 @@ Things of the whole keyboard and of the editor, not of a preset.
 ### On the picture
 - Click a box to edit that control. Pads show their off colour as fill and their on colour as border.
 - **A/B/C** (controls) and **A/B/C/D** (pads) change the bank shown.
-- **Show photo / Show drawing** (bottom right corner): switch between the drawing and the photo of the keyboard.
 
 ## Controls
 

@@ -1,5 +1,5 @@
 # File: mpk2_vector.py
-"""Vector drawing of the MPK249, used instead of the photo.
+"""Vector drawing of the MPK249 (the app shows no photo of the product).
 
 Every shape is given in pixels of the original keyboard picture (the same
 coordinates as layout.json), so the GUI draws it with the same single scale
@@ -76,10 +76,8 @@ def left_section(out, layout):
         out.append(("round", x - 4, 200, x + 28, 304, 8, SLOT, PANEL_EDGE, 1))
         out.append(("round", x + 1, 208, x + 23, 296, 9, "#2b2b2b", "#454545", 1))
         out.append(("line", [x + 3, 252, x + 21, 252], "#4c4c4c", 2))
-    out.append(("text", 80, 160, "AKAI", 15, ACCENT, "w", True))
-    out.append(("text", 80, 177, "PROFESSIONAL", 6.5, ACCENT, "w", True))
-    out.append(("text", 80, 328, "MPK", 19, "#e6e6e6", "w", True))
-    out.append(("text", 131, 328, "249", 19, ACCENT, "w", True))
+    # Model name only, in a plain font: no maker's logo or lettering.
+    out.append(("text", 80, 328, "MPK249", 19, "#e6e6e6", "w", True))
 
     # DAW control: a square pad behind the five buttons.
     bx1, by1, bx2, by2 = _bbox(layout.boxes("daw"))

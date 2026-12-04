@@ -25,7 +25,6 @@ BUTTONS = {
     "cancel": "Stop waiting for a preset from the keyboard.",
     "editor_help": "Show or hide the help on this control: what the selected Type does, what changes with "
                    "another Type, and what each field means (F1). The choice is remembered.",
-    "style_switch": "Show photo / Show drawing: switch between the drawing of the keyboard and its photo.",
 }
 
 # --- control editor: the Type of each control ----------------------------------------
@@ -259,7 +258,6 @@ Things of the whole keyboard and of the editor, not of a preset.
 ## On the picture
 - Click a box to edit that control. Pads show their off colour as fill and their on colour as border.
 - **A/B/C** (controls) and **A/B/C/D** (pads) change the bank shown.
-- **Show photo / Show drawing** (bottom right corner): switch between the drawing and the photo of the keyboard.
 """),
     ("Controls", """
 Click a control on the picture to edit it. Only the fields used by the chosen Type can be edited: the others are greyed out and left as they are in the preset. The **?** button (or F1) in the editor opens a help panel on the chosen Type and its fields.

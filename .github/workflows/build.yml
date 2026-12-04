@@ -22,7 +22,6 @@ on:
     paths:
       - '*.py'
       - 'layout.json'
-      - 'keyboard.jpg'
       - 'requirements*.txt'
       - 'packaging/**'
       - 'macos/**'
@@ -34,7 +33,6 @@ on:
     paths:
       - '*.py'
       - 'layout.json'
-      - 'keyboard.jpg'
       - 'requirements*.txt'
       - 'packaging/**'
       - 'macos/**'
@@ -148,6 +146,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: docs/releases
       - uses: actions/download-artifact@v4
         with:
           path: files
@@ -171,9 +172,13 @@ jobs:
           - **Mac with Intel processor**: `MPK249_Visual_Editor_Intel.dmg`
 
           Both Mac versions run on macOS 12 Monterey and newer. The apps are not signed:
-          see the [README](https://github.com/dobemad/MPK249#gui-download--install) for how to open them the first time.
+          see the [README](https://github.com/dobemad/MPK249#install-and-first-start) for how to open them the first time.
 
           NOTES
+            # Release notes written for this version, if any: docs/releases/vX.Y.Z.md
+            if [ -f "docs/releases/$RELEASE_TAG.md" ]; then
+              { echo; cat "docs/releases/$RELEASE_TAG.md"; } >> notes.md
+            fi
             gh release create "$RELEASE_TAG" files/* --repo "$REPO" $PRE \
               --title "MPK249 Visual Editor ${RELEASE_TAG#v}" \
               --notes-file notes.md --generate-notes

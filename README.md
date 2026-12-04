@@ -1,184 +1,204 @@
-# A visual editor for Akai MPK2 series + a collection of command line scripts
-Tested and reversed engineered on Akai MPK249. 
-Usage on other controllers of the MPK2 series is _untested_.
-The /scripts are a collection of command line tools for reading / writing single preset dump files and are mostly for research purpose. 
-End user should use the gui only
+# MPK249 Visual Preset Editor
 
-_Disclaimer:_ Use of this material can possibly void your warranty, corrupt your presets or brick your controller.
+A free, open-source editor for the presets of the **Akai MPK249** controller keyboard, for **Windows** and **Mac** (Apple Silicon and Intel).
 
-## GUI Download & Install
+Click a knob, fader, pad or switch on the drawing of the keyboard, change what it sends, and send the preset back to the keyboard: no more editing presets one parameter at a time on the small display.
 
-Version 2.0 is **one app for Windows and Mac**, built automatically by GitHub Actions from the same source code.
-Download the latest version (direct links to the files of the [latest release](https://github.com/dobemad/MPK249/releases/latest)):
+![The editor](gui-interface.png)
 
-- Windows: [MPK249_Visual_Editor.exe](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor.exe) (no installation, just run it)
-- Mac with Apple Silicon (M1/M2/M3/M4...): [MPK249_Visual_Editor_AppleSilicon.dmg](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor_AppleSilicon.dmg)
-- Mac with Intel processor: [MPK249_Visual_Editor_Intel.dmg](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor_Intel.dmg)
+- Reads presets **straight from the keyboard** (any of the 30 memories, or the preset you are playing right now) and **sends them back**, to a memory or to the active preset only, to try them at once.
+- Edits **every control**: 8 knobs, 8 faders, 8 switches, 16 pads in 4 banks, the DAW buttons, in all 3 control banks.
+- Edits the **preset settings**: keyboard channel, octave and transpose, pitch bend and mod wheel, expression pedal and footswitches, tempo, note repeat and the **arpeggiator** with its 16-step pattern.
+- Edits the **global settings** of the keyboard (pad and keyboard curves, clock, contrast...), reads model and firmware.
+- **Backs up all 30 memories** to files in one click; opens and saves `.syx` files.
+- Built-in **help** (F1) and tooltips on every button and field.
+
+The MPK225 and MPK261 use the same preset format and should work too, but they are **untested**.
+
+> **Disclaimer**: use at your own risk. Writing presets to the keyboard can overwrite your own presets; back them up first (Get > All 30 memories to a folder). This tool is not made or supported by Akai.
+
+## Contents
+
+- [Download](#download)
+- [Install and first start](#install-and-first-start)
+- [Quick start](#quick-start)
+- [How it works: memories and the active preset](#how-it-works-memories-and-the-active-preset)
+- [Get, Edit, Send](#get-edit-send)
+- [Setup: global settings, firmware, MIDI ports](#setup-global-settings-firmware-midi-ports)
+- [Troubleshooting](#troubleshooting)
+- [What's new](#whats-new)
+- [Running from source, tests and builds](#running-from-source-tests-and-builds)
+- [Command-line scripts](#command-line-scripts)
+- [Credits, trademarks](#credits-and-trademarks)
+
+## Download
+
+Get the file for your computer from the [latest release](https://github.com/dobemad/MPK249/releases/latest):
+
+| Computer | File |
+|---|---|
+| Windows 10 / 11 | [MPK249_Visual_Editor.exe](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor.exe) |
+| Mac with Apple Silicon (M1, M2, M3, M4...) | [MPK249_Visual_Editor_AppleSilicon.dmg](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor_AppleSilicon.dmg) |
+| Mac with Intel processor | [MPK249_Visual_Editor_Intel.dmg](https://github.com/dobemad/MPK249/releases/latest/download/MPK249_Visual_Editor_Intel.dmg) |
+
+**Which Mac do I have?** Click the Apple logo > About This Mac. "Chip Apple M..." means Apple Silicon; "Processor ... Intel" means Intel. Both versions run on macOS 12 Monterey and newer.
 
 Older versions are on the [Releases page](https://github.com/dobemad/MPK249/releases).
 
-To know which Mac version you need, click the Apple logo > About This Mac: if it says "Chip Apple M..." use Apple Silicon, if it says "Processor ... Intel" use Intel. Both run on macOS 12 Monterey and newer.
+## Install and first start
 
-The apps are not signed (no paid Apple / Microsoft developer certificate), so the first time you open them you get a security warning:
+The apps are free and **not signed** (signing needs a paid Apple / Microsoft developer account), so the first time your computer shows a security warning. This is expected; you only have to accept it once.
 
-- **Windows**: if SmartScreen says "Windows protected your PC", click "More info" and then "Run anyway".
-- **Mac**: if the app is blocked, click on the Apple logo (top left), System Settings, Privacy and Security, scroll down to the security section and click on "Open" next to the warning (This Mac has prevented mpk249_gui from running).
-- **macOS 12 Monterey**: right-click (or Ctrl-click) the app and choose "Open", then "Open" again in the dialog. Or go to Apple logo > System Preferences > Security & Privacy > General and click "Open Anyway".
+### Windows
 
-If macOS says the app "is damaged and can't be opened", open Terminal and run (adjust the path if you put the app elsewhere):
+1. Download `MPK249_Visual_Editor.exe`. There is nothing to install: put it wherever you like (Desktop, Documents...).
+2. Double-click it. If SmartScreen says **"Windows protected your PC"**, click **More info** and then **Run anyway**.
+3. Connect the MPK249 with USB. The status line at the bottom of the window says when the keyboard is found.
 
-```sh
-xattr -dr com.apple.quarantine /Applications/mpk249_gui.app
-```
+**Close Ableton Live (or any other MIDI program) first**, or turn off the `MIDIIN4 (MPK249)` and `MIDIOUT4 (MPK249)` ports in its MIDI preferences: on Windows a MIDI port can be used by only one program at a time.
 
-## What's new in 2.0
+### Mac (Apple Silicon or Intel)
 
-- One source file for Windows and Mac (`mpk249_gui.py`); the old `mpk249_gui_mac.py` is gone.
-- **The keyboard is found automatically** on both systems (Windows: `MIDIIN4/MIDIOUT4 (MPK249)`, Mac: `MPK249 Remote`), also for MPK225 and MPK261. If it is not found, pick the ports in **Setup > MIDI ports**: your choice is remembered. If you plug the keyboard in after starting the app, it is picked up within a few seconds.
-- **The boxes always stay on the keyboard picture**: the picture and the boxes are drawn on a single canvas with one scale factor, so the window can be resized freely and looks the same on Windows and Mac, at any screen scaling. The positions are in [layout.json](layout.json), in pixels of `keyboard.jpg`.
-- **Align boxes** (Setup menu or F12): if a group of boxes is off on your screen, drag it with the mouse (Shift+drag changes the spacing, arrows nudge it, + / - change the box size) and press S to save. Press R to go back to the original positions.
-- Pads are painted with their **off colour** (fill) and **on colour** (border), and update as soon as you change them.
-- Fixed: "Get from Keyboard" used to send a *write* command (`F0 47 00 24 31 00 01 00 F7`) to the keyboard instead of a dump request. Now it only listens: nothing is sent to the keyboard until you press "Send to Keyboard".
-- "Send to Keyboard" asks for confirmation and tells you which slot (1-30) will be overwritten. Files that are not a single-preset dump are refused.
-- Preset Info: name and number in one dialog.
+1. Download the `.dmg` for your Mac and open it.
+2. Drag **mpk249_gui** into the **Applications** folder.
+3. Open it from Applications. If macOS blocks it:
+   - **macOS 13 Ventura and newer**: open System Settings > **Privacy & Security**, scroll down to the Security section and click **Open Anyway** next to the message about mpk249_gui. Confirm with your password.
+   - **macOS 12 Monterey**: right-click (or Ctrl-click) the app, choose **Open**, then **Open** again in the dialog.
+4. If macOS says the app **"is damaged and can't be opened"**, open Terminal and run:
 
-## Known Bugs
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/mpk249_gui.app
+   ```
 
-~~When using the Preset Info button to change the name and the preset number, the number you type in are 0-29 intead of 1-30.~~
-Fixed: the preset number you type in the Preset Info dialog (1-30) is now the same number shown on the keyboard display.
+On Apple Silicon Macs, keyboards with firmware older than 1.02 need a powered USB hub or Akai's 1.02 firmware update (Setup > Model and firmware tells you which firmware you have).
 
-~~"Get from Keyboard" sends a write command to the keyboard.~~ Fixed in 2.0.
+## Quick start
 
-## GUI Usage
+1. **Back up your presets** (once): Get > **All 30 memories to a folder**. You get `preset_01.syx` ... `preset_30.syx` in a new dated folder.
+2. **Get** a preset: Get > **From memory** > pick 1-30 (or Ctrl+G).
+3. **Edit** it: click a knob, fader, pad or switch on the drawing and change its settings. Use the A/B/C buttons to change the control bank and A/B/C/D for the pad bank. **Settings** holds what belongs to the whole preset (keyboard, pedals, arpeggiator).
+4. **Try** it: Send > **To active preset** (Ctrl+Shift+Enter). The keyboard plays your changes at once, without saving anything.
+5. **Store** it: Send > **To memory** (Ctrl+Enter). The preset is written into its memory slot and stays there after switching off.
+6. Optionally **save** it to a file: File > Save as.
 
-**Help**: the ? button (or F1) opens a guide to every menu and parameter, and resting the mouse on a button or on a field name shows what it does. The same guide is in [docs/HELP.md](docs/HELP.md).
+Rest the mouse on any button or field to see what it does, or press **F1** for the full guide (also in [docs/HELP.md](docs/HELP.md)).
 
-Plug your keyboard and open the app. The line at the bottom says "Keyboard ready" when the MIDI ports are found.
+## How it works: memories and the active preset
 
-The bar follows the work from left to right: **Get** a preset, **Edit** it, **Send** it. Everything else is in the menus: **File**, **Get**, **Edit**, **Send**, **Setup** and **Help** (on the Mac, in the system menu bar). Two words come back everywhere: a **memory** is one of the 30 presets stored on the keyboard, the **active preset** is the one you are playing right now, with its unsaved changes.
+Two words come back everywhere in the app:
 
-**Get** (button or menu):
-- **From memory 1-30** (Ctrl+G opens the list): the app asks the keyboard for that stored preset, nothing to do on the keyboard. It does not need to be the active one.
-- **Active preset** (Ctrl+Shift+G): reads the keyboard's working memory, so it also shows changes not yet saved. Name and controls come from the keyboard; the preset-wide settings (channel, octave, arpeggiator...) come from the last Get or Send of that memory, otherwise defaults are used.
-- **Wait for the keyboard to send** (or **Shift+click** on Get): the original Get. The app only listens (input port only); then on the keyboard go to GLOBAL --> SysEx --> Send Program, pick the preset (not 'All') and push the encoder.
-- **All 30 memories to a folder** (Get menu): saves the 30 stored presets as `preset_01.syx` ... `preset_30.syx` in a new dated folder.
+- A **memory** is one of the 30 presets stored on the keyboard. It stays there when you switch the keyboard off.
+- The **active preset** is the one you are playing now, in the keyboard's working memory, with its unsaved changes. Selecting a preset on the keyboard, or switching it off, reloads the stored version.
 
-**Edit**: click on any knob, fader, switch, pad or DAW button on the picture to edit it, and use the A/B/C and A/B/C/D buttons on the picture to change bank. In the bar, click the name to change name and memory; **Settings** holds the preset-wide settings; **Pads & banks** sets the pad notes, the MIDI channel of a bank, or copies a bank onto another.
+So **Send > To active preset** is for trying things (fast, nothing is overwritten), and **Send > To memory** is for keeping them. To keep something you sent to the active preset from the keyboard itself: PRESET, right cursor button to "Store Program", press the Value dial.
 
-**Send** (button or menu):
-- **To memory** (Ctrl+Enter): the preset is written into the memory shown next to its name, after a confirmation. With **Autoselect after send** ticked (on by default) the keyboard then switches to that memory, so you hear the new version at once. To do it without stepping through another preset, the app first reads which preset is active (input and output port open together for a moment): if the memory is already the active one, its working memory is refreshed instead. If the keyboard does not answer, it steps to the next memory and back as before.
-- **To active preset (not saved)** (Ctrl+Shift+Enter): writes the preset straight into the keyboard's working memory, in less than a second: the active preset changes immediately and nothing is saved. Selecting the preset again on the keyboard, or switching it off, brings back the stored version (to keep it, store it on the keyboard: PRESET, right cursor button to "Store Program", press the Value dial). The preset settings (keyboard, wheels, pedals, tempo, arpeggiator) are sent too, except MIDI to DIN of mod wheel and pitch bend.
+## Get, Edit, Send
 
-Presets saved by early versions of this editor can have a blank end table (the last 24 bytes before F7 are zeros instead of `04 00 00 … 04 00 07`). Get and Open warn about it, and Send > To memory puts the factory table back before sending.
+The bar at the top follows the work from left to right; everything is also in the menus **File, Get, Edit, Send, Setup, Help** (on the Mac, in the system menu bar; shortcuts use Cmd instead of Ctrl).
 
-**File**: Open, Save (back into the file the preset came from), Save as, Quit. On the Mac the shortcuts use Cmd instead of Ctrl.
+### Get
 
-**Setup**: things of the whole keyboard, not of a preset.
-- **Global settings**: pad sensitivity, curve and threshold, keyboard curve, gain and key sensitivity, common channel, clock source, tap average, tempo LED, note display, transport to DIN and contrast. **Apply** changes them until the keyboard is switched off; **Apply and save on keyboard** keeps them.
-- **Model and firmware**: model, firmware version and serial number, read only when you ask. Firmware older than 1.02 gets a warning: on Apple Silicon Macs (M1/M2...) such keyboards work only through a powered USB hub, and Akai's 1.02 update fixes it.
-- **MIDI ports**: pick the ports by hand if the keyboard is not found.
-- **Align boxes** (F12).
+| Menu item | What it does |
+|---|---|
+| **From memory 1-30** (Ctrl+G) | Asks the keyboard for that stored preset. Nothing to do on the keyboard, and the active preset does not change. |
+| **Active preset** (Ctrl+Shift+G) | Reads the keyboard's working memory, so you also get changes not yet stored. |
+| **Wait for the keyboard to send** (or Shift+click on Get) | The app only listens. On the keyboard: GLOBAL > SysEx > Send Program, pick one preset (not "All") and push the encoder. Useful if the other Get modes get no answer. |
+| **All 30 memories to a folder** | Backup of all 30 presets as `.syx` files. |
 
-Get > From memory, Get > Active preset, the backup, Global settings, Model and firmware and the active-preset check of Send with Autoselect open the keyboard's input and output port together, only for the exchange. Send without Autoselect, Send > To active preset and Get > Wait for the keyboard to send use one port only.
+File > **Open** loads a `.syx` file (a single-preset dump; "All" dumps are not supported).
 
-On Windows a MIDI port can be used by one program at a time: if the app says it cannot open the port, close Ableton (or disable `MIDIIN4/MIDIOUT4 (MPK249)` in its MIDI preferences) and try again.
+### Edit
 
-Done!
+- **Controls**: click any knob, fader, switch, pad or DAW button on the drawing. The editor only lets you change the fields that the chosen **Type** uses (a Keystroke switch only uses Key 1 and Key 2, for example); the others are greyed out and left as they are. The **?** button in the editor explains the type and every field.
+- **Name and memory**: click the preset name in the bar.
+- **Settings** (preset settings):
 
-### The actual interface
-![screenshot](https://github.com/dobemad/MPK249/blob/main/gui-interface.png)
+  ![Preset settings](docs/screenshots/preset-settings.png)
 
-### Features:
-Get Presets from Keyboard
+  - *Keyboard*: MIDI channel, octave, transpose, MIDI to DIN, transport type; pitch bend and mod wheel.
+  - *Pedals*: expression pedal, footswitch 1 and 2.
+  - *Tempo & Arp*: tempo, note repeat, arpeggiator (type, range, gate, swing) and its 16-step pattern: click a step to turn it on or off.
 
-Send Presets to Keyboard
+  Fields marked "(?)" sit at their most probable place in the preset but are not yet confirmed on a keyboard.
+- **Pads & banks**: pad notes, the MIDI channel of a whole bank, copy a bank onto another.
 
-Save and load from files
+![Control editor with its help panel](docs/screenshots/control-editor.png)
 
-Set all parameters for pads
+### Send
 
-Set all parameters for knobs
+| Menu item | What it does |
+|---|---|
+| **To memory** (Ctrl+Enter) | Writes the preset into the memory shown next to its name, after a confirmation. With **Autoselect after send** ticked (default) the keyboard then switches to that memory, so you hear it at once. |
+| **To active preset (not saved)** (Ctrl+Shift+Enter) | Writes the preset into the keyboard's working memory in less than a second. Nothing is stored. |
 
-Set all parameters for faders
+File > **Save** writes back into the file the preset came from; **Save as** asks for a new name.
 
-Set all parameters for switches
+## Setup: global settings, firmware, MIDI ports
 
-Set all parameters for the 4 daw buttons
-
-Bulk functions (midi channels, note settings, etc.)
-
-**Preset Settings**: keyboard (channel, octave, transpose, MIDI to DIN), transport type, pitch bend, mod wheel, expression pedal, footswitches 1 and 2, tempo, note repeat, arpeggiator (type, range, gate, swing, pattern). Keyboard split is shown only for the MPK261: an MPK249 ignores it. Fields marked "(?)" sit at their probable place in the preset but are not yet confirmed on a keyboard. They belong to the preset, not to Global: **Send > To active preset** plays them at once without storing anything, **Send > To memory** stores them in the preset memory. Not sent to the active preset: MIDI to DIN of mod wheel and pitch bend (RAM address not certain).
-
-In the control editors, only the fields used by the selected **Type** can be edited (e.g. a Keystroke switch only uses Key 1 and Key 2); the others are greyed out and left unchanged, as in the parameter tables of the MPK249 User Guide.
-
+- **Global settings**: pad sensitivity, curve and threshold, keyboard curve, gain and sensitivity, common channel, clock source, tap average, tempo LED, note display, transport to DIN, contrast. **Apply** changes them until the keyboard is switched off; **Apply and save on keyboard** keeps them.
+- **Model and firmware**: model, firmware version and serial number.
+- **MIDI ports**: the keyboard is found automatically (Windows: `MIDIIN4/MIDIOUT4 (MPK249)`, Mac: `MPK249 Remote`; also MPK225 and MPK261). If yours has other names, pick the ports here: the choice is remembered. A keyboard plugged in after starting the app is picked up within a few seconds.
+- **Align boxes** (F12): fine-tune where the clickable boxes sit on the drawing (drag with the mouse, S saves, R resets).
 
 ## Troubleshooting
 
-Open **Help > Diagnostics and log** in the app: it shows the app and library versions, the MIDI ports, and the last lines of the log.
-**Copy all** puts everything on the clipboard, ready to paste in an issue; **Open log folder** opens the folder with the log file.
-Tick **Detailed log (debug)** to record every MIDI chunk and mouse/redraw event (the choice is remembered).
+| Problem | What to do |
+|---|---|
+| "Keyboard not found" | Check the USB cable, then Setup > MIDI ports. On Windows close Ableton and any other program using `MIDIIN4/MIDIOUT4 (MPK249)`. |
+| "Cannot open the port" (Windows) | Another program is using the port: close it (or disable the port in its MIDI settings) and try again. |
+| Send says OK but the keyboard does not change | Switch the MPK249 off and on again. After an interrupted transfer it can stop applying presets until it is restarted. |
+| Get > From memory gets no answer | Check Setup > MIDI ports, or use Get > Wait for the keyboard to send. |
+| Wait for the keyboard to send waits forever | On the keyboard use GLOBAL > SysEx > Send Program with a single preset number, not All. |
+| Send > To active preset does nothing visible | A preset was selected on the keyboard after the send (that reloads the stored version), or you are on another preset than you think. |
+| Mac: "app is damaged" | Run the `xattr` command from [Install](#mac-apple-silicon-or-intel). |
+| Old presets with a warning about the "end table" | Presets saved by early versions of this editor can have the last 24 bytes blank. Get and Open warn about it, and Send > To memory puts the factory table back. |
 
-The log also records crashes, and if the window stops responding for 8 seconds it writes where the program is stuck.
+**Reporting a problem**: open Help > **Diagnostics and log**, click **Copy all** and paste it into a [GitHub issue](https://github.com/dobemad/MPK249/issues). Tick **Detailed log** before repeating the problem to record every MIDI message. The log folder (Help > Diagnostics > Open log folder) also holds `last_sent.syx` and `last_received.syx`, the last preset sent and received.
+
 Log file: Windows `%APPDATA%\MPK249 Visual Editor\mpk249_editor.log`, Mac `~/Library/Application Support/MPK249 Visual Editor/mpk249_editor.log`.
 
-If **Send** says the preset was sent but the keyboard does not change, turn the MPK249 off and on again.
-After an app crash or an interrupted transfer the keyboard can stop applying incoming presets until it is restarted.
-`last_received.syx` and `last_sent.syx` in the same folder as the log hold the last preset received and sent, to compare them or resend them.
+## What's new
 
-## Running the source code in your own python environment
-If you prefer running the GUI source code in your python environment, instead of using the executables above.
+### 2.1.0
 
-Install Python 3.12 (on Mac use the installer from [python.org](https://www.python.org/downloads/macos/), it includes a working Tk), then:
+- **New menus and one bar**: Get, Edit, Send, plus File, Setup and Help menus, with keyboard shortcuts.
+- **Get from any memory** without touching the keyboard, and **Get > Active preset** with unsaved changes.
+- **Backup of all 30 memories** to a folder in one click.
+- **Preset settings**: keyboard, pitch bend, mod wheel, pedals, tempo, note repeat, arpeggiator with a 16-step pattern editor.
+- **Global settings** and **model / firmware** read from the keyboard.
+- **Send > To memory with Autoselect** switches straight to the new preset, without stepping through another one.
+- Control editors only enable the fields that the chosen Type uses, with a help panel for every type.
+- **Help** window (F1), tooltips everywhere, [docs/HELP.md](docs/HELP.md).
+- The keyboard is drawn as vector graphics (no product photo), new app icon.
+
+### 2.0.0
+
+- One app for Windows and Mac, built automatically; keyboard found automatically; the boxes always stay on the picture at any window size; Align boxes (F12).
+- Fixed: "Get from Keyboard" sent a write command instead of only listening; the preset number in Preset Info is 1-30 as on the display.
+
+## Running from source, tests and builds
+
+Install Python 3.12 (on Mac use the installer from [python.org](https://www.python.org/downloads/macos/), it includes a working Tk; python-rtmidi 1.5.8 has no wheels for newer Pythons), then:
 
 ```sh
 pip install -r requirements.txt
 python mpk249_gui.py
 ```
 
-These files must stay in the same folder: `mpk249_gui.py`, `mpk2_preset.py`, `mpk2_midi.py`, `mpk2_layout.py`, `mpk2_rammap.py`, `mpk2_vector.py`, `mpk2_help.py`, `layout.json`, `keyboard.jpg`.
+Keep these files in the same folder: `mpk249_gui.py`, `mpk2_preset.py`, `mpk2_midi.py`, `mpk2_layout.py`, `mpk2_rammap.py`, `mpk2_device.py`, `mpk2_vector.py`, `mpk2_help.py`, `layout.json`.
 
-Tests: `pip install -r requirements-build.txt` and then `python -m pytest tests`.
+Tests: `pip install -r requirements-build.txt`, then `python -m pytest tests`.
 
-## Building the apps
+**Builds**: GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml)) builds the Windows exe and the two Mac dmg files on every change to the app; the files are in the "Artifacts" section of each run. To build by hand: on Windows `pip install -r requirements-build.txt` then `pyinstaller packaging/mpk249_gui.spec`; on Mac see [macos/build_mac.sh](macos/build_mac.sh).
 
-GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml)) builds the Windows exe and the two Mac dmg files on every change to the app. The files are in the "Artifacts" section of each run.
+**Publishing a new version**:
 
-To publish a new version:
+1. Set `APP_VERSION` in [mpk249_gui.py](mpk249_gui.py) (e.g. `2.1.1`), optionally write the notes in `docs/releases/v2.1.1.md`, and merge into `main`.
+2. Create the tag `v2.1.1`: on GitHub, Releases > Draft a new release > Choose a tag > type `v2.1.1` > Create new tag on publish > Publish. Or from git: `git tag v2.1.1 && git push origin v2.1.1`.
 
-1. Set `APP_VERSION` in [mpk249_gui.py](mpk249_gui.py) (for example `2.0.1`) and merge it into `main`.
-2. Push a tag with the same version: `git tag v2.0.1 && git push origin v2.0.1`.
-   Or on GitHub: Releases > Draft a new release > choose tag `v2.0.1` > Publish.
+The workflow checks that the tag matches `APP_VERSION`, builds the three files and attaches them to the release. A tag with a dash (`v2.2.0-beta1`) becomes a pre-release. The download links above always point to the newest release that is not a pre-release.
 
-The workflow checks that the tag matches `APP_VERSION`, builds the three files and creates the release with the files attached (with a tag pushed by hand) or attaches them to the release you published. A tag with a dash, like `v2.1.0-beta1`, becomes a pre-release. The download links above always point to the newest release that is not a pre-release.
-
-To build by hand: on Windows `pip install -r requirements-build.txt` then `pyinstaller packaging/mpk249_gui.spec`; on Mac see [macos/build_mac.sh](macos/build_mac.sh).
-
-## Usage with other MPK2 series keyboards (untested)
-
-The script is set to identify the keyboard from the sysex data. 
-
-```sh
-def get_model(self):
-        if not self.sysex_data or len(self.sysex_data) <= 3: return "N/A"
-        return {0x24:"MPK249", 0x25:"MPK261", 0x23:"MPK225"}.get(self.sysex_data[3], "Unknown")
-```
-
-The MIDI ports of MPK225, MPK249 and MPK261 are found automatically on Windows and Mac. If yours has different port names, choose them in **Setup > MIDI ports**.
-
-### Works that made this possible:
-These guys are the real heroes:
-
-https://github.com/nsmith-/mpk2
-
-http://practicalusage.com/akai-mpk261-mpk2-series-controlling-the-controller-with-sysex/
-
-http://practicalusage.com/akai-mpk261-one-more-thing/
-
-https://github.com/hypercube-software/Audio-Workshops (protocol notes and memory map of the MPK261: stored-preset request, global settings, identity reply)
-
-https://cdn.inmusicbrands.com/akai/attachments/MPK249/MPK2_Series_Bitwig_Scripts_v1.0.8.zip
-
-## Command-line scripts usage
+## Command-line scripts
 The command line scripts are my first attempt to configure the keyboard. You don't need them if you are using the visual editor.
 I published those if you are interested in developing your own tools or visual gui.
 To use the command line scripts in the scripts folder, you will need to already have a SINGLE preset dump file (.syx)
@@ -217,3 +237,14 @@ Python mpk2_switch_daw_editor.py --import PRESET_FILE.syx --set-switch 1 --type 
 ### Other scripts
 see command line help
 
+## Credits and trademarks
+
+These projects and notes made this editor possible:
+
+- https://github.com/nsmith-/mpk2
+- http://practicalusage.com/akai-mpk261-mpk2-series-controlling-the-controller-with-sysex/
+- http://practicalusage.com/akai-mpk261-one-more-thing/
+- https://github.com/hypercube-software/Audio-Workshops (protocol notes and memory map of the MPK261: stored-preset request, global settings, identity reply)
+- https://cdn.inmusicbrands.com/akai/attachments/MPK249/MPK2_Series_Bitwig_Scripts_v1.0.8.zip
+
+This is an independent community project, not affiliated with or endorsed by Akai Professional or inMusic. Akai, MPK and MPK249 are trademarks of inMusic Brands; Ableton and Live are trademarks of Ableton AG. The names are used only to say what the software works with. The SysEx commands were found by testing a keyboard we own, for interoperability; no Akai firmware or software is included, and the app draws the keyboard as vector graphics, without Akai photos or logos.
