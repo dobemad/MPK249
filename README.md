@@ -67,7 +67,7 @@ The bar follows the work from left to right: **Get** a preset, **Edit** it, **Se
 
 **Send** (button or menu):
 - **To memory** (Ctrl+Enter): the preset is written into the memory shown next to its name, after a confirmation. With **Autoselect after send** ticked (on by default) the keyboard then switches to that memory, so you hear the new version at once.
-- **To active preset (not saved)** (Ctrl+Shift+Enter): writes the preset straight into the keyboard's working memory, in less than a second: the active preset changes immediately and nothing is saved. Selecting the preset again on the keyboard, or switching it off, brings back the stored version (to keep it, store it on the keyboard: PRESET, right cursor button to "Store Program", press the Value dial). The preset-wide settings stay those of the active preset.
+- **To active preset (not saved)** (Ctrl+Shift+Enter): writes the preset straight into the keyboard's working memory, in less than a second: the active preset changes immediately and nothing is saved. Selecting the preset again on the keyboard, or switching it off, brings back the stored version (to keep it, store it on the keyboard: PRESET, right cursor button to "Store Program", press the Value dial). The preset settings (keyboard, wheels, pedals, tempo, arpeggiator) are sent too, except MIDI to DIN of mod wheel and pitch bend.
 
 Presets saved by early versions of this editor can have a blank end table (the last 24 bytes before F7 are zeros instead of `04 00 00 … 04 00 07`). Get and Open warn about it, and Send > To memory puts the factory table back before sending.
 
@@ -107,7 +107,7 @@ Set all parameters for the 4 daw buttons
 
 Bulk functions (midi channels, note settings, etc.)
 
-**Preset Settings**: keyboard (channel, octave, transpose, MIDI to DIN), transport type, pitch bend, mod wheel, expression pedal, footswitches 1 and 2, tempo, note repeat, arpeggiator (type, range, gate, swing, pattern). Keyboard split is shown only for the MPK261: an MPK249 ignores it. Fields marked "(?)" sit at their probable place in the preset but are not yet confirmed on a keyboard. These settings reach the keyboard with **Send > To memory** (Send > To active preset only sends the controls).
+**Preset Settings**: keyboard (channel, octave, transpose, MIDI to DIN), transport type, pitch bend, mod wheel, expression pedal, footswitches 1 and 2, tempo, note repeat, arpeggiator (type, range, gate, swing, pattern). Keyboard split is shown only for the MPK261: an MPK249 ignores it. Fields marked "(?)" sit at their probable place in the preset but are not yet confirmed on a keyboard. They belong to the preset, not to Global: **Send > To active preset** plays them at once without storing anything, **Send > To memory** stores them in the preset memory. Not sent to the active preset: MIDI to DIN of mod wheel and pitch bend (RAM address not certain).
 
 In the control editors, only the fields used by the selected **Type** can be edited (e.g. a Keystroke switch only uses Key 1 and Key 2); the others are greyed out and left unchanged, as in the parameter tables of the MPK249 User Guide.
 
