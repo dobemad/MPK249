@@ -74,3 +74,11 @@ def test_split_only_for_mpk261():
     p.set_settings(split="On", split_1="B")
     s = p.get_settings()
     assert s["split"] == "On" and s["split_1"] == "B"
+
+
+def test_modes_from_the_mpk261_map():
+    s = preset().get_settings()
+    assert s["kb_aftertouch"] == "Channel" and s["nr_mode"] == "Toggle"
+    assert s["fs1_mode"] == "Momentary" and s["fs2_mode"] == "Momentary"
+    p = preset(); p.set_settings(kb_aftertouch="Off", fs2_mode="Toggle")
+    assert p.sysex_data[0x1F] == 0 and p.sysex_data[0x3A] == 1

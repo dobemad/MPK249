@@ -228,7 +228,10 @@ class MPK2Preset:
 # parameter lists of the Akai MPK249 User Guide (pp. 11, 19-22, 39-40) and nsmith-/mpk2.
 # Fields marked verify=True are the probable byte but have not been confirmed on a
 # keyboard yet: the editor shows them with a "?". Arp type and range were confirmed on an
-# MPK249 on 4 Dec 2026 (Arp Type Down -> 0x5DE = 2, Range 3 -> 0x5E0 = 3).
+# MPK249 on 4 Dec 2026 (Arp Type Down -> 0x5DE = 2, Range 3 -> 0x5E0 = 3). Note repeat mode,
+# footswitch modes, arp pattern and split switch match the MPK261 memory map published in
+# hypercube-software/Audio-Workshops (MPK2 presets share one layout); only the bit order of
+# the arp steps (4 steps in the low bits of each byte) is not proven there.
 TIME_DIVISIONS = ["1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T"]
 ARP_TYPES = ["Up", "Up Double", "Down", "Down Double", "Inclusive", "Inclusive Double", "Exclusive",
              "Exclusive Double", "Random", "Random Double", "Chord"]
@@ -247,7 +250,7 @@ def _footswitch(n, base):
         _field(f"fs{n}_type", "Type", base, "choice", options=FOOTSWITCH_TYPES),
         _field(f"fs{n}_channel", "MIDI channel", base + 1, "channel"),
         _field(f"fs{n}_cc", "CC", base + 2, "int", lo=0, hi=127, only={f"fs{n}_type": ["MIDI CC"]}),
-        _field(f"fs{n}_mode", "Mode", base + 3, "choice", options=["Momentary", "Toggle"], verify=True),
+        _field(f"fs{n}_mode", "Mode", base + 3, "choice", options=["Momentary", "Toggle"]),
         _field(f"fs{n}_midi_to_din", "MIDI to DIN", base + 5, "onoff"),
     ]
 
@@ -259,6 +262,9 @@ SETTINGS = [
         _field("kb_octave", "Octave", 0x1E, "signed", lo=-3, hi=3, bias=4),
         _field("kb_transpose", "Transpose", 0x22, "signed", lo=-36, hi=36, bias=36),
         _field("kb_midi_to_din", "MIDI to DIN", 0x21, "onoff"),
+        # 0x1F per the MPK261 memory map (1 = Channel in all 30 factory presets). An MPK249
+        # test on 3 Dec 2026 did not see this byte move with Aftertouch Off: still to confirm.
+        _field("kb_aftertouch", "Aftertouch", 0x1F, "choice", options=["Off", "Channel"], verify=True),
         _field("transport", "Transport", 0x23, "choice", options=TRANSPORT_TYPES),
     ]),
     ("Pitch bend", [
@@ -284,7 +290,7 @@ SETTINGS = [
     ("Tempo & Note Repeat", [
         _field("tempo", "Tempo (BPM)", 0x11, "tempo", lo=30, hi=300),
         _field("time_division", "Time division", 0x14, "choice", options=TIME_DIVISIONS),
-        _field("nr_mode", "Note repeat mode", 0x15, "choice", options=["Momentary", "Toggle"], verify=True),
+        _field("nr_mode", "Note repeat mode", 0x15, "choice", options=["Momentary", "Toggle"]),
     ]),
     ("Arpeggiator", [
         _field("arp_type", "Type", 0x5DE, "choice", options=ARP_TYPES),
@@ -298,7 +304,7 @@ SETTINGS = [
         _field("arp_steps", "Pattern steps", 0x5E5, "steps", only={"arp_pattern": ["On"]}, verify=True),
     ]),
     ("Keyboard split", [
-        _field("split", "Split", 0x5F7, "onoff", verify=True),
+        _field("split", "Split", 0x5F7, "onoff"),
         _field("split_note", "Split note", 0x5F8, "note", only={"split": ["On"]}),
         _field("split_b_channel", "Zone B channel", 0x5F9, "channel", only={"split": ["On"]}),
     ] + [_field(f"split_{i}", t, 0x5E9 + i, "zone", only={"split": ["On"]}) for i, t in enumerate(SPLIT_TARGETS)]),
