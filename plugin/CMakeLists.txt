@@ -49,7 +49,7 @@ target_sources(MPK249Layouts PRIVATE Source/PluginProcessor.cpp Source/PluginEdi
                Source/PresetEditor.cpp)
 
 # Templates for "New layout" in the editor (BinaryData::LiveSuit_MPK249MX_syx ...).
-juce_add_binary_data(MPKTemplates SOURCES templates/LiveSuit_MPK249MX.syx templates/LiveLite.syx)
+juce_add_binary_data(MPKTemplates SOURCES templates/LiveSuit_MPK249MX.syx templates/Generic.syx)
 set_target_properties(MPKTemplates PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_definitions(MPK249Layouts PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0

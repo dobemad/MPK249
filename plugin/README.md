@@ -43,7 +43,7 @@ Pick a live layout, click a pad, knob, fader, switch or DAW button on the drawin
 its fields (type, channel, CC, note, colours, mode...). A-D change the pad bank, A-C the
 control bank. With **Keyboard follows the edits** each change goes to the keyboard at once:
 only the changed byte, so it is instant. **New layout** starts from a template (Ableton +
-MPK249MX script, or the LiveLite factory preset) or copies the current layout;
+MPK249MX script, or Generic, a plain MIDI CC layout) or copies the current layout;
 **Save as .syx** writes a preset file for the editor app or a keyboard slot. Stored presets
 can't be edited (the plugin has no copy of them). The **Help** tab explains every option and
 lists the CCs the MPK249MX script uses.
@@ -137,4 +137,9 @@ inMusic Brands; Ableton and Live of Ableton AG; VST is a registered trademark of
 Media Technologies GmbH; Audio Units of Apple Inc. The names are used only to say what the
 software works with. The SysEx commands were found by testing a keyboard we own, for
 interoperability; no Akai firmware or software is included.
+
+The Ableton Remote Script in `ableton/MPK249MX` is based on the MPK261MX script by
+[maxcloutier13](https://github.com/maxcloutier13/AbletonLive10_MPK261_MIDIRemoteScript)
+and was much modified for the MPK249. The app and the plugin draw the keyboard as
+vector graphics: no Akai photos or logos are used.
 

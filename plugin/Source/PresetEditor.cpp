@@ -404,13 +404,13 @@ void PresetEditorPanel::newFromTemplate()
 {
     juce::PopupMenu m;
     m.addItem (1, "Ableton + MPK249MX script (LiveSuit: transport, mixer, device)");
-    m.addItem (2, "LiveLite (factory preset, not tied to the script)");
+    m.addItem (2, "Generic (plain MIDI CC layout, not tied to the script)");
     if (! dump.empty()) m.addItem (3, "Copy of this layout");
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (newButton), [this] (int choice) {
         mpk::Bytes d;
         juce::String label;
         if (choice == 1) { d.assign ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx, (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize); label = "MPK249MX layout"; }
-        else if (choice == 2) { d.assign ((const uint8_t*) BinaryData::LiveLite_syx, (const uint8_t*) BinaryData::LiveLite_syx + BinaryData::LiveLite_syxSize); label = "LiveLite layout"; }
+        else if (choice == 2) { d.assign ((const uint8_t*) BinaryData::Generic_syx, (const uint8_t*) BinaryData::Generic_syx + BinaryData::Generic_syxSize); label = "Generic layout"; }
         else if (choice == 3) { d = dump; label = layouts.getReference (current - 1).label + " copy"; }
         else return;
         const int index = proc.addLayoutFromDump (label, d);

@@ -22,7 +22,6 @@ on:
     paths:
       - '*.py'
       - 'layout.json'
-      - 'keyboard.jpg'
       - 'requirements*.txt'
       - 'packaging/**'
       - 'macos/**'
@@ -34,7 +33,6 @@ on:
     paths:
       - '*.py'
       - 'layout.json'
-      - 'keyboard.jpg'
       - 'requirements*.txt'
       - 'packaging/**'
       - 'macos/**'

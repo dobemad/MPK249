@@ -1,5 +1,5 @@
 # File: mpk2_vector.py
-"""Vector drawing of the MPK249, used instead of the photo.
+"""Vector drawing of the MPK249 (the app shows no photo of the product).
 
 Every shape is given in pixels of the original keyboard picture (the same
 coordinates as layout.json), so the GUI draws it with the same single scale

@@ -35,7 +35,7 @@ xattr -dr com.apple.quarantine /Applications/mpk249_gui.app
 
 - One source file for Windows and Mac (`mpk249_gui.py`); the old `mpk249_gui_mac.py` is gone.
 - **The keyboard is found automatically** on both systems (Windows: `MIDIIN4/MIDIOUT4 (MPK249)`, Mac: `MPK249 Remote`), also for MPK225 and MPK261. If it is not found, pick the ports in **MIDI Ports...**: your choice is remembered. If you plug the keyboard in after starting the app, it is picked up within a few seconds.
-- **The boxes always stay on the keyboard picture**: the picture and the boxes are drawn on a single canvas with one scale factor, so the window can be resized freely and looks the same on Windows and Mac, at any screen scaling. The positions are in [layout.json](layout.json), in pixels of `keyboard.jpg`.
+- **The boxes always stay on the keyboard picture**: the picture and the boxes are drawn on a single canvas with one scale factor, so the window can be resized freely and looks the same on Windows and Mac, at any screen scaling. The positions are in [layout.json](layout.json).
 - **Align boxes** (button or F12): if a group of boxes is off on your screen, drag it with the mouse (Shift+drag changes the spacing, arrows nudge it, + / - change the box size) and press S to save. Press R to go back to the original positions.
 - Pads are painted with their **off colour** (fill) and **on colour** (border), and update as soon as you change them.
 - Fixed: "Get from Keyboard" used to send a *write* command (`F0 47 00 24 31 00 01 00 F7`) to the keyboard instead of a dump request. Now it only listens: nothing is sent to the keyboard until you press "Send to Keyboard".
@@ -135,7 +135,7 @@ pip install -r requirements.txt
 python mpk249_gui.py
 ```
 
-These files must stay in the same folder: `mpk249_gui.py`, `mpk2_preset.py`, `mpk2_midi.py`, `mpk2_layout.py`, `layout.json`, `keyboard.jpg`.
+These files must stay in the same folder: `mpk249_gui.py`, `mpk2_preset.py`, `mpk2_midi.py`, `mpk2_layout.py`, `mpk2_vector.py`, `layout.json`.
 
 Tests: `pip install -r requirements-build.txt` and then `python -m pytest tests`.
 
@@ -229,4 +229,9 @@ inMusic Brands; Ableton and Live of Ableton AG; VST is a registered trademark of
 Media Technologies GmbH; Audio Units of Apple Inc. The names are used only to say what the
 software works with. The SysEx commands were found by testing a keyboard we own, for
 interoperability; no Akai firmware or software is included.
+
+The Ableton Remote Script in `ableton/MPK249MX` is based on the MPK261MX script by
+[maxcloutier13](https://github.com/maxcloutier13/AbletonLive10_MPK261_MIDIRemoteScript)
+and was much modified for the MPK249. The app and the plugin draw the keyboard as
+vector graphics: no Akai photos or logos are used.
 

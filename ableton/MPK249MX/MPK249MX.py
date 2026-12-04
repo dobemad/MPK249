@@ -1,5 +1,8 @@
 # Custom script for the Akai MPK249 in AbletonLive
 # HYBRID v7 (Live 11) + LOOP functionality + Navigation - REFACTORED
+# Based on the MPK261MX script by maxcloutier13
+# (https://github.com/maxcloutier13/AbletonLive10_MPK261_MIDIRemoteScript), much modified
+# for the MPK249 by dobemad.
 # + Layout follow: selecting a track that holds the "MPK249 Layouts" plugin puts its layout on the keyboard
 # + Parameter display: the name and value of the parameter you turn are shown in Live's status bar
 #   and sent to the "MPK249 Layouts" plugin, which writes them on the keyboard's screen
