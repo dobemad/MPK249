@@ -970,15 +970,45 @@ class MPK249MX(ControlSurface):
     def _mx_on_preset_knob(self, value):
         # Only remember the direction: the step runs at the next display tick. A browser lookup
         # can take a while, and running one per knob message queued minutes of work (Live froze).
+        # Turning only moves through the names (on the screen and in Live's status bar); the
+        # preset loads once the knob rests, like browsing on Push: no load per click.
         steps = self._mx_knob_steps('preset', value)
         if steps:
-            self._mx_preset_pending = 1 if steps > 0 else -1
-            self._mx_preset_variations = False   # the knob always browses presets
+            self._mx_preset_browse = getattr(self, '_mx_preset_browse', 0) + (1 if steps > 0 else -1)
+            self._mx_preset_browse_time = time.time()
+            self._mx_preset_preview_due = True
+
+    PRESET_REST = 0.6   # seconds without turning before the preset loads
 
     def _mx_run_pending_preset(self):
         step, self._mx_preset_pending = getattr(self, '_mx_preset_pending', 0), 0
         if step:
             self._mx_preset_step(step, getattr(self, '_mx_preset_variations', True))
+        browse = getattr(self, '_mx_preset_browse', 0)
+        if not browse:
+            return
+        if time.time() - self._mx_preset_browse_time >= self.PRESET_REST:
+            self._mx_preset_browse = 0
+            self._mx_preset_step(browse, False)
+        elif self._mx_preset_preview_due:
+            self._mx_preset_preview_due = False
+            self._mx_preset_preview(browse)
+
+    def _mx_preset_preview(self, step):
+        device = self._mx_preset_target()
+        if device is None:
+            return
+        presets = list(getattr(device, 'presets', None) or [])
+        if len(presets) >= 2:
+            name = presets[(device.selected_preset_index + step) % len(presets)]
+        else:
+            found = self._mx_hotswap_folder(device)
+            if not found:
+                return
+            folder, names = found
+            name = names[self._mx_hotswap_index(device.name, names, step)]
+        self.show_message('MPK249MX: > %s (stop turning to load)' % name)
+        self._mx_send_udp(u'MPK249TEXT\t%s' % name)
 
     def _mx_on_grid_page(self, value):
         steps = self._mx_knob_steps('grid page', value)
@@ -1393,7 +1423,14 @@ class MPK249MX(ControlSurface):
                     presets.append(child)
         return presets or None
 
-    def _mx_hotswap_step(self, device, step):
+    @staticmethod
+    def _mx_hotswap_index(name, names, step):
+        if name in names:
+            return (names.index(name) + step) % len(names)
+        return (step - 1) % len(names) if step > 0 else step % len(names)   # not one of them yet: start at an end
+
+    def _mx_hotswap_folder(self, device):
+        """(folder items, names) the device's presets are browsed in, or None."""
         name = device.name
         is_rack = getattr(device, 'can_have_chains', False)
         kind = getattr(device, 'class_display_name', '') or name
@@ -1409,7 +1446,7 @@ class MPK249MX(ControlSurface):
             folder = None
         if folder is None and key in self._mx_preset_missing:
             self.show_message('MPK249MX: no presets found for "%s"' % key)
-            return
+            return None
         if folder is None:
             self.show_message('MPK249MX: looking for the presets of "%s"...' % key)
             folder = self._mx_find_preset_folder(name) if is_rack else self._mx_device_presets(device)
@@ -1419,14 +1456,17 @@ class MPK249MX(ControlSurface):
                 self.show_message('MPK249MX: no presets found for "%s" (save it in the User Library to browse its folder)' % key)
                 self.log_message('MPK249MX preset: no presets for %s' % key)
                 self._mx_preset_missing.add(key)
-                return
+                return None
             self._mx_preset_folder, self._mx_preset_key = folder, key
             self._mx_preset_track = track
-        names = [self._mx_base_name(i.name) for i in folder]
-        if name in names:
-            index = (names.index(name) + step) % len(folder)
-        else:
-            index = 0 if step > 0 else len(folder) - 1   # the device is not one of them yet: start at an end
+        return folder, [self._mx_base_name(i.name) for i in folder]
+
+    def _mx_hotswap_step(self, device, step):
+        found = self._mx_hotswap_folder(device)
+        if not found:
+            return
+        folder, names = found
+        index = self._mx_hotswap_index(device.name, names, step)
         browser = self.application().browser
         try:
             browser.hotswap_target = device
