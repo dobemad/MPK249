@@ -684,7 +684,7 @@ class MPK249MX(ControlSurface):
         if TRACK_MAP:
             self.schedule_message(1, self._mx_arm_selected, track)
         try:
-            self._mx_drum_auto_page(track)
+            self.schedule_message(1, self._mx_drum_auto_page, track)   # no changes inside a listener
         except Exception:
             self.log_message('MPK249MX drums: %s' % traceback.format_exc())
         if self.DRUM_COLOURS:
@@ -886,6 +886,12 @@ class MPK249MX(ControlSurface):
 
     def _mx_drum_auto_page(self, track):
         """On a drum track whose 16 visible pads are all empty: show the first page with sounds."""
+        try:
+            self._mx_drum_auto_page_now(track)
+        except Exception:
+            self.log_message('MPK249MX drums: %s' % traceback.format_exc())
+
+    def _mx_drum_auto_page_now(self, track):
         rack = self._mx_drum_rack(track)
         if rack is None or any(len(p.chains) for p in rack.visible_drum_pads):
             return
