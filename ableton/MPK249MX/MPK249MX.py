@@ -13,12 +13,17 @@
 #   next Live preset of the same browser folder (hot-swap, as on Push); the name goes on the screen
 # + Simple recording (Session view): Loop = Capture MIDI; REC / Enter = record 1/2/4/8 bars
 #   (switch 22) in the first free slot, quantized to 1/16, metronome only while recording
+# + Track-centred map (TRACK_MAP): knobs B = rack macros 9-16, knobs C = selected track, faders B / C =
+#   sends, switches A = select track 1-8 (the selected MIDI track is armed), switches B = mute, switches
+#   17-21 = Undo, Quantize, Duplicate loop, Metronome, Scale on the keys
 
 from __future__ import with_statement
 import Live
 import socket
 import traceback
 import colorsys
+import random
+import time
 from _Framework.ControlSurface import ControlSurface
 from _Framework.Layer import Layer
 from _Framework.InputControlElement import MIDI_CC_TYPE, MIDI_NOTE_TYPE
@@ -42,6 +47,22 @@ LENGTH_CHANNEL = 3
 LENGTH_CC = 37
 RECORD_LENGTHS = (1, 2, 4, 8)   # bars
 SIMPLE_RECORD = True            # False: REC works as before (fire the highlighted slot, then overdub)
+
+# Track-centred map (setup phase 1). False = the old map: faders = volume of tracks 1-24,
+# knobs B/C = pan of tracks 1-16, switches = arm tracks 1-24.
+#   Knobs A   (USB A1): parameters of the selected device (a rack: macros 1-8)
+#   Knobs B   (USB A2): macros 9-16 of the rack (other devices: parameters 9-16)
+#   Knobs C   (USB A3): selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; Live's scale: 5 root, 6 scale; 7 drum page, 8 clip grid page
+#   Faders A / B / C: volume / send A / send B of tracks 1-8
+#   Switches A (USB A2): select track 1-8 (the selected MIDI track is armed: ARM_FOLLOWS_SELECTION);
+#                        press again on the selected track = arm on / off
+#   Switches B (USB A3): mute tracks 1-8
+#   Switches C (USB A4): 17 Undo, 18 Quantize, 19 Duplicate loop, 20 Metronome, 21 Live's Scale mode (and the keys),
+#                        22 recording length, 23 / 24 preset - / +
+TRACK_MAP = True
+ARM_FOLLOWS_SELECTION = True
+SELECT_CHANNEL, MUTE_CHANNEL, FUNCTION_CHANNEL = 1, 2, 3
+FUNCTION_CCS = {32: 'undo', 33: 'quantize', 34: 'duplicate', 35: 'metronome', 36: 'scale'}
 
 # Global variable to track overdub state
 _overdub_flag = 0
@@ -69,7 +90,7 @@ class MPK249MX(ControlSurface):
 
         with self.component_guard():
             midimap = MidiMap()
-            mixer_size = 24
+            mixer_size = 24   # TRACK_MAP: 8
             
             # --- Pulsanti di navigazione ---
             self._UpButton = ButtonElement(False, MIDI_CC_TYPE, 0, 88, name='UpButton')
@@ -92,12 +113,20 @@ class MPK249MX(ControlSurface):
 
             # --- DEFINIZIONE CONTROLLI HARDWARE (Refactored) ---
             encoders = [EncoderElement(MIDI_CC_TYPE, bank + 1, 22 + i, Live.MidiMap.MapMode.relative_two_compliment, name='Encoder_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
-            arm_buttons = [ButtonElement(False, MIDI_CC_TYPE, bank + 1, 32 + i, name='Arm_Button_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
-            arm_buttons[21] = None   # switch 22 = recording length (see LENGTH_CC)
             volume_sliders = [SliderElement(MIDI_CC_TYPE, bank, 12 + i, name='Volume_Slider_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
+            if TRACK_MAP:
+                arm_buttons = [None] * 24
+                mixer_size = 8
+            else:
+                arm_buttons = [ButtonElement(False, MIDI_CC_TYPE, bank + 1, 32 + i, name='Arm_Button_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
+                arm_buttons[21] = None   # switch 22 = recording length (see LENGTH_CC)
 
             # --- INIZIALIZZAZIONE COMPONENTI ---
             drum_rack = DrumRackComponent(name='Drum_Rack', is_enabled=False, layer=Layer(pads=midimap['Drum_Pads']))
+            # Bank A pads in pad order (pad 1 = note 60): on a track without a Drum Rack they play Live's scale.
+            matrix = midimap['Drum_Pads']
+            self._mx_a_pads = sorted([b for b in (matrix.get_button(x, y) for y in range(matrix.height()) for x in range(matrix.width())) if b is not None],
+                                     key=lambda b: b.original_identifier())
             drum_rack.set_enabled(True)
             
             transport = TransportComponent(name='Transport', is_enabled=False, layer=Layer(play_button=midimap['Play'], stop_button=midimap['Stop']))
@@ -130,11 +159,22 @@ class MPK249MX(ControlSurface):
             self._mx_metronome_was = None
 
             # --- ASSEGNAZIONE LAYER AL MIXER (Refactored with a loop) ---
-            for i in range(mixer_size):
-                controls = dict(volume_control=volume_sliders[i], pan_control=encoders[i])
-                if arm_buttons[i] is not None:
-                    controls['arm_button'] = arm_buttons[i]
-                self._mixer.channel_strip(i).layer = Layer(**controls)
+            if TRACK_MAP:
+                # Faders A = volume, faders B = send A, faders C = send B of tracks 1-8.
+                for i in range(mixer_size):
+                    strip = self._mixer.channel_strip(i)
+                    strip.set_volume_control(volume_sliders[i])
+                    strip.set_send_controls((volume_sliders[8 + i], volume_sliders[16 + i]))
+                # Knobs C 1-3 = pan, send A, send B of the selected track.
+                self._mixer.selected_strip().set_pan_control(encoders[8])
+                self._mixer.selected_strip().set_send_controls((encoders[9], encoders[10]))
+                self._mx_setup_track_map(encoders)
+            else:
+                for i in range(mixer_size):
+                    controls = dict(volume_control=volume_sliders[i], pan_control=encoders[i])
+                    if arm_buttons[i] is not None:
+                        controls['arm_button'] = arm_buttons[i]
+                    self._mixer.channel_strip(i).layer = Layer(**controls)
             
             self._mixer.set_enabled(True)
 
@@ -161,6 +201,18 @@ class MPK249MX(ControlSurface):
                     self._mx_grid_buttons.append(button)
         self._mx_grid_sent = None
         self._mx_grid_tick = 0
+
+        # --- SCALE AND CHORD PADS (banks B and C), translated like Push's pads ---
+        self._mx_scale_pads, self._mx_chord_pads = [], []
+        if self.SCRIPT_PADS:
+            with self.component_guard():
+                for i, note in enumerate(self.GRID_NOTES):
+                    self._mx_scale_pads.append(ButtonElement(True, MIDI_NOTE_TYPE, self.SCALE_PAD_CHANNEL, note, name='Scale_Pad_%d' % (17 + i)))
+                    self._mx_chord_pads.append(ButtonElement(True, MIDI_NOTE_TYPE, self.CHORD_PAD_CHANNEL, note, name='Chord_Pad_%d' % (33 + i)))
+        self._mx_pad_colours_sent = None
+        self.schedule_message(3, self._mx_translate_pads)
+        self._mx_drum_sent = None
+        self._mx_drum_error_logged = False
 
     # --- Clip grid (pad bank D) ---
     CLIP_GRID = True
@@ -239,9 +291,160 @@ class MPK249MX(ControlSurface):
 
     def _mx_resend_grid(self):
         self._mx_grid_sent = None          # a layout was sent: put the clip colours back on top
+        self._mx_pad_colours_sent = None
+
+    # --- Scale and chord pads (banks B and C) ---
+    # The keyboard keeps the LiveSuit notes (60-86, ch 3 on bank B, ch 4 on bank C); the script
+    # translates every pad to the note it should play, as Push does: a new scale is instant and
+    # nothing is written into the keyboard's notes. Colours: root / other notes, sevenths purple.
+    SCRIPT_PADS = True
+    SCALE_PAD_CHANNEL, CHORD_PAD_CHANNEL = 2, 3     # USB A3 / A4 in LiveSuit
+    SCALE_PAD_LOW = 36                              # pad 17 = the root from note 36 (C1 in Live) up
+    SCALE_ON_A = True                               # bank A: Drum Rack on drum tracks, Live's scale elsewhere
+    SCALE_A_LOW = 48                                # bank A in the scale: root from note 48 (C2), an octave above bank B
+    TRIAD_ZONE, SEVENTH_ZONE = 96, 108              # the "MPK249 Scala e Accordi" rack's chord zones
+    PAD_ROOT, PAD_SCALE, PAD_SEVENTH, PAD_HIT = 1, 9, 10, 16   # red, blue, purple, grey
+
+    def _mx_live_scale(self):
+        song = self.song()
+        steps = sorted(set(int(i) % 12 for i in list(song.scale_intervals))) or [0]
+        return song.root_note % 12, steps
+
+    def _mx_translate_pads(self):
+        if not self.SCRIPT_PADS or not self._mx_scale_pads:
+            return
+        try:
+            root, steps = self._mx_live_scale()
+            n = len(steps)
+            scale_notes = [min(127, self.SCALE_PAD_LOW + root + 12 * (i // n) + steps[i % n]) for i in range(16)]
+            chord_notes = []
+            for zone in (self.TRIAD_ZONE, self.SEVENTH_ZONE):
+                row = [zone + (root + steps[i % n]) % 12 for i in range(7)]
+                chord_notes += row + [row[0]]          # pad 8 / pad 16 = the root chord again
+            for pad, note in zip(self._mx_scale_pads, scale_notes):
+                pad.set_identifier(note)
+            for pad, note in zip(self._mx_chord_pads, chord_notes):
+                pad.set_identifier(note)
+            self._mx_translate_bank_a(root, steps)
+            self.request_rebuild_midi_map()
+            scale_off = [self.PAD_ROOT if (i % n) == 0 else self.PAD_SCALE for i in range(16)]
+            chord_off = [self.PAD_ROOT if i % 8 in (0, 7) else (self.PAD_SCALE if i < 8 else self.PAD_SEVENTH) for i in range(16)]
+            colours = (tuple(scale_off), tuple(chord_off))
+            if colours != self._mx_pad_colours_sent:
+                self._mx_pad_colours_sent = colours
+                hit = ','.join([str(self.PAD_HIT)] * 16)
+                self._mx_send_udp(u'MPK249PADS\t16\t%s\t%s' % (','.join(str(c) for c in scale_off), hit))
+                self._mx_send_udp(u'MPK249PADS\t32\t%s\t%s' % (','.join(str(c) for c in chord_off), hit))
+        except Exception:
+            self.log_message('MPK249MX scale pads: %s' % traceback.format_exc())
+
+    def _mx_bank_a_scale(self):
+        """True when bank A plays Live's scale: the selected track has no Drum Rack."""
+        track = self.song().view.selected_track
+        return self.SCALE_ON_A and track is not None and self._mx_drum_rack(track) is None
+
+    def _mx_translate_bank_a(self, root, steps):
+        n = len(steps)
+        if self._mx_bank_a_scale():
+            notes = [min(127, self.SCALE_A_LOW + root + 12 * (i // n) + steps[i % n]) for i in range(16)]
+            for pad, note in zip(self._mx_a_pads, notes):
+                pad.set_identifier(note)
+        else:
+            for pad in self._mx_a_pads:
+                pad.use_default_message()   # the Drum Rack's own pad translation plays the pads
+        self.request_rebuild_midi_map()
+
+    def _mx_bank_a_scale_colours(self):
+        root, steps = self._mx_live_scale()
+        n = len(steps)
+        return tuple(self.PAD_ROOT if (i % n) == 0 else self.PAD_SCALE for i in range(16))
+
+    # --- Drum pad colours (pad bank A) ---
+    # On a track with a Drum Rack the 16 pads of bank A take the colour of their sound, read
+    # from the names of the rack's 16 visible pads (the ones bank A plays).
+    DRUM_COLOURS = True
+    DRUM_FIRST_PAD = 0                  # 0-based pad number of pad 1 (bank A)
+    # (colour, words): the first group with a word in the pad's name wins. Codes as in _mx_pad_colour.
+    DRUM_GROUPS = (
+        (8, ('closed hat', 'closedhat', 'closed hh', 'chh', 'ch', 'hhc', 'hh closed', 'hat closed', 'pedal hat', 'phh')),
+        (7, ('open hat', 'openhat', 'open hh', 'ohh', 'oh', 'hho', 'hh open', 'hat open')),
+        (9, ('crash', 'ride', 'china', 'splash', 'cymbal', 'cym', 'bell ride')),
+        (8, ('hat', 'hats', 'hihat', 'hi-hat', 'hi hat', 'hh')),
+        (1, ('kick', 'kik', 'kck', 'bd', 'bass drum', 'bassdrum', '808 kick')),
+        (3, ('clap', 'clp', 'cp', 'snap', 'clapper')),
+        (2, ('snare', 'snr', 'sd', 'rim', 'rimshot', 'rim shot', 'sidestick', 'side stick')),
+        (5, ('tom', 'toms', 'floor tom', 'lt', 'mt', 'ht')),
+        # The odd sounds: one colour each, none shared with the families above.
+        (11, ('cowbell', 'cow bell', 'bell', 'agogo')),
+        (14, ('shaker', 'shake', 'maraca', 'cabasa', 'guiro')),
+        (6, ('conga', 'bongo', 'timbale', 'timbal', 'djembe', 'tabla', 'cuica')),
+        (12, ('tamb', 'tambourine', 'triangle', 'jingle')),
+        (13, ('clave', 'block', 'woodblock', 'stick', 'whistle')),
+        (4, ('perc', 'percussion')),
+    )
+    DRUM_OTHER, DRUM_EMPTY, DRUM_HIT = 10, 0, 16   # other sounds (fx...) purple, empty pads off, grey when hit
+
+    def _mx_drum_rack(self, track):
+        """The Drum Rack on the track (also one level inside an Instrument Rack), or None."""
+        devices = list(getattr(track, 'devices', ()) or ())
+        for device in devices:
+            if getattr(device, 'can_have_drum_pads', False):
+                return device
+        for device in devices:
+            if getattr(device, 'can_have_chains', False):
+                for chain in device.chains:
+                    for inner in chain.devices:
+                        if getattr(inner, 'can_have_drum_pads', False):
+                            return inner
+        return None
+
+    @classmethod
+    def _mx_drum_colour(cls, name):
+        text = u' %s ' % u''.join(c if c.isalnum() or c == '-' else u' ' for c in (name or u'').lower())
+        squashed = text.replace(u' ', u'')
+        for colour, words in cls.DRUM_GROUPS:
+            for word in words:
+                if (u' %s ' % word) in text or (len(word) >= 4 and word.replace(u' ', u'') in squashed):
+                    return colour
+        return cls.DRUM_OTHER
+
+    def _mx_update_drum_colours(self):
+        """Every 100 ms (and on track change): send bank A colours when they change. Leaving a
+        drum track sends 'x' colours: the plugin forgets them and the next layout shows its own."""
+        track = self.song().view.selected_track
+        rack = self._mx_drum_rack(track) if track is not None else None
+        mode = (track, rack is None)
+        if self.SCRIPT_PADS and mode != getattr(self, '_mx_a_mode', None):
+            self._mx_a_mode = mode   # a Drum Rack added or removed: bank A changes role
+            root, steps = self._mx_live_scale()
+            self._mx_translate_bank_a(root, steps)
+        if rack is None and self.SCRIPT_PADS and self._mx_bank_a_scale():
+            colours = ('scale',) + self._mx_bank_a_scale_colours()
+            if colours != self._mx_drum_sent:
+                self._mx_drum_sent = colours
+                self._mx_send_udp(u'MPK249PADS\t%d\t%s\t%s' % (self.DRUM_FIRST_PAD, ','.join(str(c) for c in colours[1:]),
+                                                                ','.join([str(self.PAD_HIT)] * 16)))
+            return
+        if rack is None:
+            if self._mx_drum_sent not in (None, 'clear'):
+                self._mx_drum_sent = 'clear'
+                self._mx_send_udp(u'MPK249PADS\t%d\t%s\t%s' % (self.DRUM_FIRST_PAD, ','.join(['x'] * 16), ','.join(['x'] * 16)))
+            return
+        pads = list(rack.visible_drum_pads)[:16]
+        off = []
+        for pad in pads:
+            off.append(self._mx_drum_colour(pad.name) if len(pad.chains) else self.DRUM_EMPTY)
+        off += [self.DRUM_EMPTY] * (16 - len(off))
+        if tuple(off) != self._mx_drum_sent:
+            self._mx_drum_sent = tuple(off)
+            self.log_message('MPK249MX drum colours on %s: %s' % (track.name, ', '.join(
+                u'%s=%d' % (p.name, c) for p, c in zip(pads, off) if len(p.chains))))
+            self._mx_send_udp(u'MPK249PADS\t%d\t%s\t%s' % (self.DRUM_FIRST_PAD, ','.join(str(c) for c in off),
+                                                            ','.join(str(self.DRUM_HIT) for c in off)))
 
     # --- Parameter display ---
     DISPLAY_PORT = 47249   # UDP port on this computer where the MPK249 Layouts plugin listens
+    SECOND_PORT = 47252    # the other plugin file (Layouts and Layouts FX in the same set): it keeps the state
 
     def update_display(self):
         super(MPK249MX, self).update_display()
@@ -256,12 +459,25 @@ class MPK249MX(ControlSurface):
         except Exception:
             pass
         try:
+            self._mx_watch_scale()
+        except Exception as e:
+            if not getattr(self, '_mx_scale_error_logged', False):
+                self._mx_scale_error_logged = True
+                self.log_message('MPK249MX scale: %s' % traceback.format_exc())
+        try:
             if self.CLIP_GRID:
                 self._mx_update_grid_colours()
         except Exception as e:
             if not self._mx_grid_error_logged:
                 self._mx_grid_error_logged = True
                 self.log_message('MPK249MX clip grid: %s' % traceback.format_exc())
+        try:
+            if self.DRUM_COLOURS:
+                self._mx_update_drum_colours()
+        except Exception as e:
+            if not self._mx_drum_error_logged:
+                self._mx_drum_error_logged = True
+                self.log_message('MPK249MX drum colours: %s' % traceback.format_exc())
 
     def _mx_watch_parameters(self):
         moved = None
@@ -314,7 +530,12 @@ class MPK249MX(ControlSurface):
         try:
             if self._mx_socket is None:
                 self._mx_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self._mx_socket.sendto(text.encode('utf-8'), ('127.0.0.1', self.DISPLAY_PORT))
+            data = text.encode('utf-8')
+            for port in (self.DISPLAY_PORT, self.SECOND_PORT):
+                try:
+                    self._mx_socket.sendto(data, ('127.0.0.1', port))
+                except socket.error:
+                    pass   # Windows may report the other port as unreachable: ignore
         except Exception as e:
             if not self._mx_error_logged:
                 self._mx_error_logged = True
@@ -414,6 +635,40 @@ class MPK249MX(ControlSurface):
                     for inner in self._all_devices(chain.devices):
                         yield inner
 
+    # --- Track -> layout link (master plugin) ---
+    # Every track gets a hidden id saved in the Live Set (Track.set_data): it stays the same when
+    # the track is renamed or moved. On selection the script sends "MPK249TRACK\t<id>\t<name>\t<own>\t<copy of>"
+    # and an MPK249 Layouts set as master sends the layout assigned to that id (own = 1: the track
+    # has its own MPK249 Layouts, which wins). A duplicated track carries the same id: it gets a
+    # new one, and "copy of" lets the master copy the assignment.
+    TRACK_ID_KEY = 'mpk249_track_id'
+
+    def _mx_track_id(self, track):
+        """(id, id it was copied from or '')."""
+        try:
+            current = track.get_data(self.TRACK_ID_KEY, '') or ''
+        except Exception as e:
+            if not getattr(self, '_mx_track_data_logged', False):
+                self._mx_track_data_logged = True
+                self.log_message('MPK249MX track link: Track.get_data not available (%s), using names' % e)
+            return '', ''
+        copy_of = ''
+        if current:
+            for other in self.song().tracks:
+                if other != track and other.get_data(self.TRACK_ID_KEY, '') == current:   # Live objects: compare with ==, not is
+                    copy_of, current = current, ''   # a duplicate: this track gets its own id
+                    break
+        if not current:
+            current = 'T%08x%04x' % (int(time.time()) & 0xFFFFFFFF, random.getrandbits(16))
+            track.set_data(self.TRACK_ID_KEY, current)
+            self.log_message('MPK249MX track link: new id %s for %s%s' % (current, track.name, (' (copy of %s)' % copy_of) if copy_of else ''))
+        return current, copy_of
+
+    def _mx_send_track(self, track, own):
+        track_id, copy_of = self._mx_track_id(track)
+        name = track.name.replace('\t', ' ')
+        self._mx_send_udp(u'MPK249TRACK\t%s\t%s\t%d\t%s' % (track_id, name, 1 if own else 0, copy_of))
+
     def _layouts_send_parameter(self, track):
         for device in self._all_devices(track.devices):
             label = (device.class_name + ' ' + device.class_display_name + ' ' + device.name).upper()
@@ -432,14 +687,31 @@ class MPK249MX(ControlSurface):
         track = self.song().view.selected_track
         if track is None:
             return
+        if TRACK_MAP:
+            self.schedule_message(1, self._mx_arm_selected, track)
+        try:
+            self.schedule_message(1, self._mx_drum_auto_page, track)   # no changes inside a listener
+        except Exception:
+            self.log_message('MPK249MX drums: %s' % traceback.format_exc())
+        if self.DRUM_COLOURS:
+            try:
+                self._mx_update_drum_colours()   # before the layout: the plugin must know first
+            except Exception:
+                pass
         parameter = self._layouts_send_parameter(track)
+        try:
+            self._mx_send_track(track, own=bool(parameter))
+        except Exception as e:
+            self.log_message('MPK249MX track link: %s' % traceback.format_exc())
         if parameter is False:
             return
         if parameter is None:
+            self._mx_send_scale()   # a master plugin may send this track's layout, in Live's scale
             names = ', '.join('%s/%s/%s' % (d.class_name, d.class_display_name, d.name) for d in track.devices)
             self.show_message('MPK249MX: track %s, no MPK249 Layouts [%s]' % (track.name, names))
             self.log_message('MPK249MX layout follow: no MPK249 Layouts on %s [%s]' % (track.name, names))
             return
+        self._mx_send_scale()   # the plugin puts the pads in Live's scale with this layout
         self.show_message('MPK249MX: sending layout of track %s' % track.name)
         self.log_message('MPK249MX layout follow: Send now on %s' % track.name)
         # Live does not allow changes from inside a listener: do it on the next tick.
@@ -463,6 +735,351 @@ class MPK249MX(ControlSurface):
         except Exception:
             pass
 
+    # --- TRACK MAP (setup phase 1) ----------------------------------------------
+    def _mx_setup_track_map(self, encoders):
+        self._mx_macro_knobs = encoders[0:8]          # knobs B: macros 9-16
+        self._mx_groove_knob = encoders[11]            # knob C4: groove amount
+        self._mx_groove_knob.add_value_listener(self._mx_on_groove)
+        self._mx_root_knob, self._mx_scale_knob = encoders[12], encoders[13]   # knobs C5 / C6
+        self._mx_root_knob.add_value_listener(self._mx_on_root)
+        self._mx_scale_knob.add_value_listener(self._mx_on_scale_name)
+        # Knob C7: Drum Rack pages (bank A), like Push's touch strip. Knob C8: previous / next preset
+        # of the instrument, like switches 23 / 24. The clip grid (bank D) moves with the arrows.
+        self._mx_drum_page_knob, self._mx_grid_page_knob = encoders[14], encoders[15]
+        self._mx_drum_page_knob.add_value_listener(self._mx_on_drum_page)
+        self._mx_grid_page_knob.add_value_listener(self._mx_on_preset_knob)
+        self._mx_knob_sum = {}
+        self._mx_select_buttons = [ButtonElement(False, MIDI_CC_TYPE, SELECT_CHANNEL, 32 + i, name='Select_%d' % (i + 1)) for i in range(8)]
+        self._mx_mute_buttons = [ButtonElement(True, MIDI_CC_TYPE, MUTE_CHANNEL, 32 + i, name='Mute_%d' % (i + 1)) for i in range(8)]
+        for button in self._mx_select_buttons:
+            button.add_value_listener(self._mx_on_select, identify_sender=True)
+        for button in self._mx_mute_buttons:
+            button.add_value_listener(self._mx_on_mute, identify_sender=True)
+        self._mx_function_buttons = {}
+        for cc, action in FUNCTION_CCS.items():
+            button = ButtonElement(True, MIDI_CC_TYPE, FUNCTION_CHANNEL, cc, name='Function_' + action)
+            button.add_value_listener(getattr(self, '_mx_fn_' + action))
+            self._mx_function_buttons[action] = button
+        self._mx_auto_armed = set()
+        self.song().add_appointed_device_listener(self._mx_on_device_changed)
+        self.schedule_message(2, self._mx_on_device_changed)
+
+    def _mx_on_device_changed(self):
+        # Knobs B follow the selected device: macros 9-16 of a rack (parameter 0 is "Device On").
+        try:
+            device = self.song().appointed_device
+            parameters = list(device.parameters)[9:17] if device is not None else []
+            for i, knob in enumerate(self._mx_macro_knobs):
+                knob.release_parameter()
+                if i < len(parameters):
+                    knob.connect_to(parameters[i])
+        except Exception:
+            self.log_message('MPK249MX knobs B: %s' % traceback.format_exc())
+
+    def _mx_on_groove(self, value):
+        # Relative knob (two's complement): 1-63 up, 65-127 down.
+        step = value if value < 64 else value - 128
+        song = self.song()
+        song.groove_amount = max(0.0, min(1.3, song.groove_amount + step * 0.01))
+        percent = int(round(song.groove_amount * 100))
+        self._mx_say('Groove amount %d%%' % percent, 'Groov%3d' % percent)
+
+    NOTE_NAMES = ('C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B')
+    SCALES = ('Major', 'Minor', 'Dorian', 'Mixolydian', 'Lydian', 'Phrygian', 'Locrian',
+              'Harmonic Minor', 'Melodic Minor', 'Major Pentatonic', 'Minor Pentatonic', 'Minor Blues')
+    KNOB_STEP = 6   # relative ticks for one step of root / scale
+
+    def _mx_knob_steps(self, key, value):
+        # Relative knob -> whole steps, so one click of the knob does not jump a whole scale.
+        total = self._mx_knob_sum.get(key, 0) + (value if value < 64 else value - 128)
+        steps = int(total / self.KNOB_STEP)
+        self._mx_knob_sum[key] = total - steps * self.KNOB_STEP
+        return steps
+
+    def _mx_show_scale(self):
+        song = self.song()
+        root = self.NOTE_NAMES[song.root_note % 12]
+        self._mx_say('Scale: %s %s' % (root, song.scale_name), '%s %s' % (root, song.scale_name))
+        self._mx_scale_to_devices()
+
+    def _mx_scale_to_devices(self):
+        # Live's Scale MIDI effects on the selected track: with "Use Current Scale" on they follow
+        # Live's scale by themselves; their own Base (root) is set too, for the ones without it.
+        track = self.song().view.selected_track
+        if track is None:
+            return
+        for device in self._all_devices(track.devices):
+            if device.class_name != 'MidiScale':
+                continue
+            names = [p.name for p in device.parameters]
+            if not getattr(self, '_mx_scale_params_logged', False):
+                self._mx_scale_params_logged = True
+                self.log_message('MPK249MX scale device parameters: %s' % ', '.join(names))
+            for parameter in device.parameters:
+                lname = parameter.name.strip().lower()
+                if 'current scale' in lname or lname in ('scale mode', 'use scale'):
+                    try:
+                        if parameter.value != parameter.max:
+                            parameter.value = parameter.max   # "Use Current Scale" on: follows Live's scale
+                    except Exception:
+                        self.log_message('MPK249MX scale device: %s' % traceback.format_exc())
+                if lname in ('base', 'root', 'root note'):
+                    try:
+                        if parameter.is_quantized and len(parameter.value_items) >= 12:
+                            parameter.value = self.song().root_note % 12
+                    except Exception:
+                        self.log_message('MPK249MX scale device: %s' % traceback.format_exc())
+
+    def _mx_on_root(self, value):
+        steps = self._mx_knob_steps('root', value)
+        if steps:
+            song = self.song()
+            song.root_note = (song.root_note + steps) % 12
+            song.scale_mode = True
+            self._mx_show_scale()
+
+    def _mx_on_scale_name(self, value):
+        steps = self._mx_knob_steps('scale', value)
+        if not steps:
+            return
+        song = self.song()
+        names = list(self.SCALES)
+        index = names.index(song.scale_name) if song.scale_name in names else -1
+        for _ in range(len(names)):
+            index = (index + (1 if steps > 0 else -1)) % len(names)
+            try:
+                song.scale_name = names[index]
+                break
+            except Exception:
+                self.log_message('MPK249MX scale: Live does not know the scale %r' % names[index])
+        song.scale_mode = True
+        self._mx_show_scale()
+
+    # --- Pages: knob C7 = Drum Rack pads (knob C8 = presets; the clip grid moves with the arrows) ---
+    DRUM_ROWS = 32          # a Drum Rack has 128 pads = 32 rows of 4; 4 rows are visible
+
+    def _mx_drum_page_name(self, rack):
+        row = rack.view.drum_pads_scroll_position
+        low = row * 4
+        return '%s%d-%s%d' % (self.NOTE_NAMES[low % 12], low // 12 - 2, self.NOTE_NAMES[(low + 15) % 12], (low + 15) // 12 - 2)
+
+    def _mx_on_drum_page(self, value):
+        steps = self._mx_knob_steps('drum page', value)
+        if not steps:
+            return
+        track = self.song().view.selected_track
+        rack = self._mx_drum_rack(track) if track is not None else None
+        if rack is None:
+            self._mx_say('no Drum Rack on this track', 'NoDrums')
+            return
+        view = rack.view
+        view.drum_pads_scroll_position = self._mx_drum_page_step(view.drum_pads_scroll_position, steps)
+        name = self._mx_drum_page_name(rack)
+        self._mx_say('Drum pads %s' % name, name)
+
+    # Pages of 16 pads aligned to C1 (note 36, Live's default), plus the two ends of the rack:
+    # turning past an end and back always lands on the same blocks again.
+    DRUM_PAGES = sorted(set([0, DRUM_ROWS - 4] + list(range(1, DRUM_ROWS - 4, 4))))
+
+    def _mx_drum_page_step(self, row, steps):
+        pages = self.DRUM_PAGES
+        for _ in range(abs(steps)):
+            if steps > 0:
+                row = next((p for p in pages if p > row), row)
+            else:
+                row = next((p for p in reversed(pages) if p < row), row)
+        return row
+
+    def _mx_drum_auto_page(self, track):
+        """On a drum track whose 16 visible pads are all empty: show the first page with sounds."""
+        try:
+            self._mx_drum_auto_page_now(track)
+        except Exception:
+            self.log_message('MPK249MX drums: %s' % traceback.format_exc())
+
+    def _mx_drum_auto_page_now(self, track):
+        rack = self._mx_drum_rack(track)
+        if rack is None or any(len(p.chains) for p in rack.visible_drum_pads):
+            return
+        pads = list(rack.drum_pads)
+        for index, pad in enumerate(pads):
+            if len(pad.chains):
+                row = max(p for p in self.DRUM_PAGES if p <= index // 4)   # the page that shows this pad
+                rack.view.drum_pads_scroll_position = row
+                self.log_message('MPK249MX drums: %s shows pads from note %d' % (track.name, row * 4))
+                return
+
+    def _mx_on_preset_knob(self, value):
+        steps = self._mx_knob_steps('preset', value)
+        if steps:
+            self._mx_preset_step(1 if steps > 0 else -1)   # one preset per click: loading takes a moment
+
+    def _mx_on_grid_page(self, value):
+        steps = self._mx_knob_steps('grid page', value)
+        if not steps:
+            return
+        song = self.song()
+        scenes = list(song.scenes)
+        if not scenes:
+            return
+        current = scenes.index(song.view.selected_scene) if song.view.selected_scene in scenes else 0
+        target = max(0, min(len(scenes) - 1, current + 4 * steps))
+        song.view.selected_scene = scenes[target]
+        self._mx_say('Clip grid: scenes %d-%d' % (target + 1, min(len(scenes), target + 4)), 'Scn%3d' % (target + 1))
+
+    def _mx_on_select(self, value, sender):
+        # The switches of bank A are Toggle in LiveSuit: every message is a press.
+        # Selecting the same track again does nothing, so Momentary works too.
+        # Press again on the selected track: arm on / off.
+        tracks = self.get_all_tracks(only_visible=True)
+        index = self._mx_select_buttons.index(sender)
+        if index >= len(tracks):
+            return
+        track = tracks[index]
+        if self.song().view.selected_track != track:
+            self.song().view.selected_track = track
+        elif track.can_be_armed:
+            track.arm = not track.arm
+            self._mx_auto_armed.discard(track)    # your choice: not undone when you move away
+            self._mx_say('%s %s' % (track.name, 'armed' if track.arm else 'not armed'), 'Arm %s' % ('on' if track.arm else 'off'))
+
+    def _mx_on_mute(self, value, sender):
+        if not value:
+            return
+        tracks = self.get_all_tracks(only_visible=True)
+        index = self._mx_mute_buttons.index(sender)
+        if index < len(tracks):
+            track = tracks[index]
+            track.mute = not track.mute
+            self._mx_say('%s %s' % (track.name, 'muted' if track.mute else 'on'), ('Mute %d' if track.mute else 'On %d') % (index + 1))
+
+    def _mx_arm_selected(self, track):
+        # Like Push: the selected MIDI track is armed, the one armed before by the script is not.
+        if not ARM_FOLLOWS_SELECTION or track is None:
+            return
+        try:
+            for other in list(self._mx_auto_armed):
+                if other != track and other.can_be_armed and other.arm:
+                    other.arm = False
+            self._mx_auto_armed = set()
+            if track.can_be_armed and getattr(track, 'has_midi_input', False) and not track.arm:
+                track.arm = True
+                self._mx_auto_armed.add(track)
+                self.log_message('MPK249MX arm follows selection: armed %s' % track.name)
+        except Exception:
+            self.log_message('MPK249MX arm: %s' % traceback.format_exc())
+
+    def _mx_target_clip(self):
+        clip = self.song().view.detail_clip
+        if clip is None:
+            slot = self.song().view.highlighted_clip_slot
+            clip = slot.clip if slot is not None and slot.has_clip else None
+        return clip
+
+    def _mx_fn_undo(self, value):
+        if value and self.song().can_undo:
+            self.song().undo()
+            self._mx_say('Undo', 'Undo')
+
+    def _mx_fn_quantize(self, value):
+        if not value:
+            return
+        clip = self._mx_target_clip()
+        if clip is None or not clip.is_midi_clip:
+            self._mx_say('Select a MIDI clip to quantize', 'No clip')
+            return
+        clip.quantize(Live.Song.RecordingQuantization.rec_q_sixtenth, 1.0)
+        self._mx_say('Quantized %s to 1/16' % clip.name, 'Q 1/16')
+
+    def _mx_fn_duplicate(self, value):
+        if not value:
+            return
+        clip = self._mx_target_clip()
+        if clip is None or not clip.is_midi_clip:
+            self._mx_say('Select a MIDI clip to duplicate its loop', 'No clip')
+            return
+        clip.duplicate_loop()
+        bars = (clip.loop_end - clip.loop_start) * self.song().signature_denominator / (4.0 * self.song().signature_numerator)
+        self._mx_say('Loop doubled: %g bars' % bars, 'Loop x2')
+
+    def _mx_fn_metronome(self, value):
+        if not value:
+            return
+        song = self.song()
+        if self._mx_metronome_was is not None:
+            # Recording now: change what comes back after the recording, not the click you hear.
+            self._mx_metronome_was = not self._mx_metronome_was
+            on = self._mx_metronome_was
+        else:
+            song.metronome = not song.metronome
+            on = song.metronome
+        self._mx_say('Metronome %s' % ('on' if on else 'off'), 'Click %s' % ('on' if on else 'off'))
+
+    def _mx_fn_scale(self, value):
+        # Live's Scale mode on / off (the Scale button at the top), and with it every "Scale" MIDI
+        # effect of the selected track (also inside racks), so the keys follow the same switch.
+        if not value:
+            return
+        song = self.song()
+        on = not song.scale_mode
+        song.scale_mode = on
+        track = song.view.selected_track
+        found = [d for d in self._all_devices(track.devices)
+                 if d.class_name == 'MidiScale' or d.name.strip().lower() == 'scale'] if track is not None else []
+        for device in found:
+            device.parameters[0].value = 1 if on else 0
+        root = self.NOTE_NAMES[song.root_note % 12]
+        keys = ' (keys too)' if found else ''
+        self._mx_say('Scale %s: %s %s%s' % ('on' if on else 'off', root, song.scale_name, keys),
+                     'Scale %s' % ('on' if on else 'off'))
+
+    def _mx_scale_packet(self):
+        song = self.song()
+        intervals = ','.join(str(int(i) % 12) for i in list(song.scale_intervals))
+        return u'MPK249SCALE\t%d\t%s\t%s' % (song.root_note % 12, intervals or '0', song.scale_name)
+
+    def _mx_send_scale(self):
+        packet = self._mx_scale_packet()
+        self._mx_scale_sent = packet
+        self._mx_send_udp(packet)
+
+    SCALE_SETTLE_TICKS = 5   # 0.5 s without changes before the layout goes to the keyboard
+
+    def _mx_watch_scale(self):
+        packet = self._mx_scale_packet()
+        pending = getattr(self, '_mx_scale_pending', 0)
+        if packet != getattr(self, '_mx_scale_sent', None):
+            first = getattr(self, '_mx_scale_sent', None) is None
+            self._mx_send_scale()
+            self._mx_translate_pads()   # banks B and C follow at once
+            if not first:   # at start the first track selection sends the layout
+                self._mx_scale_pending = self.SCALE_SETTLE_TICKS
+            return
+        if pending > 0:
+            # Wait until the knob stops: one layout, then the scale's name on the screen
+            # (the layout writes its own name there, so the name comes after it).
+            self._mx_scale_pending = pending - 1
+            if self._mx_scale_pending == 0 and self.SCRIPT_PADS:
+                self._mx_show_scale()   # the pads already changed: no layout to send again
+            elif self._mx_scale_pending == 0:
+                track = self.song().view.selected_track
+                parameter = self._layouts_send_parameter(track) if track is not None else None
+                if not parameter and track is not None:
+                    self._mx_send_track(track, own=False)   # the master plugin sends the layout again
+                if parameter:
+                    self.log_message('MPK249MX scale: %s, Send now on %s' % (packet.split('\t', 1)[1].replace('\t', ' '), track.name))
+                    self._press_send(parameter)
+                    self.schedule_message(8, self._mx_resend_grid)
+                    self.schedule_message(6, self._mx_show_scale)
+            return
+        # Again every 2 s, so a plugin loaded later (or a new set) knows the scale too.
+        self._mx_scale_ticks = getattr(self, '_mx_scale_ticks', 0) + 1
+        if self._mx_scale_ticks >= 20:
+            self._mx_scale_ticks = 0
+            self._mx_send_udp(packet)
+        if self.SCRIPT_PADS and self._mx_pad_colours_sent is None:
+            self._mx_translate_pads()
+
     # --- SIMPLE RECORDING ---
     def _mx_session_visible(self):
         try:
@@ -477,11 +1094,24 @@ class MPK249MX(ControlSurface):
         try:
             if not self._mx_session_visible():
                 song.loop = not song.loop
-            elif song.can_capture_midi:
-                song.capture_midi()
-                self._mx_say('Captured: the clip loops on its own', 'Captured')
             else:
+                # Not from inside the MIDI callback: Live 13.0b26 crashed (access violation) once
+                # when Capture ran there. Do it on the next tick, as Live's own button does.
+                self.log_message('MPK249MX capture: Loop pressed, capture on the next tick')
+                self.schedule_message(1, self._mx_do_capture)
+        except Exception:
+            self.log_message('MPK249MX capture: %s' % traceback.format_exc())
+
+    def _mx_do_capture(self):
+        song = self.song()
+        try:
+            if not song.can_capture_midi:
                 self._mx_say('Nothing to capture: play something first', 'Play 1st')
+                return
+            self.log_message('MPK249MX capture: capture_midi on %s' % song.view.selected_track.name)
+            song.capture_midi()
+            self.log_message('MPK249MX capture: done')
+            self._mx_say('Captured: the clip loops on its own', 'Captured')
         except Exception:
             self.log_message('MPK249MX capture: %s' % traceback.format_exc())
 
@@ -510,6 +1140,8 @@ class MPK249MX(ControlSurface):
                 return
             if track.can_be_armed and not track.arm:
                 track.arm = True
+                if TRACK_MAP:
+                    self._mx_auto_armed.add(track)   # disarmed when you move to another track
             scenes = list(song.scenes)
             start = list(scenes).index(song.view.selected_scene) if song.view.selected_scene in scenes else 0
             slots = list(track.clip_slots)
@@ -646,6 +1278,19 @@ class MPK249MX(ControlSurface):
 
     def disconnect(self):
         self.song().view.remove_selected_track_listener(self._mx_on_selected_track_changed)
+        if TRACK_MAP:
+            self.song().remove_appointed_device_listener(self._mx_on_device_changed)
+            self._mx_groove_knob.remove_value_listener(self._mx_on_groove)
+            self._mx_root_knob.remove_value_listener(self._mx_on_root)
+            self._mx_scale_knob.remove_value_listener(self._mx_on_scale_name)
+            self._mx_drum_page_knob.remove_value_listener(self._mx_on_drum_page)
+            self._mx_grid_page_knob.remove_value_listener(self._mx_on_preset_knob)
+            for button in self._mx_select_buttons:
+                button.remove_value_listener(self._mx_on_select)
+            for button in self._mx_mute_buttons:
+                button.remove_value_listener(self._mx_on_mute)
+            for action, button in self._mx_function_buttons.items():
+                button.remove_value_listener(getattr(self, '_mx_fn_' + action))
         for button in self._mx_grid_buttons:
             button.remove_value_listener(self._mx_on_grid_pad)
         if self._mx_socket is not None:

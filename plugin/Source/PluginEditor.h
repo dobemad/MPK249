@@ -4,7 +4,7 @@
 #include "PresetEditor.h"
 
 // Pad scales: tonic, scale, octave, bank and colours, with a preview of the 4x4 pads.
-class ScalePanel : public juce::Component
+class ScalePanel : public juce::Component, private juce::Timer
 {
 public:
     explicit ScalePanel (MPKLayoutsProcessor&);
@@ -13,11 +13,16 @@ public:
 
 private:
     void store();
+    void timerCallback() override;   // shows Live's scale when it changes
+    void refreshLive();
     MPKLayoutsProcessor& proc;
-    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, rootColLabel, scaleColLabel, onColLabel, keysNote;
-    juce::ComboBox root, scale, octave, bank, rootCol, scaleCol, onCol;
+    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, chordLabel, rootColLabel, scaleColLabel, onColLabel, keysNote, liveInfo;
+    juce::ComboBox root, scale, octave, bank, chords, rootCol, scaleCol, onCol;
+    juce::ToggleButton followLive { "Follow Live's scale (needs the MPK249MX script)" };
+    juce::String shownLive;
+    bool shownBlocked = false;
     juce::ToggleButton colours { "Colour the pads (root / other notes)" }, afterLayout { "Add the scale to every layout sent" };
-    juce::TextButton send { "Send scale to pads" };
+    juce::TextButton send { "Send scale to pads" }, drumPads { "Set bank A: chromatic drum pads" };
     juce::Rectangle<int> preview;
 };
 
@@ -48,6 +53,26 @@ private:
                       afterLayout { "Add the arpeggiator to every layout sent" },
                       tempo { "Keyboard tempo follows the DAW (clock Internal: the arp runs without the transport)" };
     juce::TextButton send { "Send to keyboard" };
+};
+
+// Tracks: this plugin as master. Live's selected track (from the MPK249MX script) gets the
+// layout linked to it; links are kept in the project.
+class TracksPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit TracksPanel (MPKLayoutsProcessor&);
+    void resized() override;
+    void refresh();                              // layouts or links changed
+
+private:
+    void timerCallback() override;
+    MPKLayoutsProcessor& proc;
+    juce::ToggleButton master { "Master: send the layout linked to the track selected in Live (needs the MPK249MX script)" };
+    juce::Label selected, layoutLabel, defaultLabel, note;
+    juce::ComboBox layoutBox, defaultBox;
+    juce::TextButton link { "Link to the selected track" }, unlink { "Unlink" };
+    juce::TextEditor links;
+    juce::String shown;
 };
 
 class MPKLayoutsEditor : public juce::AudioProcessorEditor,
@@ -83,15 +108,17 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 
     void showTab (int);
-    juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, arpTab { "Arp" }, helpTab { "Help" };
+    juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, arpTab { "Arp" }, helpTab { "Help" },
+                     tracksTab { "Tracks" };
     ScalePanel scalePanel;
+    TracksPanel tracksPanel;
     ArpPanel arpPanel;
     PresetEditorPanel editPanel;
     juce::TextEditor helpText;
     int tab = 0;
     bool midiOptions = true;
 
-    juce::Label title, portLabel, labelLabel, displayLabel, status, help;
+    juce::Label title, buildLabel, portLabel, labelLabel, displayLabel, status, help;
     juce::ComboBox portBox, channelBox, ccBox;
     juce::TextButton refreshPorts { "Refresh" }, addFile { "Add preset files..." }, addSlot { "Add stored preset..." },
                      remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },

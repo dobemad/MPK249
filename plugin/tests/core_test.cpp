@@ -80,6 +80,31 @@ int main (int argc, char** argv)
     // Not covered at all: appended unchanged.
     CHECK (mpk::mergeRamWrites ({}, mpk::padScaleMessages (ps)).size() == 4);
 
+    // Live's scale (steps from the script) and chord pads on bank C.
+    {
+        int root = -1; std::vector<int> steps; std::string name;
+        CHECK (mpk::parseScalePacket ("MPK249SCALE\t2\t0,2,3,5,7,9,10\tDorian", root, steps, name));
+        CHECK (root == 2 && steps.size() == 7 && steps[2] == 3 && name == "Dorian");
+        CHECK (! mpk::parseScalePacket ("MPK249SCALE\t12\t0,2", root, steps, name));
+        CHECK (! mpk::parseScalePacket ("MPK249SCALE\t0\t", root, steps, name));
+        CHECK (! mpk::parseScalePacket ("MPK249TEXT\tabc", root, steps, name));
+        CHECK ((mpk::scaleNotes (2, { 0, 2, 3, 5, 7, 9, 10 }, 3, 8) == std::vector<int> { 50, 52, 53, 55, 57, 59, 60, 62 }));   // D3 Dorian
+        // A minor: degrees A B C D E F G -> pitch classes 9 11 0 2 4 5 7.
+        const auto chords = mpk::chordPadNotes (9, { 0, 2, 3, 5, 7, 8, 10 });
+        CHECK (chords.size() == 16);
+        CHECK ((std::vector<int> (chords.begin(), chords.begin() + 8) == std::vector<int> { 105, 107, 96, 98, 100, 101, 103, 105 }));
+        CHECK (chords[8] == 117 && chords[10] == 108 && chords[15] == 117);
+        mpk::PadScale lp;
+        lp.bank = 1; lp.root = 9; lp.steps = { 0, 2, 3, 5, 7, 8, 10 }; lp.chordBank = 2;
+        const auto lmsgs = mpk::padScaleMessages (lp);
+        CHECK (lmsgs.size() == 8);
+        CHECK (lmsgs[1][10] == 45 && lmsgs[1][11] == 47);                       // A2, B2 on bank B
+        CHECK (((lmsgs[5][8] << 7) | lmsgs[5][9]) == 0x3BC + 32 && lmsgs[5][10] == 105);   // chord pads on bank C
+        CHECK (lmsgs[6][10] == 1 && lmsgs[6][11] == 9 && lmsgs[6][19] == 10);   // colours: root, triad, seventh
+        lp.chordBank = 1;   // same bank as the scale: no chord pads
+        CHECK (mpk::padScaleMessages (lp).size() == 4);
+    }
+
     // Preset fields: same values as mpk2_preset.py on preset01.syx.
     using mpk::Control;
     auto field = [] (Control c, const std::string& label, int type) -> const mpk::Field& {
@@ -154,9 +179,22 @@ int main (int argc, char** argv)
         CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t62\t1,2,3\t4,5,6", first, off, on));   // past pad 64
         CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t0\t1,2\t4", first, off, on));         // lengths differ
         CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t0\t17\t4", first, off, on));          // colour > 16
+        CHECK (mpk::parsePadColoursPacket ("MPK249PADS\t0\tx,x\tx,x", first, off, on));           // forget
+        CHECK (first == 0 && off.size() == 2 && off[0] == mpk::kForgetPadColour && on[1] == mpk::kForgetPadColour);
+        CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t0\tx,1\tx,x", first, off, on));         // all or none
+        CHECK (mpk::parsePadColoursPacket ("MPK249PADS\t48\t1,2,3\t4,5,16", first, off, on));
         const auto m = mpk::padColourMessages (48, off, on);
         CHECK (m.size() == 2 && m[0][4] == 0x31);
         CHECK ((((int) m[0][8] << 7) | m[0][9]) == 0x57C + 48 && (((int) m[1][8] << 7) | m[1][9]) == 0x5BC + 48);
+    }
+
+    {   // selected track
+        mpk::SelectedTrack t;
+        CHECK (mpk::parseTrackPacket ("MPK249TRACK\tT1\tBass\t0\t", t) && t.id == "T1" && t.name == "Bass" && ! t.own && t.copyOf.empty());
+        CHECK (mpk::parseTrackPacket ("MPK249TRACK\tT2\tBass 2\t1\tT1", t) && t.own && t.copyOf == "T1");
+        CHECK (mpk::parseTrackPacket ("MPK249TRACK\t\tDrums\t0", t) && t.id.empty() && t.name == "Drums");
+        CHECK (! mpk::parseTrackPacket ("MPK249TRACK\tT1\tBass", t));
+        CHECK (! mpk::parseTrackPacket ("MPK249PADS\t0\t1\t1", t));
     }
 
     {   // arpeggiator
@@ -174,6 +212,17 @@ int main (int argc, char** argv)
         CHECK (t[9] == 0x08 && t[10] == 1 && t[11] == 140 - 128);
         const auto c = mpk::clockSourceMessage (false);
         CHECK (c[4] == 0x30 && c[9] == 0x0C && c[10] == 0);
+    }
+
+    {
+        // Controls that differ from LiveSuit (conflict 1): same file none, a moved knob one.
+        const auto live = readFile (root + "/plugin/templates/LiveSuit_MPK249MX.syx");
+        CHECK (mpk::changedControls (live, live).empty());
+        auto moved = live;
+        const auto& f = mpk::controlFields (mpk::Control::Knob);
+        mpk::setFieldValue (moved, mpk::Control::Knob, 2, f[1], mpk::fieldValue (live, mpk::Control::Knob, 2, f[1]) ^ 1);
+        const auto changed = mpk::changedControls (moved, live);
+        CHECK (changed.size() == 1 && changed[0] == "knob 3");
     }
 
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);

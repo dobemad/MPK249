@@ -82,6 +82,9 @@ public:
 
     // --- options ---
     std::atomic<bool> usePC { true }, sendOnLoad { true };
+    void requestOpenSend (int layout);
+    static void pickOpenSender();
+    std::atomic<int> openPending { 0 };
     std::atomic<int> channel { 0 };     // 0 = any
     std::atomic<int> ccNumber { -1 };   // -1 = off; else CC value n selects layout n
     // --- pad scale (message thread) ---
@@ -90,6 +93,19 @@ public:
     void sendPadScale();                                 // put the scale on the pads now
     std::atomic<bool> scaleAfterLayout { false };        // add the scale to every layout sent
     static juce::String describe (const mpk::PadScale&);
+    // Live's current scale, sent by the MPK249MX script ("MPK249SCALE" packets). Shared by every
+    // instance in the process. With followLiveScale on, root and scale come from Live and the
+    // pad scale goes with every layout sent.
+    std::atomic<bool> followLiveScale { false };
+    static void setLiveScale (int root, const std::vector<int>& steps, const juce::String& name);
+    static bool getLiveScale (int& root, std::vector<int>& steps, juce::String& name);
+    mpk::PadScale effectivePadScale() const;
+    // While the MPK249MX script runs (a packet in the last 10 s), pad bank A belongs to the Drum Rack
+    // (the script maps the pads onto it): no scale or chords are written there.
+    static bool scriptActive();
+    static void scriptSeen();
+    bool scaleBlockedOnBankA() const;            // the pad scale with Live's root and steps when followed
+    bool scaleGoesWithLayouts() const;
     // --- arpeggiator (message thread) ---
     mpk::Arp getArp() const;
     void setArp (const mpk::Arp&, bool sendNow);         // sendNow: write it into the keyboard's RAM
@@ -108,6 +124,20 @@ public:
     std::atomic<bool> showParameters { true };
     juce::String screenNameOnKeyboard() const;           // name to put back ("" = unknown)
 
+    // --- master: the layout of the track selected in Live ---
+    // The MPK249MX script sends the selected track ("MPK249TRACK": a hidden id saved in the track,
+    // its name, whether it has its own MPK249 Layouts). With masterMode on, this plugin sends the
+    // layout linked to that track; a track with its own MPK249 Layouts keeps its own.
+    struct TrackLink { juce::String id, name, layoutLabel; int layout = 0; };
+    std::atomic<bool> masterMode { false };
+    std::atomic<int> masterDefault { 0 };                // layout for tracks with no link (0 = none)
+    juce::Array<TrackLink> getTrackLinks() const;
+    void linkSelectedTrack (int layoutIndex);            // message thread; also sends it now
+    void removeTrackLink (const juce::String& id);
+    int linkedLayout (const juce::String& id) const;     // 0 = no link
+    static bool getSelectedTrack (mpk::SelectedTrack&);  // the last track Live selected
+    static void trackSelected (const mpk::SelectedTrack&);
+
     LayoutSender sender;
     juce::AudioProcessorValueTreeState params;
 
@@ -123,6 +153,9 @@ private:
 
     mutable juce::CriticalSection layoutLock;
     juce::Array<Layout> layouts;
+    juce::Array<TrackLink> trackLinks;                   // under layoutLock
+    int resolveLink (const TrackLink&) const;            // layoutLock held; 0 = layout gone
+    void onTrackSelected (const mpk::SelectedTrack&);
     mpk::PadScale padScale;
     mpk::Arp arp;
     std::atomic<bool> tempoChanged { false };

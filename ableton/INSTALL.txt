@@ -17,7 +17,11 @@ By hand:
 3. Settings (Preferences) > Link, Tempo & MIDI: in a free Control Surface row
    choose MPK249MX, Input: MPK249, Output: MPK249 (the first MPK249 port).
    Leave the MPK249 port 4 to the MPK249 Layouts plugin.
-4. Optional: put the MPK249 Layouts plugin on a track and turn on
+4. Optional, recommended with MPK249 Layouts: copy the MPK249MX_Port4 folder too and, in a
+   second Control Surface row, choose MPK249MX_Port4 with Input and Output on the MPK249's
+   port 4 (MIDIIN4 / MIDIOUT4). Live then holds port 4 and the plugin sends through it:
+   no "keyboard not found", any number of plugins. Close the MPK249 editor app while Live runs.
+5. Optional: put the MPK249 Layouts plugin on a track and turn on
    "Ableton script link" to see the knob you turn on the keyboard screen and
    the clip colours on pad bank D.
 
