@@ -74,21 +74,33 @@ For recording without worrying about playing in time:
 
 Then move to the next track (Left / Right) and record the next instrument.
 
-## Preset - / + (switches 23 and 24)
+## Preset - / + (switches 23 and 24, knob C8)
 
-Switches 23 and 24 (bank C, CC 112 and 113 on USB A4 in the LiveSuit preset) step through
-the sounds of the selected track, like the preset buttons of Push:
+Switches 23 and 24 (bank C, CC 112 and 113 on USB A4 in the LiveSuit preset) and knob C8
+step through the sounds of the selected track's instrument, like the preset buttons of Push.
+The MPK249 Layouts plugin and effects are skipped, even when their window is open.
 
 - **Rack with macro variations**: they recall the previous / next variation.
-- **Anything else**: the script finds the device's preset in Live's browser (User Library
-  first, then Live's own instruments and sounds) and loads the previous / next preset of the
-  same folder in its place.
+- **Live instrument** (Wavetable, Drift, Operator...): the presets under it in the browser
+  (Instruments > Wavetable > ...), subfolders included.
+- **Plugin** (VST/AU): the plugin's own program list; if it has none, the presets under it
+  in Plug-ins.
+- **Saved rack**: the other presets of its folder (User Library, Current Project, Sounds,
+  Drums).
 
-To browse plugin sounds (Serum, Diva, u-he, Komplete Kontrol, Analog Lab...), save the ones
-you like as Live presets in a User Library folder (the plugin in an Instrument Rack, or
-*Save Preset* on the device). If the rack also holds MPK249 Layouts, its layout goes on the
-keyboard with the sound. The preset name shows in Live's status bar and on the keyboard
-screen (with the plugin's "Ableton script link" on).
+Each folder is looked up once and remembered; turns of the knob never pile up. To browse the
+sounds kept inside a plugin's own window (Serum, Diva, u-he, Komplete Kontrol, Analog Lab...),
+save the ones you like as Live presets in a User Library folder. If the rack also holds
+MPK249 Layouts, its layout goes on the keyboard with the sound. The preset name shows in
+Live's status bar and on the keyboard screen (with the plugin's "Ableton script link" on).
+
+## Test commands
+
+For checking the script without touching the keyboard: write a `test_commands.txt` file
+next to `MPK249MX.py`. Within a second the script runs its lines, deletes the file and writes
+the answers to `test_results.txt` (and to Live's Log.txt). Lines: `midi b3 1d 01` (bytes as
+if sent by the keyboard on port 1), `wait 10` (about one second), `state` (selected track,
+its instrument, preset folder, scale, pad bank roles). Without the file nothing happens.
 
 ## Install
 

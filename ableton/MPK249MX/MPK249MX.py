@@ -496,7 +496,11 @@ class MPK249MX(ControlSurface):
         try:
             self._mx_run_pending_preset()
         except Exception:
-            pass
+            self.log_message('MPK249MX preset: %s' % traceback.format_exc())
+        try:
+            self._mx_poll_test_file()
+        except Exception:
+            self.log_message('MPK249MX test: %s' % traceback.format_exc())
         try:
             self._mx_watch_scale()
         except Exception as e:
@@ -1258,21 +1262,34 @@ class MPK249MX(ControlSurface):
         if value:
             self._mx_preset_pending = 1
 
+    @staticmethod
+    def _mx_is_ours(device):
+        return 'MPK249 Layouts' in (getattr(device, 'class_display_name', '') or '') or 'MPK249 Layouts' in device.name
+
     def _mx_preset_target(self):
-        device = self.song().appointed_device
+        # The instrument of the selected track (the rack holding it, if any), as on Push.
+        # Not simply the blue-hand device: that is often the MPK249 Layouts plugin whose window
+        # is open, or an effect.
         track = self.song().view.selected_track
-        if device is None and track is not None and len(track.devices) > 0:
-            device = track.devices[0]
-        # A device inside a rack: browse the rack, which is what the preset usually is.
+        if track is None:
+            return None
+        device = self.song().appointed_device
         while device is not None and isinstance(getattr(device, 'canonical_parent', None), Live.Chain.Chain):
             device = device.canonical_parent.canonical_parent
-        return device
+        instrument = Live.Device.DeviceType.instrument
+        if device is not None and device in list(track.devices) and device.type == instrument and not self._mx_is_ours(device):
+            return device
+        for device in track.devices:
+            if device.type == instrument and not self._mx_is_ours(device):
+                return device
+        return None
 
     def _mx_preset_step(self, step):
         try:
             device = self._mx_preset_target()
+            self.log_message('MPK249MX preset: step %+d on %s' % (step, device.name if device is not None else 'nothing'))
             if device is None:
-                self.show_message('MPK249MX: no device to change')
+                self.show_message('MPK249MX: no instrument on this track')
                 return
             count = getattr(device, 'variation_count', 0) if getattr(device, 'can_have_chains', False) else 0
             if count > 0:
@@ -1297,20 +1314,31 @@ class MPK249MX(ControlSurface):
     def _mx_find_preset_folder(self, name):
         # Breadth-first search for a loadable item called `name`; returns the loadable items of
         # its folder. Limited, so a press never blocks Live for long.
+        # Each root has its own budget (about 1 ms per item), so a big User Library does not
+        # hide Sounds. Racks from Live's library are in Sounds and Drums.
         browser = self.application().browser
-        roots = [getattr(browser, attr, None) for attr in ('user_library', 'current_project', 'instruments', 'sounds', 'drums')]
-        budget = 4000   # 20000 items took about 20 s on a big library
-        queue = [r for r in roots if r is not None]
-        while queue and budget > 0:
-            folder = queue.pop(0)
-            children = list(folder.children)
-            budget -= len(children)
-            loadable = [c for c in children if c.is_loadable and not c.is_folder and not getattr(c, 'is_device', False)]
-            for item in loadable:
-                if self._mx_base_name(item.name) == name:
-                    return loadable
-            queue.extend(c for c in children if c.is_folder or getattr(c, 'is_device', False))   # devices hold their presets
+        started = time.time()
+        for attr in ('user_library', 'current_project', 'sounds', 'drums', 'instruments'):
+            root = getattr(browser, attr, None)
+            if root is None:
+                continue
+            budget = 3000
+            queue = [root]
+            while queue and budget > 0:
+                folder = queue.pop(0)
+                children = list(folder.children)
+                budget -= len(children)
+                loadable = [c for c in children if c.is_loadable and not c.is_folder and not getattr(c, 'is_device', False)]
+                for item in loadable:
+                    if self._mx_base_name(item.name) == name:
+                        self.log_message('MPK249MX preset: found %s in %s (%d items, %.1f s)' % (name, attr, len(loadable), time.time() - started))
+                        return loadable
+                queue.extend(c for c in children if (c.is_folder or getattr(c, 'is_device', False) or not c.is_loadable)
+                             and c.name not in self.SKIP_FOLDERS)
+        self.log_message('MPK249MX preset: %s not found (%.1f s)' % (name, time.time() - started))
         return None
+
+    SKIP_FOLDERS = ('Samples', 'Clips', 'Grooves', 'Templates', 'Remote Scripts', 'Ableton Folder Info', 'Recorded', 'Processed')
 
     def _mx_plugin_preset_step(self, device, step):
         # A plugin (VST/AU) on its own: step through the plugin's own program list, no browser.
@@ -1389,7 +1417,83 @@ class MPK249MX(ControlSurface):
         # The new preset may hold its own MPK249 Layouts: put its layout on the keyboard.
         self.schedule_message(5, self._mx_on_selected_track_changed)
 
+    # --- Test commands (debugging without the keyboard) ---
+    # If a file test_commands.txt appears next to this script, its lines are run once and the
+    # file is deleted; the answers go to test_results.txt and to Live's Log.txt. Lines:
+    #   midi b3 1d 01        -> as if the keyboard sent these bytes on port 1 (hex)
+    #   wait 10              -> the next lines run 10 display ticks (about 1 s) later
+    #   state                -> logs the selected track, its instrument and the pad bank roles
+    def _mx_poll_test_file(self):
+        self._mx_test_tick = getattr(self, '_mx_test_tick', 0) + 1
+        queue = getattr(self, '_mx_test_queue', None)
+        if queue:
+            if getattr(self, '_mx_test_wait', 0) > 0:
+                self._mx_test_wait -= 1
+                return
+            self._mx_run_test_lines()
+            return
+        if self._mx_test_tick % 10:
+            return
+        import os
+        folder = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(folder, 'test_commands.txt')
+        if not os.path.exists(path):
+            return
+        with open(path) as f:
+            lines = [l.strip() for l in f.read().splitlines() if l.strip() and not l.strip().startswith('#')]
+        os.remove(path)
+        self._mx_test_queue = lines
+        self._mx_test_wait = 0
+        self._mx_test_results = os.path.join(folder, 'test_results.txt')
+        with open(self._mx_test_results, 'w') as f:
+            f.write('MPK249MX test %s\n' % time.strftime('%H:%M:%S'))
+        self._mx_run_test_lines()
+
+    def _mx_test_state(self):
+        song = self.song()
+        track = song.view.selected_track
+        appointed = song.appointed_device
+        target = self._mx_preset_target()
+        self._mx_test_out('track: %s' % (track.name if track is not None else None))
+        self._mx_test_out('devices: %s' % ', '.join('%s (%s)' % (d.name, d.class_name) for d in track.devices) if track is not None else 'devices: -')
+        self._mx_test_out('blue hand: %s' % (appointed.name if appointed is not None else None))
+        self._mx_test_out('preset target: %s' % (target.name if target is not None else None))
+        self._mx_test_out('preset folder: %s, %d items' % (getattr(self, '_mx_preset_key', None), len(self._mx_preset_folder or [])))
+        self._mx_test_out('scale: %d %s' % (song.root_note, song.scale_name))
+        self._mx_test_out('bank roles: %r' % (getattr(self, '_mx_roles', None),))
+
+    def _mx_test_out(self, text):
+        self.log_message('MPK249MX test: %s' % text)
+        try:
+            with open(self._mx_test_results, 'a') as f:
+                f.write(text + '\n')
+        except Exception:
+            pass
+
+    def _mx_run_test_lines(self):
+        queue = self._mx_test_queue
+        while queue:
+            line = queue.pop(0)
+            command, _, rest = line.partition(' ')
+            try:
+                if command == 'wait':
+                    self._mx_test_wait = int(rest)
+                    self._mx_test_out('> ' + line)
+                    return
+                elif command == 'midi':
+                    self._mx_test_out('> ' + line)
+                    self.receive_midi(tuple(int(b, 16) for b in rest.split()))
+                elif command == 'state':
+                    self._mx_test_out('> state')
+                    self._mx_test_state()
+                else:
+                    self._mx_test_out('? ' + line)
+            except Exception:
+                self._mx_test_out('! %s\n%s' % (line, traceback.format_exc()))
+        self._mx_test_out('done')
+
     def _mx_preset_show(self, message, screen):
+        self.log_message('MPK249MX preset: ' + message)
         self.show_message('MPK249MX: ' + message)
         self._mx_send_udp(u'MPK249TEXT\t%s' % screen)
 
