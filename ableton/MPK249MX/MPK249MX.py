@@ -195,6 +195,8 @@ class MPK249MX(ControlSurface):
                     self._mx_grid_buttons.append(button)
         self._mx_grid_sent = None
         self._mx_grid_tick = 0
+        self._mx_drum_sent = None
+        self._mx_drum_error_logged = False
 
     # --- Clip grid (pad bank D) ---
     CLIP_GRID = True
@@ -274,6 +276,77 @@ class MPK249MX(ControlSurface):
     def _mx_resend_grid(self):
         self._mx_grid_sent = None          # a layout was sent: put the clip colours back on top
 
+    # --- Drum pad colours (pad bank A) ---
+    # On a track with a Drum Rack the 16 pads of bank A take the colour of their sound, read
+    # from the names of the rack's 16 visible pads (the ones bank A plays).
+    DRUM_COLOURS = True
+    DRUM_FIRST_PAD = 0                  # 0-based pad number of pad 1 (bank A)
+    # (colour, words): the first group with a word in the pad's name wins. Codes as in _mx_pad_colour.
+    DRUM_GROUPS = (
+        (8, ('closed hat', 'closedhat', 'closed hh', 'chh', 'ch', 'hhc', 'hh closed', 'hat closed', 'pedal hat', 'phh')),
+        (7, ('open hat', 'openhat', 'open hh', 'ohh', 'oh', 'hho', 'hh open', 'hat open')),
+        (9, ('crash', 'ride', 'china', 'splash', 'cymbal', 'cym', 'bell ride')),
+        (8, ('hat', 'hats', 'hihat', 'hi-hat', 'hi hat', 'hh')),
+        (1, ('kick', 'kik', 'kck', 'bd', 'bass drum', 'bassdrum', '808 kick')),
+        (3, ('clap', 'clp', 'cp', 'snap', 'clapper')),
+        (2, ('snare', 'snr', 'sd', 'rim', 'rimshot', 'rim shot', 'sidestick', 'side stick')),
+        (5, ('tom', 'toms', 'floor tom', 'lt', 'mt', 'ht')),
+        # The odd sounds: one colour each, none shared with the families above.
+        (11, ('cowbell', 'cow bell', 'bell', 'agogo')),
+        (14, ('shaker', 'shake', 'maraca', 'cabasa', 'guiro')),
+        (6, ('conga', 'bongo', 'timbale', 'timbal', 'djembe', 'tabla', 'cuica')),
+        (12, ('tamb', 'tambourine', 'triangle', 'jingle')),
+        (13, ('clave', 'block', 'woodblock', 'stick', 'whistle')),
+        (4, ('perc', 'percussion')),
+    )
+    DRUM_OTHER, DRUM_EMPTY, DRUM_HIT = 10, 0, 16   # other sounds (fx...) purple, empty pads off, grey when hit
+
+    def _mx_drum_rack(self, track):
+        """The Drum Rack on the track (also one level inside an Instrument Rack), or None."""
+        devices = list(getattr(track, 'devices', ()) or ())
+        for device in devices:
+            if getattr(device, 'can_have_drum_pads', False):
+                return device
+        for device in devices:
+            if getattr(device, 'can_have_chains', False):
+                for chain in device.chains:
+                    for inner in chain.devices:
+                        if getattr(inner, 'can_have_drum_pads', False):
+                            return inner
+        return None
+
+    @classmethod
+    def _mx_drum_colour(cls, name):
+        text = u' %s ' % u''.join(c if c.isalnum() or c == '-' else u' ' for c in (name or u'').lower())
+        squashed = text.replace(u' ', u'')
+        for colour, words in cls.DRUM_GROUPS:
+            for word in words:
+                if (u' %s ' % word) in text or (len(word) >= 4 and word.replace(u' ', u'') in squashed):
+                    return colour
+        return cls.DRUM_OTHER
+
+    def _mx_update_drum_colours(self):
+        """Every 100 ms (and on track change): send bank A colours when they change. Leaving a
+        drum track sends 'x' colours: the plugin forgets them and the next layout shows its own."""
+        track = self.song().view.selected_track
+        rack = self._mx_drum_rack(track) if track is not None else None
+        if rack is None:
+            if self._mx_drum_sent not in (None, 'clear'):
+                self._mx_drum_sent = 'clear'
+                self._mx_send_udp(u'MPK249PADS\t%d\t%s\t%s' % (self.DRUM_FIRST_PAD, ','.join(['x'] * 16), ','.join(['x'] * 16)))
+            return
+        pads = list(rack.visible_drum_pads)[:16]
+        off = []
+        for pad in pads:
+            off.append(self._mx_drum_colour(pad.name) if len(pad.chains) else self.DRUM_EMPTY)
+        off += [self.DRUM_EMPTY] * (16 - len(off))
+        if tuple(off) != self._mx_drum_sent:
+            self._mx_drum_sent = tuple(off)
+            self.log_message('MPK249MX drum colours on %s: %s' % (track.name, ', '.join(
+                u'%s=%d' % (p.name, c) for p, c in zip(pads, off) if len(p.chains))))
+            self._mx_send_udp(u'MPK249PADS\t%d\t%s\t%s' % (self.DRUM_FIRST_PAD, ','.join(str(c) for c in off),
+                                                            ','.join(str(self.DRUM_HIT) for c in off)))
+
     # --- Parameter display ---
     DISPLAY_PORT = 47249   # UDP port on this computer where the MPK249 Layouts plugin listens
 
@@ -302,6 +375,13 @@ class MPK249MX(ControlSurface):
             if not self._mx_grid_error_logged:
                 self._mx_grid_error_logged = True
                 self.log_message('MPK249MX clip grid: %s' % traceback.format_exc())
+        try:
+            if self.DRUM_COLOURS:
+                self._mx_update_drum_colours()
+        except Exception as e:
+            if not self._mx_drum_error_logged:
+                self._mx_drum_error_logged = True
+                self.log_message('MPK249MX drum colours: %s' % traceback.format_exc())
 
     def _mx_watch_parameters(self):
         moved = None
@@ -474,6 +554,11 @@ class MPK249MX(ControlSurface):
             return
         if TRACK_MAP:
             self.schedule_message(1, self._mx_arm_selected, track)
+        if self.DRUM_COLOURS:
+            try:
+                self._mx_update_drum_colours()   # before the layout: the plugin must know first
+            except Exception:
+                pass
         parameter = self._layouts_send_parameter(track)
         if parameter is False:
             return

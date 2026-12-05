@@ -78,6 +78,13 @@ void LayoutSender::forgetPadColours()
     padOn.fill (-1);
 }
 
+void LayoutSender::forgetPadColours (int first, int count)
+{
+    const juce::ScopedLock sl (padLock);
+    for (int i = first; i < first + count && i < 64; ++i)
+        if (i >= 0) { padOff[(size_t) i] = -1; padOn[(size_t) i] = -1; }
+}
+
 void LayoutSender::sendPadOverlay()
 {
     auto messages = padOverlayMessages();

@@ -179,6 +179,10 @@ int main (int argc, char** argv)
         CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t62\t1,2,3\t4,5,6", first, off, on));   // past pad 64
         CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t0\t1,2\t4", first, off, on));         // lengths differ
         CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t0\t17\t4", first, off, on));          // colour > 16
+        CHECK (mpk::parsePadColoursPacket ("MPK249PADS\t0\tx,x\tx,x", first, off, on));           // forget
+        CHECK (first == 0 && off.size() == 2 && off[0] == mpk::kForgetPadColour && on[1] == mpk::kForgetPadColour);
+        CHECK (! mpk::parsePadColoursPacket ("MPK249PADS\t0\tx,1\tx,x", first, off, on));         // all or none
+        CHECK (mpk::parsePadColoursPacket ("MPK249PADS\t48\t1,2,3\t4,5,16", first, off, on));
         const auto m = mpk::padColourMessages (48, off, on);
         CHECK (m.size() == 2 && m[0][4] == 0x31);
         CHECK ((((int) m[0][8] << 7) | m[0][9]) == 0x57C + 48 && (((int) m[1][8] << 7) | m[1][9]) == 0x5BC + 48);

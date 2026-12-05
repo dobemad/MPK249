@@ -666,6 +666,7 @@ bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, B
         for (const auto& item : splitString (list, ','))
         {
             int v = 0;
+            if (item == "x") { out.push_back (kForgetPadColour); continue; }
             try { v = std::stoi (item); } catch (...) { return false; }
             if (v < 0 || v > 16) return false;
             out.push_back ((uint8_t) v);
@@ -674,6 +675,11 @@ bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, B
     };
     try { first = std::stoi (parts[1]); } catch (...) { return false; }
     if (! colours (parts[2], off) || ! colours (parts[3], on)) return false;
+    // "x" means "forget": all of a packet or none of it.
+    if (off.empty() || off.size() != on.size()) return false;
+    const bool forget = off[0] == kForgetPadColour;
+    for (size_t i = 0; i < off.size() && i < on.size(); ++i)
+        if ((off[i] == kForgetPadColour) != forget || (on[i] == kForgetPadColour) != forget) return false;
     return first >= 0 && ! off.empty() && off.size() == on.size() && first + (int) off.size() <= 64;
 }
 

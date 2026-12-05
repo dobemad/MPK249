@@ -580,13 +580,19 @@ void MPKLayoutsProcessor::ParameterListener::run()
             int value = 0, first = 0, scaleRoot = 0;
             std::vector<int> scaleSteps;
             mpk::Bytes off, on;
+            const bool padPacket = mpk::parsePadColoursPacket (packet, first, off, on);
             if (mpk::parseScalePacket (packet, scaleRoot, scaleSteps, name))
             {
                 // Live's scale: remembered for every instance; the script then presses Send now
                 // on the selected track, whose layout carries the pads in the new scale.
                 setLiveScale (scaleRoot, scaleSteps, juce::String (name));
             }
-            else if (mpk::parsePadColoursPacket (packet, first, off, on))
+            else if (padPacket && off[0] == mpk::kForgetPadColour)
+            {
+                // The script left a drum track: the next layout shows its own colours on these pads.
+                LayoutSender::forgetPadColours (first, (int) off.size());
+            }
+            else if (padPacket)
             {
                 // Pad colours (e.g. the clip colours of the selected track): a normal message,
                 // so a parameter shown on the screen does not replace it.

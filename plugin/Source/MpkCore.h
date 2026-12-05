@@ -157,6 +157,8 @@ std::string screenText8 (const std::string& name);
 Bytes screenTextMessage (const std::string& text, uint8_t modelId = kMpk249);
 // Pad colours from the Ableton script (clip colours): UDP packet
 // "MPK249PADS\t<first pad 0-63>\t<off colours a,b,c...>\t<on colours a,b,c...>", colours 0-16.
+// Colours "x,x,..." (all of them) = forget those pads: they come back to the layout's colours.
+constexpr uint8_t kForgetPadColour = 255;
 // The two lists have the same length and stay inside pads 0-63.
 bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, Bytes& on);
 // RAM writes for those pads: "off" colours at 0x57C + n, "on" colours at 0x5BC + n.
