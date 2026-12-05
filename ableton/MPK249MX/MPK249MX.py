@@ -1343,6 +1343,13 @@ class MPK249MX(ControlSurface):
 
     SKIP_FOLDERS = ('Samples', 'Clips', 'Grooves', 'Templates', 'Remote Scripts', 'Ableton Folder Info', 'Recorded', 'Processed')
 
+    def _mx_end_hotswap(self):
+        # Leave Live's browser out of hot-swap mode once the preset is in.
+        try:
+            self.application().browser.hotswap_target = None
+        except Exception:
+            pass
+
     def _mx_plugin_preset_step(self, device, step):
         # A plugin (VST/AU) on its own: step through the plugin's own program list, no browser.
         presets = list(getattr(device, 'presets', None) or [])
@@ -1390,9 +1397,14 @@ class MPK249MX(ControlSurface):
         is_rack = getattr(device, 'can_have_chains', False)
         kind = getattr(device, 'class_display_name', '') or name
         key = name if is_rack else kind   # racks: the folder of the saved rack; others: the device's presets
+        # Keep browsing the same folder only on the same track, with the device we loaded last
+        # (or the same kind of device). Otherwise look it up again: a rack from Sounds must not
+        # step through the folder of another track's instrument.
+        track = self.song().view.selected_track
+        same_track = track == getattr(self, '_mx_preset_track', None)
         folder = self._mx_preset_folder
-        if folder and getattr(self, '_mx_preset_key', None) != key and \
-                not (is_rack and name in [self._mx_base_name(i.name) for i in folder]):
+        if not (same_track and (name == getattr(self, '_mx_preset_loaded', None) or
+                                getattr(self, '_mx_preset_key', None) == key)):
             folder = None
         if folder is None and key in self._mx_preset_missing:
             self.show_message('MPK249MX: no presets found for "%s"' % key)
@@ -1408,6 +1420,7 @@ class MPK249MX(ControlSurface):
                 self._mx_preset_missing.add(key)
                 return
             self._mx_preset_folder, self._mx_preset_key = folder, key
+            self._mx_preset_track = track
         names = [self._mx_base_name(i.name) for i in folder]
         if name in names:
             index = (names.index(name) + step) % len(folder)
@@ -1428,6 +1441,8 @@ class MPK249MX(ControlSurface):
             except RuntimeError:
                 self.log_message('MPK249MX preset: no hot-swap on %s, loading on the selected device' % device.name)
         browser.load_item(folder[index])
+        self._mx_preset_loaded = names[index]
+        self.schedule_message(2, self._mx_end_hotswap)
         self._mx_preset_show('Preset %d/%d: %s' % (index + 1, len(folder), names[index]), names[index])
         # The new preset may hold its own MPK249 Layouts: put its layout on the keyboard.
         self.schedule_message(5, self._mx_on_selected_track_changed)
