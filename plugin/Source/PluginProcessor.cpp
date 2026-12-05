@@ -1068,7 +1068,7 @@ void MPKLayoutsProcessor::ParameterListener::run()
                 job.quiet = true;
                 job.messages.push_back (mpk::screenTextMessage (mpk::screenText8 (valueText)));
                 owner.sender.requestDisplay (std::move (job));
-                lastPacket = juce::Time::getMillisecondCounterHiRes() + 1500.0;
+                lastPacket = juce::Time::getMillisecondCounterHiRes() + 3000.0;   // about 4.5 s on screen
                 shown = true;
             }
             else if (mpk::parseParameterPacket (packet, name, valueText, value))
@@ -1085,7 +1085,15 @@ void MPKLayoutsProcessor::ParameterListener::run()
         else if (shown && juce::Time::getMillisecondCounterHiRes() - lastPacket > kRestoreMs)
         {
             shown = false;
-            const auto restore = owner.screenNameOnKeyboard();
+            auto restore = owner.screenNameOnKeyboard();
+            if (restore.isEmpty())
+            {
+                // No layout sent from here (e.g. only the script drives the keyboard): put back the
+                // name of the LiveSuit preset the script works with, never leave the text on screen.
+                const mpk::Bytes liveSuit ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
+                                           (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+                restore = juce::String (mpk::presetName (liveSuit));
+            }
             if (restore.isNotEmpty())
             {
                 LayoutSender::Job job;

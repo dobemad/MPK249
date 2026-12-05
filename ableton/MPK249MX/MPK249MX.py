@@ -424,8 +424,8 @@ class MPK249MX(ControlSurface):
     # from the names of the rack's 16 visible pads (the ones the bank plays).
     # (colour, words): the first group with a word in the pad's name wins. Codes as in _mx_pad_colour.
     DRUM_GROUPS = (
-        (8, ('closed hat', 'closedhat', 'closed hh', 'chh', 'ch', 'hhc', 'hh closed', 'hat closed', 'pedal hat', 'phh')),
-        (7, ('open hat', 'openhat', 'open hh', 'ohh', 'oh', 'hho', 'hh open', 'hat open')),
+        (8, ('closed hat', 'closedhat', 'closed hi hat', 'closedhihat', 'closed hi-hat', 'closed hh', 'chh', 'ch', 'hhc', 'hh closed', 'hat closed', 'pedal hat', 'phh')),
+        (7, ('open hat', 'openhat', 'open hi hat', 'openhihat', 'open hi-hat', 'open hh', 'ohh', 'oh', 'hho', 'hh open', 'hat open')),
         (9, ('crash', 'ride', 'china', 'splash', 'cymbal', 'cym', 'bell ride')),
         (8, ('hat', 'hats', 'hihat', 'hi-hat', 'hi hat', 'hh')),
         (1, ('kick', 'kik', 'kck', 'bd', 'bass drum', 'bassdrum', '808 kick')),
@@ -1188,6 +1188,7 @@ class MPK249MX(ControlSurface):
         self._mx_say('Recording length: %d bar%s' % (bars, '' if bars == 1 else 's'), 'Rec %d bar' % bars)
 
     def _mx_say(self, message, screen):
+        self.log_message('MPK249MX say: ' + message)
         self.show_message('MPK249MX: ' + message)
         self._mx_send_udp(u'MPK249TEXT\t%s' % screen)
 
