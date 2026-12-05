@@ -123,6 +123,10 @@ class MPK249MX(ControlSurface):
 
             # --- INIZIALIZZAZIONE COMPONENTI ---
             drum_rack = DrumRackComponent(name='Drum_Rack', is_enabled=False, layer=Layer(pads=midimap['Drum_Pads']))
+            # Bank A pads in pad order (pad 1 = note 60): on a track without a Drum Rack they play Live's scale.
+            matrix = midimap['Drum_Pads']
+            self._mx_a_pads = sorted([b for b in (matrix.get_button(x, y) for y in range(matrix.height()) for x in range(matrix.width())) if b is not None],
+                                     key=lambda b: b.original_identifier())
             drum_rack.set_enabled(True)
             
             transport = TransportComponent(name='Transport', is_enabled=False, layer=Layer(play_button=midimap['Play'], stop_button=midimap['Stop']))
@@ -296,6 +300,8 @@ class MPK249MX(ControlSurface):
     SCRIPT_PADS = True
     SCALE_PAD_CHANNEL, CHORD_PAD_CHANNEL = 2, 3     # USB A3 / A4 in LiveSuit
     SCALE_PAD_LOW = 36                              # pad 17 = the root from note 36 (C1 in Live) up
+    SCALE_ON_A = True                               # bank A: Drum Rack on drum tracks, Live's scale elsewhere
+    SCALE_A_LOW = 48                                # bank A in the scale: root from note 48 (C2), an octave above bank B
     TRIAD_ZONE, SEVENTH_ZONE = 96, 108              # the "MPK249 Scala e Accordi" rack's chord zones
     PAD_ROOT, PAD_SCALE, PAD_SEVENTH, PAD_HIT = 1, 9, 10, 16   # red, blue, purple, grey
 
@@ -319,6 +325,7 @@ class MPK249MX(ControlSurface):
                 pad.set_identifier(note)
             for pad, note in zip(self._mx_chord_pads, chord_notes):
                 pad.set_identifier(note)
+            self._mx_translate_bank_a(root, steps)
             self.request_rebuild_midi_map()
             scale_off = [self.PAD_ROOT if (i % n) == 0 else self.PAD_SCALE for i in range(16)]
             chord_off = [self.PAD_ROOT if i % 8 in (0, 7) else (self.PAD_SCALE if i < 8 else self.PAD_SEVENTH) for i in range(16)]
@@ -330,6 +337,27 @@ class MPK249MX(ControlSurface):
                 self._mx_send_udp(u'MPK249PADS\t32\t%s\t%s' % (','.join(str(c) for c in chord_off), hit))
         except Exception:
             self.log_message('MPK249MX scale pads: %s' % traceback.format_exc())
+
+    def _mx_bank_a_scale(self):
+        """True when bank A plays Live's scale: the selected track has no Drum Rack."""
+        track = self.song().view.selected_track
+        return self.SCALE_ON_A and track is not None and self._mx_drum_rack(track) is None
+
+    def _mx_translate_bank_a(self, root, steps):
+        n = len(steps)
+        if self._mx_bank_a_scale():
+            notes = [min(127, self.SCALE_A_LOW + root + 12 * (i // n) + steps[i % n]) for i in range(16)]
+            for pad, note in zip(self._mx_a_pads, notes):
+                pad.set_identifier(note)
+        else:
+            for pad in self._mx_a_pads:
+                pad.use_default_message()   # the Drum Rack's own pad translation plays the pads
+        self.request_rebuild_midi_map()
+
+    def _mx_bank_a_scale_colours(self):
+        root, steps = self._mx_live_scale()
+        n = len(steps)
+        return tuple(self.PAD_ROOT if (i % n) == 0 else self.PAD_SCALE for i in range(16))
 
     # --- Drum pad colours (pad bank A) ---
     # On a track with a Drum Rack the 16 pads of bank A take the colour of their sound, read
@@ -385,6 +413,18 @@ class MPK249MX(ControlSurface):
         drum track sends 'x' colours: the plugin forgets them and the next layout shows its own."""
         track = self.song().view.selected_track
         rack = self._mx_drum_rack(track) if track is not None else None
+        mode = (track, rack is None)
+        if self.SCRIPT_PADS and mode != getattr(self, '_mx_a_mode', None):
+            self._mx_a_mode = mode   # a Drum Rack added or removed: bank A changes role
+            root, steps = self._mx_live_scale()
+            self._mx_translate_bank_a(root, steps)
+        if rack is None and self.SCRIPT_PADS and self._mx_bank_a_scale():
+            colours = ('scale',) + self._mx_bank_a_scale_colours()
+            if colours != self._mx_drum_sent:
+                self._mx_drum_sent = colours
+                self._mx_send_udp(u'MPK249PADS\t%d\t%s\t%s' % (self.DRUM_FIRST_PAD, ','.join(str(c) for c in colours[1:]),
+                                                                ','.join([str(self.PAD_HIT)] * 16)))
+            return
         if rack is None:
             if self._mx_drum_sent not in (None, 'clear'):
                 self._mx_drum_sent = 'clear'
@@ -697,10 +737,11 @@ class MPK249MX(ControlSurface):
         self._mx_root_knob, self._mx_scale_knob = encoders[12], encoders[13]   # knobs C5 / C6
         self._mx_root_knob.add_value_listener(self._mx_on_root)
         self._mx_scale_knob.add_value_listener(self._mx_on_scale_name)
-        # Knobs C7 / C8: pages, like Push's touch strip: Drum Rack pads (bank A), clip grid (bank D).
+        # Knob C7: Drum Rack pages (bank A), like Push's touch strip. Knob C8: previous / next preset
+        # of the instrument, like switches 23 / 24. The clip grid (bank D) moves with the arrows.
         self._mx_drum_page_knob, self._mx_grid_page_knob = encoders[14], encoders[15]
         self._mx_drum_page_knob.add_value_listener(self._mx_on_drum_page)
-        self._mx_grid_page_knob.add_value_listener(self._mx_on_grid_page)
+        self._mx_grid_page_knob.add_value_listener(self._mx_on_preset_knob)
         self._mx_knob_sum = {}
         self._mx_select_buttons = [ButtonElement(False, MIDI_CC_TYPE, SELECT_CHANNEL, 32 + i, name='Select_%d' % (i + 1)) for i in range(8)]
         self._mx_mute_buttons = [ButtonElement(True, MIDI_CC_TYPE, MUTE_CHANNEL, 32 + i, name='Mute_%d' % (i + 1)) for i in range(8)]
@@ -808,7 +849,7 @@ class MPK249MX(ControlSurface):
         song.scale_mode = True
         self._mx_show_scale()
 
-    # --- Pages: knob C7 = Drum Rack pads, knob C8 = clip grid ---
+    # --- Pages: knob C7 = Drum Rack pads (knob C8 = presets; the clip grid moves with the arrows) ---
     DRUM_ROWS = 32          # a Drum Rack has 128 pads = 32 rows of 4; 4 rows are visible
 
     def _mx_drum_page_name(self, rack):
@@ -842,6 +883,11 @@ class MPK249MX(ControlSurface):
                 rack.view.drum_pads_scroll_position = row
                 self.log_message('MPK249MX drums: %s shows pads from note %d' % (track.name, row * 4))
                 return
+
+    def _mx_on_preset_knob(self, value):
+        steps = self._mx_knob_steps('preset', value)
+        if steps:
+            self._mx_preset_step(1 if steps > 0 else -1)   # one preset per click: loading takes a moment
 
     def _mx_on_grid_page(self, value):
         steps = self._mx_knob_steps('grid page', value)
@@ -1213,7 +1259,7 @@ class MPK249MX(ControlSurface):
             self._mx_root_knob.remove_value_listener(self._mx_on_root)
             self._mx_scale_knob.remove_value_listener(self._mx_on_scale_name)
             self._mx_drum_page_knob.remove_value_listener(self._mx_on_drum_page)
-            self._mx_grid_page_knob.remove_value_listener(self._mx_on_grid_page)
+            self._mx_grid_page_knob.remove_value_listener(self._mx_on_preset_knob)
             for button in self._mx_select_buttons:
                 button.remove_value_listener(self._mx_on_select)
             for button in self._mx_mute_buttons:

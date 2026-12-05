@@ -11,16 +11,16 @@ MPK249 with its preset **LiveSuit** (slot 25).
 | DAW Up / Down (CC 88 / 89), Left / Right (CC 20 / 21) | Previous / next scene, previous / next track |
 | Knobs bank A (CC 22-29, ch 1, relative) | Parameters of the selected device: a rack's macros 1-8 |
 | Knobs bank B (CC 22-29, ch 2, relative) | Macros 9-16 of the selected rack (other devices: parameters 9-16) |
-| Knobs bank C (CC 22-29, ch 3, relative) | Selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; Live's scale: 5 root note, 6 scale; 7 Drum Rack page (16 pads up / down), 8 clip grid page (4 scenes up / down) |
+| Knobs bank C (CC 22-29, ch 3, relative) | Selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; Live's scale: 5 root note, 6 scale; 7 Drum Rack page (16 pads up / down), 8 previous / next preset of the instrument (like switches 23 / 24) |
 | Faders bank A / B / C (CC 12-19, ch 1 / 2 / 3) | Volume / send A / send B of tracks 1-8 |
 | Switches bank A (CC 32-39, ch 2) | Select track 1-8 (the selected MIDI track is armed, as on Push); press again = arm on / off |
 | Switches bank B (CC 32-39, ch 3) | Mute tracks 1-8 |
 | Switches 17-21 (CC 32-36, ch 4) | Undo, Quantize the clip to 1/16, Duplicate the clip's loop, Metronome on / off, Live's Scale mode on / off (with the track's Scale devices) |
 | Switch 22 (CC 37, ch 4) | Recording length 1 / 2 / 4 / 8 bars |
 | Switches 23 / 24 (CC 112 / 113, ch 4) | Preset - / + |
-| Pads, bank A (notes on ch 2) | Drum Rack; on a track with a Drum Rack the pads take the colour of their sound (see below) |
-| Pads, bank B / C | Bank B: notes of Live's scale from C1 (root pads red, octave pads blue). Bank C: chords of Live's scale (pads 1-7 triads, 9-15 sevenths, 8 and 16 the root chord) for the *MPK249 Scala e Accordi* rack |
-| Pads, bank D (notes on ch 5) | Clip grid 4 x 4 |
+| Pads, bank A (notes on ch 2) | On a track with a Drum Rack: the Drum Rack, pads coloured by sound (see below). On any other track: Live's scale from C2 (`SCALE_ON_A = False` keeps the plain notes) |
+| Pads, bank B / C | Bank B: notes of Live's scale from C1 (root red, other notes blue). Bank C: chords of Live's scale (pads 1-7 triads, 9-15 sevenths, 8 and 16 the root chord) for the *MPK249 Scala e Accordi* rack |
+| Pads, bank D (notes on ch 5) | Clip grid 4 x 4 from the selected track and scene: move it with the arrows |
 
 **Drum pad colours.** With a Drum Rack on the selected track, the script reads the names of its 16 visible pads and colours bank A by kind of sound: kick red, snare and rim orange, clap amber, closed hi-hat light blue, open hi-hat aqua, other cymbals blue, toms green, cowbell pink, shakers light green, congas and bongos green-blue, tambourine hot pink, claves and blocks light purple, other percussion yellow, anything else purple; empty pads off, grey when hit. It needs MPK249 Layouts in the set (it writes the colours). `DRUM_COLOURS = False` turns it off; `DRUM_GROUPS` holds the words and colours.
 
