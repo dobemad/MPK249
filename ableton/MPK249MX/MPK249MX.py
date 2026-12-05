@@ -973,11 +973,12 @@ class MPK249MX(ControlSurface):
         steps = self._mx_knob_steps('preset', value)
         if steps:
             self._mx_preset_pending = 1 if steps > 0 else -1
+            self._mx_preset_variations = False   # the knob always browses presets
 
     def _mx_run_pending_preset(self):
         step, self._mx_preset_pending = getattr(self, '_mx_preset_pending', 0), 0
         if step:
-            self._mx_preset_step(step)
+            self._mx_preset_step(step, getattr(self, '_mx_preset_variations', True))
 
     def _mx_on_grid_page(self, value):
         steps = self._mx_knob_steps('grid page', value)
@@ -1257,10 +1258,12 @@ class MPK249MX(ControlSurface):
     def _mx_preset_prev(self, value):
         if value:
             self._mx_preset_pending = -1   # runs at the next display tick (see _mx_run_pending_preset)
+            self._mx_preset_variations = True
 
     def _mx_preset_next(self, value):
         if value:
             self._mx_preset_pending = 1
+            self._mx_preset_variations = True
 
     @staticmethod
     def _mx_is_ours(device):
@@ -1284,14 +1287,14 @@ class MPK249MX(ControlSurface):
                 return device
         return None
 
-    def _mx_preset_step(self, step):
+    def _mx_preset_step(self, step, variations=True):
         try:
             device = self._mx_preset_target()
             self.log_message('MPK249MX preset: step %+d on %s' % (step, device.name if device is not None else 'nothing'))
             if device is None:
                 self.show_message('MPK249MX: no instrument on this track')
                 return
-            count = getattr(device, 'variation_count', 0) if getattr(device, 'can_have_chains', False) else 0
+            count = getattr(device, 'variation_count', 0) if variations and getattr(device, 'can_have_chains', False) else 0
             if count > 0:
                 index = (device.selected_variation_index + step) % count
                 device.selected_variation_index = index
@@ -1411,7 +1414,19 @@ class MPK249MX(ControlSurface):
         else:
             index = 0 if step > 0 else len(folder) - 1   # the device is not one of them yet: start at an end
         browser = self.application().browser
-        browser.hotswap_target = device
+        try:
+            browser.hotswap_target = device
+        except RuntimeError:
+            # Seen on a rack just loaded by the previous step: select it, then try again.
+            try:
+                browser.hotswap_target = None
+            except RuntimeError:
+                pass
+            self.song().view.select_device(device)
+            try:
+                browser.hotswap_target = device
+            except RuntimeError:
+                self.log_message('MPK249MX preset: no hot-swap on %s, loading on the selected device' % device.name)
         browser.load_item(folder[index])
         self._mx_preset_show('Preset %d/%d: %s' % (index + 1, len(folder), names[index]), names[index])
         # The new preset may hold its own MPK249 Layouts: put its layout on the keyboard.
