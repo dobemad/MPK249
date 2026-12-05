@@ -66,6 +66,8 @@ public:
     void addStoredLayout (int slot);
     void apply (int index);                              // put layout `index` (1-based) on the keyboard now
     void selectLayout (int index);                       // set the parameter (host sees it) and apply
+    // Write layout `index` (a live layout) into keyboard memory `slot` (1-30): saved, survives power off.
+    bool storeLayoutInMemory (int index, int slot);
 
     // --- preset editor (message thread) ---
     // Changes the dump of live layout `index` (1-based). With liveEdit on, the keyboard follows:

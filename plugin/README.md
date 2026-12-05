@@ -82,7 +82,9 @@ its fields (type, channel, CC, note, colours, mode...). A-D change the pad bank,
 control bank. With **Keyboard follows the edits** each change goes to the keyboard at once:
 only the changed byte, so it is instant. **New layout** starts from a template (Ableton +
 MPK249MX script, or Generic, a plain MIDI CC layout) or copies the current layout;
-**Save as .syx** writes a preset file for the editor app or a keyboard slot. Stored presets
+**Save as .syx** writes a preset file for the editor app or a keyboard slot. **Save in keyboard
+memory...** writes the layout straight into one of the keyboard's 30 memories, after asking (25 is
+the LiveSuit the Ableton script expects). Stored presets
 can't be edited (the plugin has no copy of them). The **Help** tab explains every option and
 lists the CCs the MPK249MX script uses.
 

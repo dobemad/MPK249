@@ -52,6 +52,7 @@ private:
     void setField (const mpk::Field&, int value);
     void newFromTemplate();
     void saveAsFile();
+    void storeInMemory();
     int typeOfSelected() const;
 
     MPKLayoutsProcessor& proc;
@@ -66,6 +67,7 @@ private:
     juce::ComboBox layoutBox;
     juce::TextEditor nameEdit;
     juce::TextButton newButton { "New layout..." }, saveButton { "Save as .syx..." }, sendButton { "Send to keyboard" },
+                     storeButton { "Save in keyboard memory..." },
                      editableButton { "Make editable (read it from the keyboard)" };
     juce::ToggleButton follow { "Keyboard follows the edits" };
     juce::OwnedArray<juce::Label> fieldLabels;

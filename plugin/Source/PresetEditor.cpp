@@ -278,7 +278,7 @@ PresetEditorPanel::PresetEditorPanel (MPKLayoutsProcessor& p) : proc (p)
     fieldTitle.setFont (juce::FontOptions (16.0f, juce::Font::bold));
     nameEdit.setInputRestrictions (mpk::kNameLen);
     for (auto* c : std::initializer_list<juce::Component*> { &keyboard, &layoutLabel, &layoutBox, &nameLabel, &nameEdit, &newButton,
-                                                             &saveButton, &sendButton, &follow, &info, &fieldTitle })
+                                                             &saveButton, &sendButton, &storeButton, &follow, &info, &fieldTitle })
         addAndMakeVisible (c);
     keyboard.onSelect = [this] (ControlRef c) { select (c); };
     keyboard.onDivision = [this] (int d) {
@@ -304,6 +304,7 @@ PresetEditorPanel::PresetEditorPanel (MPKLayoutsProcessor& p) : proc (p)
         });
     };
     saveButton.onClick = [this] { saveAsFile(); };
+    storeButton.onClick = [this] { storeInMemory(); };
     sendButton.onClick = [this] { if (current > 0) proc.selectLayout (current); };
     sendButton.setColour (juce::TextButton::buttonColourId, accent);
     follow.setToggleState (proc.liveEdit.load(), juce::dontSendNotification);
@@ -354,6 +355,7 @@ void PresetEditorPanel::loadCurrent()
         nameEdit.setText ({}, juce::dontSendNotification);
     nameEdit.setEnabled (ok);
     saveButton.setEnabled (ok);
+    storeButton.setEnabled (ok);
     sendButton.setEnabled (current > 0);
     if (layouts.isEmpty())
         info.setText ("No layouts yet. Press \"New layout...\" to start from a template, or add preset files in the Layouts tab.",
@@ -491,6 +493,30 @@ void PresetEditorPanel::saveAsFile()
                           });
 }
 
+void PresetEditorPanel::storeInMemory()
+{
+    if (dump.empty() || current <= 0) return;
+    juce::PopupMenu m;
+    for (int s = 1; s <= 30; ++s)
+        m.addItem (s, "Memory " + juce::String (s) + (s == 25 ? "  (LiveSuit: the Ableton script needs it)" : ""));
+    juce::Component::SafePointer<PresetEditorPanel> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&storeButton), [safe] (int slot) {
+        if (safe == nullptr || slot <= 0) return;
+        juce::String text = "The layout replaces what is saved in memory " + juce::String (slot)
+                            + " of the keyboard. The old preset there is lost unless you saved it (e.g. with the editor app's backup).";
+        if (slot == 25)
+            text += "\n\nMemory 25 is LiveSuit, the map of knobs and switches the MPK249MX script expects in Live.";
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Save in keyboard memory " + juce::String (slot),
+                                            text, "Save", "Cancel", nullptr,
+                                            juce::ModalCallbackFunction::create ([safe, slot] (int ok) {
+                                                if (safe == nullptr || ok == 0) return;
+                                                if (! safe->proc.storeLayoutInMemory (safe->current, slot))
+                                                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "MPK249 Layouts",
+                                                                                            "Only a layout made or edited here can be saved.");
+                                            }));
+    });
+}
+
 void PresetEditorPanel::paint (juce::Graphics& g)
 {
     g.setColour (panel);
@@ -505,6 +531,8 @@ void PresetEditorPanel::resized()
     sendButton.setBounds (top.removeFromRight (130));
     top.removeFromRight (6);
     saveButton.setBounds (top.removeFromRight (120));
+    top.removeFromRight (6);
+    storeButton.setBounds (top.removeFromRight (170));
     top.removeFromRight (6);
     newButton.setBounds (top.removeFromRight (110));
     top.removeFromRight (6);

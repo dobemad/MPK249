@@ -102,6 +102,29 @@ void MPKLayoutsProcessor::handleAsyncUpdate()
     if (tempoChanged.exchange (false)) sendTempoIfChanged();
 }
 
+bool MPKLayoutsProcessor::storeLayoutInMemory (int index, int slot)
+{
+    if (slot < 1 || slot > 30) return false;
+    mpk::Bytes dump;
+    juce::String name;
+    {
+        const juce::ScopedLock sl (layoutLock);
+        if (index < 1 || index > layouts.size()) return false;
+        const auto& l = layouts.getReference (index - 1);
+        if (! l.live || l.dump.getSize() < mpk::kDumpSize) return false;
+        dump.assign ((const uint8_t*) l.dump.getData(), (const uint8_t*) l.dump.getData() + l.dump.getSize());
+        if (l.display.isNotEmpty()) dump = mpk::withDisplayName (dump, l.display.toStdString());
+        name = l.label;
+    }
+    dump = mpk::repairTail (dump);
+    dump[7] = (uint8_t) slot;   // the memory the keyboard stores the preset in
+    LayoutSender::Job job;
+    job.label = "memory " + juce::String (slot) + " <- " + name;
+    job.messages.push_back (std::move (dump));
+    sender.requestMessages (std::move (job));
+    return true;
+}
+
 void MPKLayoutsProcessor::selectLayout (int index)
 {
     auto* p = params.getParameter ("layout");
