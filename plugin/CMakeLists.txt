@@ -87,3 +87,14 @@ foreach(target MPK249Layouts MPK249LayoutsFX)
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 endforeach()
 target_compile_definitions(MPK249LayoutsFX PRIVATE MPK_EFFECT=1)
+
+# Build stamp shown in the editor and in the log, so you can tell which build is installed.
+string(TIMESTAMP MPK_BUILD_DATE "%Y-%m-%d %H:%M" UTC)
+execute_process(COMMAND git rev-parse --short=7 HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                OUTPUT_VARIABLE MPK_GIT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT MPK_GIT_SHA)
+    set(MPK_GIT_SHA "local")
+endif()
+foreach(target MPK249Layouts MPK249LayoutsFX)
+    target_compile_definitions(${target} PRIVATE MPK_BUILD="${MPK_BUILD_DATE} UTC ${MPK_GIT_SHA}")
+endforeach()

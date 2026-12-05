@@ -32,6 +32,9 @@ MPKLayoutsProcessor::MPKLayoutsProcessor()
 {
     params.addParameterListener ("layout", this);
     params.addParameterListener ("send", this);
+   #ifdef MPK_BUILD
+    LayoutSender::writeLog (juce::String ("Plugin loaded, build ") + MPK_BUILD);
+   #endif
     parameterListener.startThread();
 }
 

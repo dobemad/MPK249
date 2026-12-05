@@ -378,6 +378,13 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
 {
     title.setText ("MPK249 Layouts", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+   #ifndef MPK_BUILD
+    #define MPK_BUILD "dev"
+   #endif
+    buildLabel.setText (juce::String ("build ") + MPK_BUILD, juce::dontSendNotification);
+    buildLabel.setColour (juce::Label::textColourId, textDim);
+    buildLabel.setFont (juce::FontOptions (11.0f));
+    buildLabel.setJustificationType (juce::Justification::bottomLeft);
     help.setText ("Layout N goes on the keyboard when the Layout parameter is N (automation, clip envelope), "
                   "or on Program Change N. Live layouts are written into the active preset's RAM: instant, not saved.",
                   juce::dontSendNotification);
@@ -389,7 +396,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     displayLabel.setText ("Screen (8):", juce::dontSendNotification);
     status.setColour (juce::Label::textColourId, textDim);
 
-    for (auto* c : std::initializer_list<juce::Component*> { &title, &help, &portLabel, &portBox, &refreshPorts, &list, &addFile,
+    for (auto* c : std::initializer_list<juce::Component*> { &title, &buildLabel, &help, &portLabel, &portBox, &refreshPorts, &list, &addFile,
                                                              &addSlot, &remove, &up, &down, &tryButton, &editable, &labelLabel, &labelEdit,
                                                              &displayLabel, &displayEdit, &pcToggle, &channelBox, &ccBox,
                                                              &loadToggle, &paramToggle, &installScript, &status })
@@ -656,7 +663,8 @@ void MPKLayoutsEditor::resized()
     editTab.setBounds (top.removeFromRight (70));
     top.removeFromRight (6);
     layoutsTab.setBounds (top.removeFromRight (90));
-    title.setBounds (top);
+    title.setBounds (top.removeFromLeft (170));
+    buildLabel.setBounds (top.withTrimmedBottom (4));
     r.removeFromTop (4);
     auto helpArea = r.removeFromTop (36);
     help.setBounds (helpArea);

@@ -95,7 +95,7 @@ private:
     int tab = 0;
     bool midiOptions = true;
 
-    juce::Label title, portLabel, labelLabel, displayLabel, status, help;
+    juce::Label title, buildLabel, portLabel, labelLabel, displayLabel, status, help;
     juce::ComboBox portBox, channelBox, ccBox;
     juce::TextButton refreshPorts { "Refresh" }, addFile { "Add preset files..." }, addSlot { "Add stored preset..." },
                      remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },
