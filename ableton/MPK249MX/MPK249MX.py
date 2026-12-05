@@ -108,7 +108,8 @@ class MPK249MX(ControlSurface):
                                        for cc, label in ((PRESET_PREV_CC, 'Prev'), (PRESET_NEXT_CC, 'Next'))]
             self._mx_preset_buttons[0].add_value_listener(self._mx_preset_prev)
             self._mx_preset_buttons[1].add_value_listener(self._mx_preset_next)
-            self._mx_preset_folder = None   # (names, items) of the folder being browsed
+            self._mx_preset_folder = None   # items of the folder being browsed
+            self._mx_preset_key = None      # device type (or rack name) that folder belongs to
             self._mx_preset_missing = set()   # names already searched in vain: never search again
             self._mx_preset_pending = 0       # knob C8: one step per display tick, never a queue
 
@@ -1321,24 +1322,66 @@ class MPK249MX(ControlSurface):
         self._mx_preset_show('%s  %d/%d: %s' % (device.name, index + 1, len(presets), presets[index]), presets[index])
         return True
 
+    def _mx_device_presets(self, device):
+        # The presets of the device's own entry in the browser (Instruments > Wavetable > ...,
+        # Plug-ins > Sylenth1 > ...), subfolders included, in browser order. Like Push.
+        kind = getattr(device, 'class_display_name', '') or device.name
+        browser = self.application().browser
+        roots = [getattr(browser, attr, None) for attr in ('instruments', 'audio_effects', 'midi_effects', 'plugins')]
+        budget = 3000
+        entry = None
+        queue = [(r, 0) for r in roots if r is not None]
+        while queue and budget > 0 and entry is None:   # find the device entry (top levels only)
+            folder, depth = queue.pop(0)
+            for child in folder.children:
+                budget -= 1
+                if getattr(child, 'is_device', False) and child.name == kind:
+                    entry = child
+                    break
+                if child.is_folder and depth < 3:
+                    queue.append((child, depth + 1))    # plug-ins sit in format/vendor folders
+        if entry is None:
+            return None
+        presets, queue = [], [entry]
+        while queue and budget > 0:
+            folder = queue.pop(0)
+            children = list(folder.children)
+            budget -= len(children)
+            for child in children:
+                if child.is_folder:
+                    queue.append(child)
+                elif child.is_loadable and not getattr(child, 'is_device', False):
+                    presets.append(child)
+        return presets or None
+
     def _mx_hotswap_step(self, device, step):
         name = device.name
+        is_rack = getattr(device, 'can_have_chains', False)
+        kind = getattr(device, 'class_display_name', '') or name
+        key = name if is_rack else kind   # racks: the folder of the saved rack; others: the device's presets
         folder = self._mx_preset_folder
-        names = [self._mx_base_name(i.name) for i in folder] if folder else []
-        if name not in names and name in self._mx_preset_missing:
-            self.show_message('MPK249MX: "%s" is not a saved preset (save it in the User Library to browse its folder)' % name)
+        if folder and getattr(self, '_mx_preset_key', None) != key and \
+                not (is_rack and name in [self._mx_base_name(i.name) for i in folder]):
+            folder = None
+        if folder is None and key in self._mx_preset_missing:
+            self.show_message('MPK249MX: no presets found for "%s"' % key)
             return
-        if name not in names:
-            self.show_message('MPK249MX: looking for the preset "%s" in the browser...' % name)
-            folder = self._mx_find_preset_folder(name)
+        if folder is None:
+            self.show_message('MPK249MX: looking for the presets of "%s"...' % key)
+            folder = self._mx_find_preset_folder(name) if is_rack else self._mx_device_presets(device)
+            if not folder and not is_rack:
+                folder = self._mx_find_preset_folder(name)   # a device saved in the User Library
             if not folder:
-                self.show_message('MPK249MX: "%s" is not a saved preset (save it in the User Library to browse its folder)' % name)
-                self.log_message('MPK249MX preset: no browser item called %s' % name)
-                self._mx_preset_missing.add(name)
+                self.show_message('MPK249MX: no presets found for "%s" (save it in the User Library to browse its folder)' % key)
+                self.log_message('MPK249MX preset: no presets for %s' % key)
+                self._mx_preset_missing.add(key)
                 return
-            self._mx_preset_folder = folder
-            names = [self._mx_base_name(i.name) for i in folder]
-        index = (names.index(name) + step) % len(folder)
+            self._mx_preset_folder, self._mx_preset_key = folder, key
+        names = [self._mx_base_name(i.name) for i in folder]
+        if name in names:
+            index = (names.index(name) + step) % len(folder)
+        else:
+            index = 0 if step > 0 else len(folder) - 1   # the device is not one of them yet: start at an end
         browser = self.application().browser
         browser.hotswap_target = device
         browser.load_item(folder[index])
