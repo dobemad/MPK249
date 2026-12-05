@@ -498,15 +498,15 @@ void PresetEditorPanel::storeInMemory()
     if (dump.empty() || current <= 0) return;
     juce::PopupMenu m;
     for (int s = 1; s <= 30; ++s)
-        m.addItem (s, "Memory " + juce::String (s) + (s == 25 ? "  (LiveSuit: the Ableton script needs it)" : ""));
+        m.addItem (s, "Preset " + juce::String (s) + (s == 25 ? "  (LiveSuit: the Ableton script needs it)" : ""));
     juce::Component::SafePointer<PresetEditorPanel> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&storeButton), [safe] (int slot) {
         if (safe == nullptr || slot <= 0) return;
-        juce::String text = "The layout replaces what is saved in memory " + juce::String (slot)
-                            + " of the keyboard. The old preset there is lost unless you saved it (e.g. with the editor app's backup).";
+        juce::String text = "The layout is saved on the keyboard as preset " + juce::String (slot)
+                            + ", for good (it stays after power off). The preset saved there now is lost unless you have a copy (e.g. the editor app's backup).";
         if (slot == 25)
-            text += "\n\nMemory 25 is LiveSuit, the map of knobs and switches the MPK249MX script expects in Live.";
-        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Save in keyboard memory " + juce::String (slot),
+            text += "\n\nPreset 25 is LiveSuit, the map of knobs and switches the MPK249MX script expects in Live.";
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Save preset " + juce::String (slot),
                                             text, "Save", "Cancel", nullptr,
                                             juce::ModalCallbackFunction::create ([safe, slot] (int ok) {
                                                 if (safe == nullptr || ok == 0) return;
@@ -532,7 +532,7 @@ void PresetEditorPanel::resized()
     top.removeFromRight (6);
     saveButton.setBounds (top.removeFromRight (120));
     top.removeFromRight (6);
-    storeButton.setBounds (top.removeFromRight (170));
+    storeButton.setBounds (top.removeFromRight (110));
     top.removeFromRight (6);
     newButton.setBounds (top.removeFromRight (110));
     top.removeFromRight (6);
