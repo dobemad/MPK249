@@ -241,6 +241,37 @@ std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t model)
     return msgs;
 }
 
+std::vector<Bytes> padBankMessages (const Bytes& dump, int bank)
+{
+    // RAM arrays of 64 (one byte per pad): type, channel, note, off colour, on colour.
+    constexpr int fields[] = { 0x33C, 0x37C, 0x3BC, 0x57C, 0x5BC };
+    std::vector<Bytes> msgs;
+    if (dump.size() < 8) return msgs;
+    const int first = 16 * std::clamp (bank, 0, 3);
+    const auto& m = ramMap();
+    for (int field : fields)
+    {
+        Bytes data;
+        for (int i = 0; i < 16; ++i)
+        {
+            const auto it = m.find (field + first + i);
+            if (it == m.end() || (size_t) it->second >= dump.size()) return {};
+            data.push_back ((uint8_t) (dump[(size_t) it->second] & 0x7F));
+        }
+        msgs.push_back (ramWrite (dump[3], field + first, data));
+    }
+    return msgs;
+}
+
+std::string rolesPacket (const int roles[4], const int octaves[4])
+{
+    std::string text = "MPK249ROLES\t";
+    for (int b = 0; b < 4; ++b) text += (b ? "," : "") + std::to_string (std::clamp (roles[b], 0, kRoleCount - 1));
+    text += "\t";
+    for (int b = 0; b < 4; ++b) text += (b ? "," : "") + std::to_string (std::clamp (octaves[b], -1, 8));
+    return text;
+}
+
 // --- Preset editing ----------------------------------------------------------
 const char* const kDawNames[5] = { "Enter", "Left", "Right", "Up", "Down" };
 

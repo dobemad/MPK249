@@ -18,9 +18,7 @@ MPK249 with its preset **LiveSuit** (slot 25).
 | Switches 17-21 (CC 32-36, ch 4) | Undo, Quantize the clip to 1/16, Duplicate the clip's loop, Metronome on / off, Live's Scale mode on / off (with the track's Scale devices) |
 | Switch 22 (CC 37, ch 4) | Recording length 1 / 2 / 4 / 8 bars |
 | Switches 23 / 24 (CC 112 / 113, ch 4) | Preset - / + |
-| Pads, bank A (notes on ch 2) | On a track with a Drum Rack: the Drum Rack, pads coloured by sound (see below). On any other track: Live's scale from C2 (`SCALE_ON_A = False` keeps the plain notes) |
-| Pads, bank B / C | Bank B: notes of Live's scale from C1 (root red, other notes blue). Bank C: chords of Live's scale (pads 1-7 triads, 9-15 sevenths, 8 and 16 the root chord) for the *MPK249 Scala e Accordi* rack |
-| Pads, bank D (notes on ch 5) | Clip grid 4 x 4 from the selected track and scene: move it with the arrows |
+| Pads, banks A-D (notes 60-86 on ch 2-5) | A role for each bank, chosen in the plugin's **Pads** tab (default: A Drums, B Scale from C1, C Chords, D Clips). See *Pad banks* below |
 
 **Drum pad colours.** With a Drum Rack on the selected track, the script reads the names of its 16 visible pads and colours bank A by kind of sound: kick red, snare and rim orange, clap amber, closed hi-hat light blue, open hi-hat aqua, other cymbals blue, toms green, cowbell pink, shakers light green, congas and bongos green-blue, tambourine hot pink, claves and blocks light purple, other percussion yellow, anything else purple; empty pads off, grey when hit. It needs MPK249 Layouts in the set (it writes the colours). `DRUM_COLOURS = False` turns it off; `DRUM_GROUPS` holds the words and colours.
 
@@ -42,6 +40,23 @@ the MPK249 Layouts plugin no longer writes pad notes.
 (see [../plugin/README.md](../plugin/README.md)), the script presses the plugin's
 *Send now* parameter and the plugin puts that track's layout on the keyboard. Tracks
 without the plugin leave the keyboard as it is.
+
+## Pad banks
+
+Each pad bank has a role, set in the **Pads** tab of the MPK249 Layouts plugin (the master's, or
+the first plugin in the set) and saved in the Live Set. The script plays the Live roles by
+translating the pads' notes inside Live, as Push does, so changing role or scale is instant:
+
+- **Drums**: the selected track's Drum Rack (16 visible pads, knob C7 pages), each pad coloured by
+  its sound. On a track without a Drum Rack the bank plays Live's scale instead.
+- **Live's scale**: from the octave chosen in the tab, root red, other notes blue.
+- **Chords**: pads 1-7 triads, 9-15 sevenths, 8 and 16 the root chord, for the *MPK249 Scala e
+  Accordi* rack.
+- **Clips 4x4**: the clips of 4 tracks x 4 scenes from the selected track and scene (move with the
+  arrows), in their colours; playing clips blink. A second Clips bank shows the next 4 tracks.
+- **Scale written by the plugin** and **Preset notes**: the script leaves the bank alone.
+
+Keep preset 25 (LiveSuit) on the keyboard: the script expects its pad notes.
 
 ## Simple recording (Session view)
 

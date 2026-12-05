@@ -225,6 +225,17 @@ int main (int argc, char** argv)
         CHECK (changed.size() == 1 && changed[0] == "knob 3");
     }
 
+    {
+        // A bank put back from LiveSuit: 5 writes of 16 bytes, bank B notes 60.. on channel 3 (index 2).
+        const auto live = readFile (root + "/plugin/templates/LiveSuit_MPK249MX.syx");
+        const auto m = mpk::padBankMessages (live, 1);
+        CHECK (m.size() == 5);
+        CHECK (m.size() == 5 && m[2].size() == 10 + 16 + 1 && m[2][10] == 60 && m[2][11] == 62);
+        CHECK (m.size() == 5 && m[1][10] == 3);   // channel 3 = USB A3
+        const int roles[4] = { 0, 1, 2, 3 }, octaves[4] = { 2, 1, 1, 1 };
+        CHECK (mpk::rolesPacket (roles, octaves) == "MPK249ROLES\t0,1,2,3\t2,1,1,1");
+    }
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }

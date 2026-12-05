@@ -70,6 +70,14 @@ constexpr int kTriadZoneLow = 96, kSeventhZoneLow = 108;
 // pad type = Note, the notes, and (optionally) off colours (root / other notes) and on colour.
 std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t modelId = kMpk249);
 
+// The 16 pads of one bank (0-3 = A-D) as they are in `dump`: type, channel, note and colours
+// (RAM writes). Puts a bank back after a scale was written on it.
+std::vector<Bytes> padBankMessages (const Bytes& dump, int bank);
+
+// Pad bank roles (Pads tab), sent to the MPK249MX script: "MPK249ROLES\t0,1,2,3\t2,1,1,1".
+enum BankRole { kRoleDrums, kRoleScale, kRoleChords, kRoleClips, kRolePlugin, kRolePreset, kRoleCount };
+std::string rolesPacket (const int roles[4], const int octaves[4]);
+
 // Folds RAM writes (0x31) of `extra` into the RAM writes of `base` that already cover
 // the same addresses, so a layout and a pad scale arrive together. Writes not covered
 // by `base` are appended.

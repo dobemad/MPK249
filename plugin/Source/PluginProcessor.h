@@ -106,6 +106,16 @@ public:
     static void scriptSeen();
     bool scaleBlockedOnBankA() const;            // the pad scale with Live's root and steps when followed
     bool scaleGoesWithLayouts() const;
+    // --- pad banks (Pads tab): the role of each bank A-D ---
+    // Drums, Scale, Chords, Clips: played by the MPK249MX script in Live (the plugin sends it the
+    // roles). Plugin: this plugin writes its own scale (root, scale, octave) into the bank's notes,
+    // in any DAW. Preset: the notes of the layout, untouched. Octaves in Live's naming (C1 = note 36).
+    struct BankSetup { int role = mpk::kRolePreset, octave = 1, root = 0, scale = 0; };
+    using Banks = std::array<BankSetup, 4>;
+    Banks getBanks() const;
+    void setBanks (const Banks&);                        // message thread; applies them now
+    std::vector<mpk::Bytes> pluginBankMessages() const;  // the Plugin banks' scales (RAM writes)
+    static juce::String rolesPacketToSend();             // from the master, else the first instance
     // --- arpeggiator (message thread) ---
     mpk::Arp getArp() const;
     void setArp (const mpk::Arp&, bool sendNow);         // sendNow: write it into the keyboard's RAM
@@ -157,6 +167,8 @@ private:
     int resolveLink (const TrackLink&) const;            // layoutLock held; 0 = layout gone
     void onTrackSelected (const mpk::SelectedTrack&);
     mpk::PadScale padScale;
+    Banks banks = defaultBanks();                        // under layoutLock
+    static Banks defaultBanks();
     mpk::Arp arp;
     std::atomic<bool> tempoChanged { false };
     int sentBpm = 0;                                     // message thread

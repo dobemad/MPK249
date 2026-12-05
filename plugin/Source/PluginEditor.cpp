@@ -504,7 +504,7 @@ void TracksPanel::resized()
 }
 
 // --- Editor ---------------------------------------------------------------------
-MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), tracksPanel (p), arpPanel (p), editPanel (p)
+MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), tracksPanel (p), padsPanel (p), arpPanel (p), editPanel (p)
 {
     title.setText ("MPK249 Layouts", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
@@ -537,7 +537,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
     }
-    for (auto* t : { &editTab, &arpTab, &helpTab, &tracksTab })
+    for (auto* t : { &editTab, &arpTab, &helpTab, &tracksTab, &padsTab })
     {
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
@@ -548,6 +548,8 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     helpTab.onClick = [this] { showTab (3); };
     arpTab.onClick = [this] { showTab (4); };
     tracksTab.onClick = [this] { tracksPanel.refresh(); showTab (5); };
+    padsTab.onClick = [this] { padsPanel.refresh(); showTab (6); };
+    addChildComponent (padsPanel);
     addChildComponent (scalePanel);
     addChildComponent (tracksPanel);
     addChildComponent (arpPanel);
@@ -647,6 +649,8 @@ void MPKLayoutsEditor::showTab (int t)
     helpText.setVisible (t == 3);
     arpPanel.setVisible (t == 4);
     tracksPanel.setVisible (t == 5);
+    padsPanel.setVisible (t == 6);
+    padsTab.setColour (juce::TextButton::buttonColourId, t == 6 ? accent : panel);
     if (t == 0) refresh();
     layoutsTab.setColour (juce::TextButton::buttonColourId, t == 0 ? accent : panel);
     scalesTab.setColour (juce::TextButton::buttonColourId, t == 1 ? accent : panel);
@@ -795,6 +799,8 @@ void MPKLayoutsEditor::resized()
     top.removeFromRight (6);
     tracksTab.setBounds (top.removeFromRight (70));
     top.removeFromRight (6);
+    padsTab.setBounds (top.removeFromRight (60));
+    top.removeFromRight (6);
     scalesTab.setBounds (top.removeFromRight (100));
     top.removeFromRight (6);
     editTab.setBounds (top.removeFromRight (70));
@@ -816,6 +822,7 @@ void MPKLayoutsEditor::resized()
     status.setBounds (r.removeFromBottom (24));
     scalePanel.setBounds (r);
     tracksPanel.setBounds (r);
+    padsPanel.setBounds (r);
     arpPanel.setBounds (r);
     editPanel.setBounds (r);
     helpText.setBounds (r);
@@ -854,6 +861,122 @@ void MPKLayoutsEditor::resized()
     down.setBounds (buttons.reduced (2, 0));
     r.removeFromBottom (8);
     list.setBounds (r);
+}
+
+//==============================================================================
+// Pads tab
+static const char* const kRoleNames[] = { "Drums (Live)", "Live's scale (Live)", "Chords (Live)", "Clips 4x4 (Live)",
+                                           "Scale written by the plugin", "Preset notes (untouched)" };
+
+PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p)
+{
+    const char* heads[] = { "Bank", "Role", "From octave", "Root", "Scale" };
+    for (int i = 0; i < 5; ++i)
+    {
+        header[i].setText (heads[i], juce::dontSendNotification);
+        header[i].setColour (juce::Label::textColourId, textDim);
+        addAndMakeVisible (header[i]);
+    }
+    for (int b = 0; b < 4; ++b)
+    {
+        bankLabel[b].setText (juce::String ("Bank ") + "ABCD"[b], juce::dontSendNotification);
+        bankLabel[b].setFont (juce::FontOptions (15.0f, juce::Font::bold));
+        addAndMakeVisible (bankLabel[b]);
+        for (int r = 0; r < mpk::kRoleCount; ++r) role[b].addItem (kRoleNames[r], r + 1);
+        for (int o = -1; o <= 7; ++o) octave[b].addItem ("C" + juce::String (o) + " (note " + juce::String (12 * (o + 2)) + ")", o + 2);
+        for (int n = 0; n < 12; ++n) root[b].addItem (mpk::kNoteNames[n], n + 1);
+        for (size_t s = 0; s < mpk::scales().size(); ++s) scale[b].addItem (mpk::scales()[s].name, (int) s + 1);
+        for (auto* c : { &role[b], &octave[b], &root[b], &scale[b] })
+        {
+            addAndMakeVisible (c);
+            c->onChange = [this] { store(); };
+        }
+    }
+    reset.onClick = [this]
+    {
+        auto b = proc.getBanks();
+        const int roles[4] = { mpk::kRoleDrums, mpk::kRoleScale, mpk::kRoleChords, mpk::kRoleClips };
+        const int octaves[4] = { 2, 1, 1, 1 };
+        for (int i = 0; i < 4; ++i) { b[(size_t) i].role = roles[i]; b[(size_t) i].octave = octaves[i]; }
+        proc.setBanks (b);
+        refresh();
+    };
+    addAndMakeVisible (reset);
+    note.setText ("(Live) roles: the MPK249MX script plays the bank in Live, in Live's scale (knobs C5 / C6), and colours it: "
+                  "Drum Rack pads by sound (on a track without a Drum Rack: Live's scale), clips by clip colour. "
+                  "Several Clips banks = the next 4 tracks each. Keep preset 25 (LiveSuit) on the keyboard.\n"
+                  "Scale written by the plugin: its own root and scale, in any DAW, written into the keyboard with every layout. "
+                  "Preset notes: the layout's own pads.\n"
+                  "In Live the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts in the set.",
+                  juce::dontSendNotification);
+    note.setColour (juce::Label::textColourId, textDim);
+    note.setJustificationType (juce::Justification::topLeft);
+    addAndMakeVisible (note);
+    liveInfo.setColour (juce::Label::textColourId, accent);
+    addAndMakeVisible (liveInfo);
+    refresh();
+    startTimer (1000);
+}
+
+void PadsPanel::refresh()
+{
+    const auto b = proc.getBanks();
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto& s = b[(size_t) i];
+        role[i].setSelectedId (s.role + 1, juce::dontSendNotification);
+        octave[i].setSelectedId (s.octave + 2, juce::dontSendNotification);
+        root[i].setSelectedId (s.root + 1, juce::dontSendNotification);
+        scale[i].setSelectedId (s.scale + 1, juce::dontSendNotification);
+        const bool own = s.role == mpk::kRolePlugin;
+        octave[i].setEnabled (own || s.role == mpk::kRoleScale || s.role == mpk::kRoleDrums);
+        root[i].setEnabled (own);
+        scale[i].setEnabled (own);
+    }
+    shownLive = MPKLayoutsProcessor::scriptActive();
+    liveInfo.setText (shownLive ? "MPK249MX script running: the (Live) roles are active."
+                                : "No MPK249MX script: only \"Scale written by the plugin\" and \"Preset notes\" do something.",
+                      juce::dontSendNotification);
+}
+
+void PadsPanel::store()
+{
+    auto b = proc.getBanks();
+    for (int i = 0; i < 4; ++i)
+    {
+        auto& s = b[(size_t) i];
+        s.role = juce::jmax (0, role[i].getSelectedId() - 1);
+        s.octave = octave[i].getSelectedId() - 2;
+        s.root = juce::jmax (0, root[i].getSelectedId() - 1);
+        s.scale = juce::jmax (0, scale[i].getSelectedId() - 1);
+    }
+    proc.setBanks (b);
+    refresh();
+}
+
+void PadsPanel::timerCallback()
+{
+    if (MPKLayoutsProcessor::scriptActive() != shownLive) refresh();
+}
+
+void PadsPanel::resized()
+{
+    auto r = getLocalBounds();
+    const int widths[] = { 70, 230, 150, 70, 200 };
+    auto row = r.removeFromTop (22);
+    for (int i = 0; i < 5; ++i) { header[i].setBounds (row.removeFromLeft (widths[i])); row.removeFromLeft (8); }
+    for (int b = 0; b < 4; ++b)
+    {
+        r.removeFromTop (6);
+        row = r.removeFromTop (28);
+        juce::Component* cells[] = { &bankLabel[b], &role[b], &octave[b], &root[b], &scale[b] };
+        for (int i = 0; i < 5; ++i) { cells[i]->setBounds (row.removeFromLeft (widths[i])); row.removeFromLeft (8); }
+    }
+    r.removeFromTop (10);
+    reset.setBounds (r.removeFromTop (28).removeFromLeft (340));
+    r.removeFromTop (8);
+    liveInfo.setBounds (r.removeFromTop (22));
+    note.setBounds (r.removeFromTop (110));
 }
 
 //==============================================================================

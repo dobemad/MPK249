@@ -61,6 +61,20 @@ them into chords:
 Save the synth with this MIDI Effect Rack (and MPK249 Layouts) as one Instrument Rack preset:
 every sound you make from it has keys in the scale and chords on the pads.
 
+## Pads tab: a role for each pad bank
+
+One row per bank (A-D), with a role:
+
+| Role | Who plays it | Where |
+| --- | --- | --- |
+| Drums, Live's scale, Chords, Clips 4x4 | the MPK249MX script (see [../ableton](../ableton/README.md)) | Ableton Live |
+| Scale written by the plugin (root, scale, octave of its own) | this plugin, into the keyboard's notes, with every layout | any DAW |
+| Preset notes | nobody: the layout's own pads | any DAW |
+
+Four scales on four banks, all banks as clip grids, bank D left to the preset: any mix works. In Live
+the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts loaded,
+and are sent to the script every 2 seconds (UDP 127.0.0.1:47253).
+
 ## Edit tab: the preset editor
 
 Pick a live layout, click a pad, knob, fader, switch or DAW button on the drawing and change

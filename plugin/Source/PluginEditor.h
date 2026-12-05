@@ -55,6 +55,25 @@ private:
     juce::TextButton send { "Send to keyboard" };
 };
 
+// Pads: the role of each pad bank (A-D). In Live the MPK249MX script plays Drums, Scale, Chords and
+// Clips; Plugin writes a scale of its own into the bank (any DAW); Preset leaves the layout's notes.
+class PadsPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit PadsPanel (MPKLayoutsProcessor&);
+    void resized() override;
+    void refresh();
+
+private:
+    void timerCallback() override;
+    void store();
+    MPKLayoutsProcessor& proc;
+    juce::Label header[5], bankLabel[4], note, liveInfo;
+    juce::ComboBox role[4], octave[4], root[4], scale[4];
+    juce::TextButton reset { "Default: A drums, B scale, C chords, D clips" };
+    bool shownLive = false;
+};
+
 // Tracks: this plugin as master. Live's selected track (from the MPK249MX script) gets the
 // layout linked to it; links are kept in the project.
 class TracksPanel : public juce::Component, private juce::Timer
@@ -109,9 +128,10 @@ private:
 
     void showTab (int);
     juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, arpTab { "Arp" }, helpTab { "Help" },
-                     tracksTab { "Tracks" };
+                     tracksTab { "Tracks" }, padsTab { "Pads" };
     ScalePanel scalePanel;
     TracksPanel tracksPanel;
+    PadsPanel padsPanel;
     ArpPanel arpPanel;
     PresetEditorPanel editPanel;
     juce::TextEditor helpText;

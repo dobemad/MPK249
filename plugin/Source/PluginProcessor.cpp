@@ -187,6 +187,7 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
     if (! l.live)
     {
         job.messages = { mpk::selectPresetMessage (l.slot) };
+        for (auto& m : pluginBankMessages()) job.messages.push_back (std::move (m));
         if (scaleGoesWithLayouts())
             for (auto& m : mpk::padScaleMessages (effectivePadScale())) job.messages.push_back (std::move (m));
         if (arpAfterLayout)
@@ -200,6 +201,8 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
     job.messages = mpk::liveMessages (dump);
     if (job.messages.empty()) return false;
     job.messages.push_back (mpk::keysMessage (dump));   // keys channel and octave of this layout
+    if (const auto own = pluginBankMessages(); ! own.empty())   // the Plugin banks keep their scale
+        job.messages = mpk::mergeRamWrites (std::move (job.messages), own);
     if (scaleGoesWithLayouts())   // folded into the layout's own writes: layout and scale arrive together
         job.messages = mpk::mergeRamWrites (std::move (job.messages), mpk::padScaleMessages (effectivePadScale()));
     if (arpAfterLayout)
@@ -271,6 +274,84 @@ bool MPKLayoutsProcessor::scaleGoesWithLayouts() const
     juce::String name;
     if (scaleBlockedOnBankA()) return false;   // the MPK249MX script plays the pads
     return scaleAfterLayout || (followLiveScale && getLiveScale (root, steps, name));
+}
+
+// ---------------------------------------------------------------- pad banks
+
+MPKLayoutsProcessor::Banks MPKLayoutsProcessor::defaultBanks()
+{
+    Banks b;
+    const int roles[4] = { mpk::kRoleDrums, mpk::kRoleScale, mpk::kRoleChords, mpk::kRoleClips };
+    const int octaves[4] = { 2, 1, 1, 1 };
+    for (int i = 0; i < 4; ++i) { b[(size_t) i].role = roles[i]; b[(size_t) i].octave = octaves[i]; }
+    return b;
+}
+
+MPKLayoutsProcessor::Banks MPKLayoutsProcessor::getBanks() const { const juce::ScopedLock sl (layoutLock); return banks; }
+
+std::vector<mpk::Bytes> MPKLayoutsProcessor::pluginBankMessages() const
+{
+    std::vector<mpk::Bytes> msgs;
+    for (int b = 0; b < 4; ++b)
+    {
+        const auto& s = getBanks()[(size_t) b];
+        if (s.role != mpk::kRolePlugin) continue;
+        mpk::PadScale p;
+        p.root = s.root;
+        p.scale = s.scale;
+        p.octave = s.octave + 1;                         // PadScale counts C1 = octave 2
+        p.bank = b;
+        for (auto& m : mpk::padScaleMessages (p)) msgs.push_back (std::move (m));
+    }
+    return msgs;
+}
+
+void MPKLayoutsProcessor::setBanks (const Banks& now)
+{
+    Banks before;
+    {
+        const juce::ScopedLock sl (layoutLock);
+        before = banks;
+        banks = now;
+    }
+    // Plugin banks get their scale; a bank that was Plugin gets its notes back: the LiveSuit ones
+    // in Live (the script translates those), else the layout on the keyboard is sent again.
+    std::vector<mpk::Bytes> msgs = pluginBankMessages();
+    bool resend = false;
+    const mpk::Bytes liveSuit ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
+                               (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+    for (int b = 0; b < 4; ++b)
+        if (before[(size_t) b].role == mpk::kRolePlugin && now[(size_t) b].role != mpk::kRolePlugin)
+        {
+            if (scriptActive())
+                for (auto& m : mpk::padBankMessages (liveSuit, b)) msgs.push_back (std::move (m));
+            else
+                resend = true;
+        }
+    const int current = juce::roundToInt (params.getRawParameterValue ("layout")->load());
+    if (resend && current > 0)
+        sender.request (current, "pad banks changed", true);   // carries the Plugin banks too
+    else if (! msgs.empty())
+    {
+        LayoutSender::Job job;
+        job.label = "pad banks";
+        job.key = "banks";
+        job.messages = std::move (msgs);
+        sender.requestMessages (std::move (job));
+    }
+}
+
+juce::String MPKLayoutsProcessor::rolesPacketToSend()
+{
+    const juce::ScopedLock sl (instanceLock);
+    MPKLayoutsProcessor* source = nullptr;
+    for (auto* p : instances)
+        if (source == nullptr || (p->masterMode.load() && ! source->masterMode.load())) source = p;
+    if (source == nullptr) return {};
+    const auto b = source->getBanks();
+    int roles[4], octaves[4];
+    for (int i = 0; i < 4; ++i) { roles[i] = b[(size_t) i].role; octaves[i] = b[(size_t) i].octave; }
+    return juce::String (mpk::rolesPacket (roles, octaves));
 }
 
 mpk::PadScale MPKLayoutsProcessor::getPadScale() const { const juce::ScopedLock sl (layoutLock); return padScale; }
@@ -513,6 +594,16 @@ void MPKLayoutsProcessor::getStateInformation (juce::MemoryBlock& dest)
         e->setAttribute ("chordColour", p.chordColour);
     }
     {
+        auto* e = root.createNewChildElement ("Banks");
+        const auto b = getBanks();
+        for (int i = 0; i < 4; ++i)
+        {
+            auto* k = e->createNewChildElement ("Bank");
+            k->setAttribute ("role", b[(size_t) i].role); k->setAttribute ("octave", b[(size_t) i].octave);
+            k->setAttribute ("root", b[(size_t) i].root); k->setAttribute ("scale", b[(size_t) i].scale);
+        }
+    }
+    {
         auto* e = root.createNewChildElement ("Master");
         e->setAttribute ("on", masterMode.load());
         e->setAttribute ("default", masterDefault.load());
@@ -551,6 +642,22 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
     liveEdit = xml->getBoolAttribute ("liveEdit", true);
     showParameters = xml->getBoolAttribute ("showParameters", true);
     tempoFollowsHost = xml->getBoolAttribute ("tempoFollowsHost", false);
+    if (auto* e = xml->getChildByName ("Banks"))
+    {
+        auto b = defaultBanks();
+        int i = 0;
+        for (auto* k : e->getChildWithTagNameIterator ("Bank"))
+        {
+            if (i >= 4) break;
+            auto& s = b[(size_t) i++];
+            s.role = juce::jlimit (0, mpk::kRoleCount - 1, k->getIntAttribute ("role", s.role));
+            s.octave = juce::jlimit (-1, 8, k->getIntAttribute ("octave", s.octave));
+            s.root = juce::jlimit (0, 11, k->getIntAttribute ("root", 0));
+            s.scale = juce::jlimit (0, (int) mpk::scales().size() - 1, k->getIntAttribute ("scale", 0));
+        }
+        const juce::ScopedLock sl (layoutLock);
+        banks = b;
+    }
     if (auto* e = xml->getChildByName ("Arp"))
     {
         mpk::Arp a;
@@ -807,7 +914,7 @@ void MPKLayoutsProcessor::ParameterListener::run()
     constexpr int kPort = 47249;           // same as DISPLAY_PORT in the MPK249MX script
     constexpr int kSecondPort = 47252;     // the other plugin file (the script sends to both)
     bool holding = false, primary = false;
-    double lastUpgrade = 0.0;
+    double lastUpgrade = 0.0, lastRoles = 0.0;
     constexpr double kRestoreMs = 1500.0;  // the preset name comes back after this pause
     std::unique_ptr<juce::DatagramSocket> socket;
     double lastPacket = 0.0;
@@ -845,6 +952,14 @@ void MPKLayoutsProcessor::ParameterListener::run()
                 LayoutSender::writeLog ("script messages on port 47252: the other MPK249 Layouts plugin file writes to the keyboard");
             }
             socket = std::move (s);
+        }
+        if (primary && scriptActive() && juce::Time::getMillisecondCounterHiRes() - lastRoles > 2000.0)
+        {
+            // The pad bank roles go to the MPK249MX script, again every 2 s (a reloaded script, a new set).
+            lastRoles = juce::Time::getMillisecondCounterHiRes();
+            const auto packet = rolesPacketToSend();
+            if (packet.isNotEmpty())
+                socket->write ("127.0.0.1", 47253, packet.toRawUTF8(), (int) packet.getNumBytesAsUTF8());
         }
         if (! primary && juce::Time::getMillisecondCounterHiRes() - lastUpgrade > 2000.0)
         {
@@ -894,7 +1009,7 @@ void MPKLayoutsProcessor::ParameterListener::run()
                 LayoutSender::Job job;
                 job.label = "pad colours";
                 job.quiet = true;
-                job.key = "pads";
+                job.key = "pads" + juce::String (first);   // one pending job per bank
                 job.messages = mpk::padColourMessages (first, off, on);
                 LayoutSender::rememberPadColours (first, off, on);
                 owner.sender.requestMessages (std::move (job));
