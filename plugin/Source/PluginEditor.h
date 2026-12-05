@@ -21,7 +21,7 @@ private:
     juce::ToggleButton followLive { "Follow Live's scale (needs the MPK249MX script)" };
     juce::String shownLive;
     juce::ToggleButton colours { "Colour the pads (root / other notes)" }, afterLayout { "Add the scale to every layout sent" };
-    juce::TextButton send { "Send scale to pads" };
+    juce::TextButton send { "Send scale to pads" }, drumPads { "Set bank A: chromatic drum pads" };
     juce::Rectangle<int> preview;
 };
 

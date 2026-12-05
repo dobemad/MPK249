@@ -95,6 +95,21 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
     colours.onClick = [this] { store(); };
     afterLayout.onClick = [this] { proc.scaleAfterLayout = afterLayout.getToggleState(); };
     send.onClick = [this] { proc.sendPadScale(); };
+    // Drum pads with plain notes 36-51 (C1-D#2 in Live): the 16 pads of a Drum Rack in any DAW,
+    // without the MPK249MX script's pad translation. Then Send.
+    drumPads.setTooltip ("Bank A, chromatic from note 36: pad 1 = note 36 ... pad 16 = note 51, like a Drum Rack. Press Send after.");
+    drumPads.onClick = [this] {
+        followLive.setToggleState (false, juce::dontSendNotification);
+        proc.followLiveScale = false;
+        root.setSelectedId (1, juce::dontSendNotification);
+        for (size_t i = 0; i < mpk::scales().size(); ++i)
+            if (juce::String (mpk::scales()[i].name) == "Chromatic") scale.setSelectedId ((int) i + 1, juce::dontSendNotification);
+        octave.setSelectedId (2 + 2, juce::dontSendNotification);   // octave 2 = note 36
+        bank.setSelectedId (1, juce::dontSendNotification);
+        chords.setSelectedId (1, juce::dontSendNotification);
+        store();
+        refreshLive();
+    };
     send.setColour (juce::TextButton::buttonColourId, accent);
     keysNote.setText ("Only the pads: the keyboard does not let presets remap its keys. For the keys use your DAW's "
                       "scale tool (in Live: the Scale MIDI effect with Use Current Scale). Chord pads need a rack in Live "
@@ -103,7 +118,7 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
     keysNote.setColour (juce::Label::textColourId, textDim);
     keysNote.setFont (juce::FontOptions (12.5f));
     keysNote.setJustificationType (juce::Justification::topLeft);
-    for (auto* c : std::initializer_list<juce::Component*> { &colours, &afterLayout, &send, &keysNote })
+    for (auto* c : std::initializer_list<juce::Component*> { &colours, &afterLayout, &send, &drumPads, &keysNote })
         addAndMakeVisible (c);
     refreshLive();
     startTimer (500);
@@ -195,10 +210,11 @@ void ScalePanel::resized()
     auto right = r.removeFromRight (juce::jmin (260, r.getWidth() / 2));
     right.removeFromTop (22);
     // The button sits under the preview, so it keeps its size however small the window is.
-    const int side = juce::jmax (0, juce::jmin (right.getWidth(), right.getHeight() - 44));
+    const int side = juce::jmax (0, juce::jmin (right.getWidth(), right.getHeight() - 76));
     preview = right.withSizeKeepingCentre (side, side).withY (right.getY());
     const int buttonWidth = juce::jmin (right.getWidth(), juce::jmax (side, 180));
     send.setBounds (juce::Rectangle<int> (side >= buttonWidth ? preview.getX() : right.getX(), preview.getBottom() + 12, buttonWidth, 32));
+    drumPads.setBounds (send.getBounds().translated (0, 38).withHeight (26));
     r.removeFromRight (16);
     auto line = [&r] (juce::Label& l, juce::Component& c) {
         auto row = r.removeFromTop (28);
