@@ -194,8 +194,11 @@ void ScalePanel::resized()
     r.removeFromBottom (6);
     auto right = r.removeFromRight (juce::jmin (260, r.getWidth() / 2));
     right.removeFromTop (22);
-    const int side = juce::jmin (right.getWidth(), right.getHeight());
+    // The button sits under the preview, so it keeps its size however small the window is.
+    const int side = juce::jmax (0, juce::jmin (right.getWidth(), right.getHeight() - 44));
     preview = right.withSizeKeepingCentre (side, side).withY (right.getY());
+    const int buttonWidth = juce::jmin (right.getWidth(), juce::jmax (side, 180));
+    send.setBounds (juce::Rectangle<int> (side >= buttonWidth ? preview.getX() : right.getX(), preview.getBottom() + 12, buttonWidth, 32));
     r.removeFromRight (16);
     auto line = [&r] (juce::Label& l, juce::Component& c) {
         auto row = r.removeFromTop (28);
@@ -217,8 +220,6 @@ void ScalePanel::resized()
     line (scaleColLabel, scaleCol);
     line (onColLabel, onCol);
     afterLayout.setBounds (r.removeFromTop (26));
-    r.removeFromTop (8);
-    send.setBounds (r.removeFromTop (32).removeFromLeft (200));
 }
 
 // --- Arpeggiator ----------------------------------------------------------------
@@ -493,7 +494,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     showTab (0);
     setResizable (true, true);
     setResizeLimits (720, 480, 1800, 1400);
-    setSize (1000, 620);
+    setSize (1000, 680);
     startTimerHz (5);
 }
 
