@@ -85,13 +85,17 @@ public:
 
 private:
     void timerCallback() override;
+    void rebuildRows();
     MPKLayoutsProcessor& proc;
     juce::ToggleButton master { "Master: send the layout linked to the track selected in Live (needs the MPK249MX script)" };
-    juce::Label selected, layoutLabel, defaultLabel, note;
-    juce::ComboBox layoutBox, defaultBox;
-    juce::TextButton link { "Link to the selected track" }, unlink { "Unlink" };
-    juce::TextEditor links;
-    juce::String shown;
+    juce::Label selected, defaultLabel, note, tableHead;
+    juce::ComboBox defaultBox;
+    // One row per track of the set: its name and the layout linked to it.
+    struct Row { juce::Label name; juce::ComboBox layout; juce::String id, trackName; };
+    juce::OwnedArray<Row> rows;
+    juce::Component rowsHolder;
+    juce::Viewport viewport;
+    juce::String shown, shownRows;
 };
 
 class MPKLayoutsEditor : public juce::AudioProcessorEditor,

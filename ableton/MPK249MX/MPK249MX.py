@@ -497,6 +497,12 @@ class MPK249MX(ControlSurface):
                 self._mx_scale_error_logged = True
                 self.log_message('MPK249MX scale: %s' % traceback.format_exc())
         try:
+            self._mx_watch_track_list()
+        except Exception:
+            if not getattr(self, '_mx_list_error_logged', False):
+                self._mx_list_error_logged = True
+                self.log_message('MPK249MX track list: %s' % traceback.format_exc())
+        try:
             self._mx_poll_roles()
             self._mx_update_banks()
         except Exception as e:
@@ -693,6 +699,23 @@ class MPK249MX(ControlSurface):
         track_id, copy_of = self._mx_track_id(track)
         name = track.name.replace('\t', ' ')
         self._mx_send_udp(u'MPK249TRACK\t%s\t%s\t%d\t%s' % (track_id, name, 1 if own else 0, copy_of))
+
+    # Every track of the set, for the master plugin's table (one packet per track, so a long name
+    # never makes a packet too big): "MPK249TRACKLIST\t<index>\t<count>\t<id>\t<name>\t<own>".
+    # Sent when the list changes, and again every 5 s for a plugin opened later.
+    def _mx_watch_track_list(self):
+        self._mx_list_ticks = getattr(self, '_mx_list_ticks', 0) + 1
+        if self._mx_list_ticks % 10:
+            return                                   # look once a second
+        rows = []
+        for track in self.song().tracks:
+            track_id, _ = self._mx_track_id(track)
+            rows.append((track_id, track.name.replace('\t', ' '), 1 if self._layouts_send_parameter(track) else 0))
+        if rows == getattr(self, '_mx_list_sent', None) and self._mx_list_ticks % 50:
+            return
+        self._mx_list_sent = rows
+        for index, (track_id, name, own) in enumerate(rows):
+            self._mx_send_udp(u'MPK249TRACKLIST\t%d\t%d\t%s\t%s\t%d' % (index, len(rows), track_id, name, own))
 
     def _layouts_send_parameter(self, track):
         for device in self._all_devices(track.devices):

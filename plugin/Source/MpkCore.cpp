@@ -716,6 +716,20 @@ bool parseTrackPacket (const std::string& packet, SelectedTrack& track)
     return true;
 }
 
+bool parseTrackListPacket (const std::string& packet, int& index, int& count, SelectedTrack& track)
+{
+    const auto parts = splitString (packet, '\t');
+    if (parts.size() < 6 || parts[0] != "MPK249TRACKLIST") return false;
+    try { index = std::stoi (parts[1]); count = std::stoi (parts[2]); }
+    catch (...) { return false; }
+    if (count < 1 || count > 1000 || index < 0 || index >= count) return false;
+    track.id = parts[3];
+    track.name = parts[4];
+    track.own = parts[5] == "1";
+    track.copyOf.clear();
+    return true;
+}
+
 bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, Bytes& on)
 {
     const auto parts = splitString (packet, '\t');

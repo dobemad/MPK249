@@ -236,6 +236,14 @@ int main (int argc, char** argv)
         CHECK (mpk::rolesPacket (roles, octaves) == "MPK249ROLES\t0,1,2,3\t2,1,1,1");
     }
 
+    {
+        int index = -1, count = 0;
+        mpk::SelectedTrack t;
+        CHECK (mpk::parseTrackListPacket ("MPK249TRACKLIST\t1\t3\tT1\t2-Bass\t1", index, count, t));
+        CHECK (index == 1 && count == 3 && t.id == "T1" && t.name == "2-Bass" && t.own);
+        CHECK (! mpk::parseTrackListPacket ("MPK249TRACKLIST\t3\t3\tT1\tx\t0", index, count, t));
+    }
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }

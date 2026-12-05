@@ -399,31 +399,23 @@ void ArpPanel::resized()
 TracksPanel::TracksPanel (MPKLayoutsProcessor& p) : proc (p)
 {
     master.setToggleState (proc.masterMode.load(), juce::dontSendNotification);
-    master.onClick = [this] { proc.masterMode = master.getToggleState(); shown = {}; };
-    layoutLabel.setText ("Layout:", juce::dontSendNotification);
+    master.onClick = [this] { proc.masterMode = master.getToggleState(); shown = {}; shownRows = {}; };
     defaultLabel.setText ("Other tracks:", juce::dontSendNotification);
     selected.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    link.setColour (juce::TextButton::buttonColourId, accent);
-    link.onClick = [this] { proc.linkSelectedTrack (layoutBox.getSelectedId()); shown = {}; };
-    unlink.onClick = [this] {
-        mpk::SelectedTrack t;
-        if (MPKLayoutsProcessor::getSelectedTrack (t)) proc.removeTrackLink (juce::String (juce::CharPointer_UTF8 (t.id.c_str())));
-        shown = {};
-    };
+    tableHead.setText ("Tracks of the set (from the MPK249MX script): choose the layout of each one", juce::dontSendNotification);
+    tableHead.setColour (juce::Label::textColourId, textDim);
     defaultBox.onChange = [this] { proc.masterDefault = juce::jmax (0, defaultBox.getSelectedId() - 1); };
-    links.setMultiLine (true);
-    links.setReadOnly (true);
-    links.setColour (juce::TextEditor::backgroundColourId, panel);
-    note.setText ("Put one MPK249 Layouts with all your layouts on any track and switch Master on. Select a track in Live, "
-                  "choose a layout and press Link: from then on selecting that track sends its layout. The link stays with "
-                  "the track when you rename or move it (saved in the Live Set), and a duplicated track keeps it. A track "
-                  "with its own MPK249 Layouts sends its own layout. Use one kind of plugin in a set (Layouts or Layouts FX).",
+    viewport.setViewedComponent (&rowsHolder, false);
+    viewport.setScrollBarsShown (true, false);
+    note.setText ("Put one MPK249 Layouts with all your layouts on any track and switch Master on, then choose a layout "
+                  "for each track below: selecting that track in Live sends its layout. The link stays with the track "
+                  "when you rename or move it (saved in the Live Set), and a duplicated track keeps it. A track with its "
+                  "own MPK249 Layouts sends its own layout.",
                   juce::dontSendNotification);
     note.setColour (juce::Label::textColourId, textDim);
     note.setFont (juce::FontOptions (12.5f));
     note.setJustificationType (juce::Justification::topLeft);
-    for (auto* c : std::initializer_list<juce::Component*> { &master, &selected, &layoutLabel, &layoutBox, &link, &unlink,
-                                                             &defaultLabel, &defaultBox, &links, &note })
+    for (auto* c : std::initializer_list<juce::Component*> { &master, &selected, &tableHead, &viewport, &defaultLabel, &defaultBox, &note })
         addAndMakeVisible (c);
     refresh();
     startTimer (300);
@@ -432,19 +424,53 @@ TracksPanel::TracksPanel (MPKLayoutsProcessor& p) : proc (p)
 void TracksPanel::refresh()
 {
     const auto list = proc.getLayouts();
-    const int chosen = layoutBox.getSelectedId();
-    layoutBox.clear (juce::dontSendNotification);
     defaultBox.clear (juce::dontSendNotification);
     defaultBox.addItem ("Leave the keyboard as it is", 1);
     for (int i = 0; i < list.size(); ++i)
-    {
-        const auto text = juce::String (i + 1) + "  " + list[i].label;
-        layoutBox.addItem (text, i + 1);
-        defaultBox.addItem ("Layout " + text, i + 2);
-    }
-    layoutBox.setSelectedId (chosen > 0 && chosen <= list.size() ? chosen : (list.isEmpty() ? 0 : 1), juce::dontSendNotification);
+        defaultBox.addItem ("Layout " + juce::String (i + 1) + "  " + list[i].label, i + 2);
     defaultBox.setSelectedId (proc.masterDefault.load() <= list.size() ? proc.masterDefault.load() + 1 : 1, juce::dontSendNotification);
     shown = {};
+    shownRows = {};
+}
+
+void TracksPanel::rebuildRows()
+{
+    const auto tracks = MPKLayoutsProcessor::getTrackList();
+    const auto layoutList = proc.getLayouts();
+    mpk::SelectedTrack sel;
+    const bool known = MPKLayoutsProcessor::getSelectedTrack (sel);
+    const juce::String selectedId (juce::CharPointer_UTF8 (sel.id.c_str()));
+    const bool on = master.getToggleState();
+    rows.clear();
+    rowsHolder.removeAllChildren();
+    for (const auto& t : tracks)
+    {
+        auto* row = rows.add (new Row());
+        row->id = juce::String (juce::CharPointer_UTF8 (t.id.c_str()));
+        row->trackName = juce::String (juce::CharPointer_UTF8 (t.name.c_str()));
+        const bool isSelected = known && row->id == selectedId;
+        row->name.setText (row->trackName, juce::dontSendNotification);
+        row->name.setFont (juce::FontOptions (14.0f, isSelected ? juce::Font::bold : juce::Font::plain));
+        if (isSelected) row->name.setColour (juce::Label::textColourId, accent.brighter (0.6f));
+        if (t.own)
+        {
+            row->layout.addItem ("Has its own MPK249 Layouts", 1);
+            row->layout.setSelectedId (1, juce::dontSendNotification);
+            row->layout.setEnabled (false);
+        }
+        else
+        {
+            row->layout.addItem ("No link (other tracks)", 1);
+            for (int i = 0; i < layoutList.size(); ++i)
+                row->layout.addItem (juce::String (i + 1) + "  " + layoutList[i].label, i + 2);
+            row->layout.setSelectedId (proc.linkedLayout (row->id) + 1, juce::dontSendNotification);
+            row->layout.setEnabled (on && row->id.isNotEmpty());
+            row->layout.onChange = [this, row] { proc.linkTrack (row->id, row->trackName, row->layout.getSelectedId() - 1); shownRows = {}; };
+        }
+        rowsHolder.addAndMakeVisible (row->name);
+        rowsHolder.addAndMakeVisible (row->layout);
+    }
+    resized();
 }
 
 void TracksPanel::timerCallback()
@@ -452,31 +478,27 @@ void TracksPanel::timerCallback()
     mpk::SelectedTrack t;
     const bool known = MPKLayoutsProcessor::getSelectedTrack (t);
     const juce::String id (juce::CharPointer_UTF8 (t.id.c_str())), name (juce::CharPointer_UTF8 (t.name.c_str()));
-    const auto linkList = proc.getTrackLinks();
     const auto layoutList = proc.getLayouts();
     const int linked = known ? proc.linkedLayout (id) : 0;
-    juce::String text = ! known ? juce::String ("Selected track: waiting for the MPK249MX script...")
-                                : "Selected track: " + name
-                                      + (t.own ? juce::String ("  (has its own MPK249 Layouts: it sends its own layout)")
-                                               : linked > 0 ? "  ->  layout " + juce::String (linked) + " " + layoutList[linked - 1].label
-                                                            : juce::String ("  (no link)"));
-    juce::String all;
-    for (const auto& l : linkList)
+    const juce::String text = ! known ? juce::String ("Selected track: waiting for the MPK249MX script...")
+                                      : "Selected track: " + name
+                                            + (t.own ? juce::String ("  (has its own MPK249 Layouts)")
+                                               : linked > 0 && linked <= layoutList.size() ? "  ->  layout " + juce::String (linked) + " " + layoutList[linked - 1].label
+                                                                                           : juce::String ("  (no link)"));
+    if (text != shown) { shown = text; selected.setText (text, juce::dontSendNotification); }
+    // Rebuild the table when the tracks, their links or the layouts change (not while a menu is open).
+    juce::String key = (master.getToggleState() ? "1|" : "0|") + id + "|";
+    for (const auto& tr : MPKLayoutsProcessor::getTrackList())
     {
-        int index = 0;
-        for (int i = 0; i < layoutList.size(); ++i)
-            if (layoutList[i].label == l.layoutLabel) { index = (l.layout == i + 1 || index == 0) ? i + 1 : index; }
-        all << l.name << "  ->  " << (index > 0 ? juce::String (index) + " " + l.layoutLabel : "(layout removed: " + l.layoutLabel + ")") << "\n";
+        const juce::String tid (juce::CharPointer_UTF8 (tr.id.c_str()));
+        key << tid << "/" << juce::String (juce::CharPointer_UTF8 (tr.name.c_str())) << "/" << (tr.own ? 1 : 0) << "/" << proc.linkedLayout (tid) << ";";
     }
-    if (linkList.isEmpty()) all = "No track linked yet.";
-    const auto key = text + "|" + all + (master.getToggleState() ? "1" : "0");
-    if (key == shown) return;
-    shown = key;
-    selected.setText (text, juce::dontSendNotification);
-    links.setText (all, false);
-    const bool on = master.getToggleState();
-    link.setEnabled (on && known && ! layoutList.isEmpty());
-    unlink.setEnabled (on && known && linked > 0);
+    for (const auto& l : layoutList) key << l.label << ";";
+    for (auto* row : rows)
+        if (row->layout.isPopupActive()) return;   // not while a menu is open
+    if (key == shownRows) return;
+    shownRows = key;
+    rebuildRows();
 }
 
 void TracksPanel::resized()
@@ -487,20 +509,21 @@ void TracksPanel::resized()
     selected.setBounds (r.removeFromTop (26));
     r.removeFromTop (6);
     auto row = r.removeFromTop (28);
-    layoutLabel.setBounds (row.removeFromLeft (110));
-    unlink.setBounds (row.removeFromRight (90));
-    row.removeFromRight (6);
-    link.setBounds (row.removeFromRight (200));
-    row.removeFromRight (6);
-    layoutBox.setBounds (row);
-    r.removeFromTop (6);
-    row = r.removeFromTop (28);
     defaultLabel.setBounds (row.removeFromLeft (110));
     defaultBox.setBounds (row);
-    r.removeFromTop (10);
-    note.setBounds (r.removeFromBottom (70));
+    r.removeFromTop (8);
+    note.setBounds (r.removeFromBottom (54));
     r.removeFromBottom (6);
-    links.setBounds (r);
+    tableHead.setBounds (r.removeFromTop (22));
+    viewport.setBounds (r);
+    const int w = juce::jmax (200, viewport.getWidth() - viewport.getScrollBarThickness());
+    rowsHolder.setSize (w, rows.size() * 30);
+    for (int i = 0; i < rows.size(); ++i)
+    {
+        auto line = juce::Rectangle<int> (0, i * 30, w, 28);
+        rows[i]->name.setBounds (line.removeFromLeft (w * 2 / 5));
+        rows[i]->layout.setBounds (line.reduced (4, 0));
+    }
 }
 
 // --- Editor ---------------------------------------------------------------------

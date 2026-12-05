@@ -143,6 +143,11 @@ public:
     std::atomic<int> masterDefault { 0 };                // layout for tracks with no link (0 = none)
     juce::Array<TrackLink> getTrackLinks() const;
     void linkSelectedTrack (int layoutIndex);            // message thread; also sends it now
+    // Links track `id` to layout `layoutIndex` (0 = no link). Sends it now when that track is selected.
+    void linkTrack (const juce::String& id, const juce::String& name, int layoutIndex);
+    // Every track of the set, from the MPK249MX script (order of the set).
+    static juce::Array<mpk::SelectedTrack> getTrackList();
+    static void trackListed (int index, int count, const mpk::SelectedTrack&);
     void removeTrackLink (const juce::String& id);
     int linkedLayout (const juce::String& id) const;     // 0 = no link
     static bool getSelectedTrack (mpk::SelectedTrack&);  // the last track Live selected

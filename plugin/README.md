@@ -99,8 +99,9 @@ plugin shows a warning when it is on.
 ## Tracks tab: one master plugin for the whole set (Ableton Live)
 
 Instead of one plugin per track, put **one** MPK249 Layouts with all your layouts on any track and
-switch **Master** on in the Tracks tab. Select a track in Live, choose a layout, press **Link to the
-selected track**: from then on selecting that track puts its layout on the keyboard.
+switch **Master** on in the Tracks tab. The tab lists every track of the set (sent by the MPK249MX
+script): choose a layout next to each track. From then on selecting that track puts its layout on the
+keyboard. No need to select the track first, so the plugin window can stay where it is.
 
 - The MPK249MX script gives every track a hidden id saved in the Live Set, so the link survives
   renaming and moving the track; a duplicated track gets a new id and keeps the original's layout.

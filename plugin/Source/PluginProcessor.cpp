@@ -27,6 +27,7 @@ namespace
     juce::Array<MPKLayoutsProcessor*> instances;
     bool selectedKnown = false;
     mpk::SelectedTrack selectedTrack;
+    juce::Array<mpk::SelectedTrack> trackList;           // every track of the set (under instanceLock)
 
     void registerInstance (MPKLayoutsProcessor* p, bool add)
     {
@@ -871,6 +872,47 @@ void MPKLayoutsProcessor::linkSelectedTrack (int layoutIndex)
     if (! t.own) sender.request (layoutIndex, "master, track \"" + name + "\" (just linked)", true);
 }
 
+juce::Array<mpk::SelectedTrack> MPKLayoutsProcessor::getTrackList()
+{
+    const juce::ScopedLock sl (instanceLock);
+    return trackList;
+}
+
+void MPKLayoutsProcessor::trackListed (int index, int count, const mpk::SelectedTrack& t)
+{
+    const juce::ScopedLock sl (instanceLock);
+    trackList.resize (count);
+    trackList.set (index, t);
+}
+
+void MPKLayoutsProcessor::linkTrack (const juce::String& id, const juce::String& name, int layoutIndex)
+{
+    if (id.isEmpty()) return;
+    if (layoutIndex <= 0)
+    {
+        removeTrackLink (id);
+        LayoutSender::writeLog ("master: track \"" + name + "\" unlinked");
+        return;
+    }
+    {
+        const juce::ScopedLock sl (layoutLock);
+        if (layoutIndex > layouts.size()) return;
+        int found = -1;
+        for (int i = 0; i < trackLinks.size(); ++i)
+            if (trackLinks.getReference (i).id == id) found = i;
+        if (found < 0) { trackLinks.add ({}); found = trackLinks.size() - 1; }
+        auto& l = trackLinks.getReference (found);
+        l.id = id;
+        l.name = name;
+        l.layout = layoutIndex;
+        l.layoutLabel = layouts.getReference (layoutIndex - 1).label;
+    }
+    LayoutSender::writeLog ("master: track \"" + name + "\" -> layout " + juce::String (layoutIndex));
+    mpk::SelectedTrack t;
+    if (masterMode.load() && getSelectedTrack (t) && juce::String (juce::CharPointer_UTF8 (t.id.c_str())) == id && ! t.own)
+        sender.request (layoutIndex, "master, track \"" + name + "\" (just linked)", true);
+}
+
 void MPKLayoutsProcessor::removeTrackLink (const juce::String& id)
 {
     const juce::ScopedLock sl (layoutLock);
@@ -988,6 +1030,10 @@ void MPKLayoutsProcessor::ParameterListener::run()
             else if (mpk::SelectedTrack track; mpk::parseTrackPacket (packet, track))
             {
                 trackSelected (track);
+            }
+            else if (int index = 0, count = 0; mpk::parseTrackListPacket (packet, index, count, track))
+            {
+                trackListed (index, count, track);
             }
             else if (padPacket && off[0] == mpk::kForgetPadColour)
             {

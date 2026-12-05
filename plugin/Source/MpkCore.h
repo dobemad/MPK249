@@ -166,6 +166,8 @@ bool parseTextPacket (const std::string& packet, std::string& text);
 // track has its own MPK249 Layouts. "copy of": the track was duplicated from that id.
 struct SelectedTrack { std::string id, name, copyOf; bool own = false; };
 bool parseTrackPacket (const std::string& packet, SelectedTrack& track);
+// One track of the set: "MPK249TRACKLIST\t<index>\t<count>\t<id>\t<name>\t<own>".
+bool parseTrackListPacket (const std::string& packet, int& index, int& count, SelectedTrack& track);
 // Any name in 8 characters: kept if it fits, else words shortened ("A Model D Ford" -> "AMdlDFrd").
 std::string screenText8 (const std::string& name);
 // Writes 8 characters into the active preset's name (RAM 0x000): nothing is saved.
