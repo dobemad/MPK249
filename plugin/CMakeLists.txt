@@ -90,8 +90,12 @@ target_compile_definitions(MPK249LayoutsFX PRIVATE MPK_EFFECT=1)
 
 # Build stamp shown in the editor and in the log, so you can tell which build is installed.
 string(TIMESTAMP MPK_BUILD_DATE "%Y-%m-%d %H:%M" UTC)
-execute_process(COMMAND git rev-parse --short=7 HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-                OUTPUT_VARIABLE MPK_GIT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(DEFINED ENV{MPK_SOURCE_SHA} AND NOT "$ENV{MPK_SOURCE_SHA}" STREQUAL "")
+    string(SUBSTRING "$ENV{MPK_SOURCE_SHA}" 0 7 MPK_GIT_SHA)   # CI: the branch's commit, not the PR merge commit
+else()
+    execute_process(COMMAND git rev-parse --short=7 HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                    OUTPUT_VARIABLE MPK_GIT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+endif()
 if(NOT MPK_GIT_SHA)
     set(MPK_GIT_SHA "local")
 endif()

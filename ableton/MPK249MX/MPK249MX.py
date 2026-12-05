@@ -52,7 +52,7 @@ SIMPLE_RECORD = True            # False: REC works as before (fire the highlight
 # knobs B/C = pan of tracks 1-16, switches = arm tracks 1-24.
 #   Knobs A   (USB A1): parameters of the selected device (a rack: macros 1-8)
 #   Knobs B   (USB A2): macros 9-16 of the rack (other devices: parameters 9-16)
-#   Knobs C   (USB A3): selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; Live's scale: 5 root, 6 scale; 7-8 free
+#   Knobs C   (USB A3): selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; Live's scale: 5 root, 6 scale; 7 drum page, 8 clip grid page
 #   Faders A / B / C: volume / send A / send B of tracks 1-8
 #   Switches A (USB A2): select track 1-8 (the selected MIDI track is armed: ARM_FOLLOWS_SELECTION);
 #                        press again on the selected track = arm on / off
@@ -590,6 +590,10 @@ class MPK249MX(ControlSurface):
             return
         if TRACK_MAP:
             self.schedule_message(1, self._mx_arm_selected, track)
+        try:
+            self._mx_drum_auto_page(track)
+        except Exception:
+            self.log_message('MPK249MX drums: %s' % traceback.format_exc())
         if self.DRUM_COLOURS:
             try:
                 self._mx_update_drum_colours()   # before the layout: the plugin must know first
@@ -640,6 +644,10 @@ class MPK249MX(ControlSurface):
         self._mx_root_knob, self._mx_scale_knob = encoders[12], encoders[13]   # knobs C5 / C6
         self._mx_root_knob.add_value_listener(self._mx_on_root)
         self._mx_scale_knob.add_value_listener(self._mx_on_scale_name)
+        # Knobs C7 / C8: pages, like Push's touch strip: Drum Rack pads (bank A), clip grid (bank D).
+        self._mx_drum_page_knob, self._mx_grid_page_knob = encoders[14], encoders[15]
+        self._mx_drum_page_knob.add_value_listener(self._mx_on_drum_page)
+        self._mx_grid_page_knob.add_value_listener(self._mx_on_grid_page)
         self._mx_knob_sum = {}
         self._mx_select_buttons = [ButtonElement(False, MIDI_CC_TYPE, SELECT_CHANNEL, 32 + i, name='Select_%d' % (i + 1)) for i in range(8)]
         self._mx_mute_buttons = [ButtonElement(True, MIDI_CC_TYPE, MUTE_CHANNEL, 32 + i, name='Mute_%d' % (i + 1)) for i in range(8)]
@@ -746,6 +754,54 @@ class MPK249MX(ControlSurface):
                 self.log_message('MPK249MX scale: Live does not know the scale %r' % names[index])
         song.scale_mode = True
         self._mx_show_scale()
+
+    # --- Pages: knob C7 = Drum Rack pads, knob C8 = clip grid ---
+    DRUM_ROWS = 32          # a Drum Rack has 128 pads = 32 rows of 4; 4 rows are visible
+
+    def _mx_drum_page_name(self, rack):
+        row = rack.view.drum_pads_scroll_position
+        low = row * 4
+        return '%s%d-%s%d' % (self.NOTE_NAMES[low % 12], low // 12 - 2, self.NOTE_NAMES[(low + 15) % 12], (low + 15) // 12 - 2)
+
+    def _mx_on_drum_page(self, value):
+        steps = self._mx_knob_steps('drum page', value)
+        if not steps:
+            return
+        track = self.song().view.selected_track
+        rack = self._mx_drum_rack(track) if track is not None else None
+        if rack is None:
+            self._mx_say('no Drum Rack on this track', 'NoDrums')
+            return
+        view = rack.view
+        view.drum_pads_scroll_position = max(0, min(self.DRUM_ROWS - 4, view.drum_pads_scroll_position + 4 * steps))
+        name = self._mx_drum_page_name(rack)
+        self._mx_say('Drum pads %s' % name, name)
+
+    def _mx_drum_auto_page(self, track):
+        """On a drum track whose 16 visible pads are all empty: show the first page with sounds."""
+        rack = self._mx_drum_rack(track)
+        if rack is None or any(len(p.chains) for p in rack.visible_drum_pads):
+            return
+        pads = list(rack.drum_pads)
+        for index, pad in enumerate(pads):
+            if len(pad.chains):
+                row = min(self.DRUM_ROWS - 4, (index // 16) * 4)
+                rack.view.drum_pads_scroll_position = row
+                self.log_message('MPK249MX drums: %s shows pads from note %d' % (track.name, row * 4))
+                return
+
+    def _mx_on_grid_page(self, value):
+        steps = self._mx_knob_steps('grid page', value)
+        if not steps:
+            return
+        song = self.song()
+        scenes = list(song.scenes)
+        if not scenes:
+            return
+        current = scenes.index(song.view.selected_scene) if song.view.selected_scene in scenes else 0
+        target = max(0, min(len(scenes) - 1, current + 4 * steps))
+        song.view.selected_scene = scenes[target]
+        self._mx_say('Clip grid: scenes %d-%d' % (target + 1, min(len(scenes), target + 4)), 'Scn%3d' % (target + 1))
 
     def _mx_on_select(self, value, sender):
         # The switches of bank A are Toggle in LiveSuit: every message is a press.
@@ -1098,6 +1154,8 @@ class MPK249MX(ControlSurface):
             self._mx_groove_knob.remove_value_listener(self._mx_on_groove)
             self._mx_root_knob.remove_value_listener(self._mx_on_root)
             self._mx_scale_knob.remove_value_listener(self._mx_on_scale_name)
+            self._mx_drum_page_knob.remove_value_listener(self._mx_on_drum_page)
+            self._mx_grid_page_knob.remove_value_listener(self._mx_on_grid_page)
             for button in self._mx_select_buttons:
                 button.remove_value_listener(self._mx_on_select)
             for button in self._mx_mute_buttons:

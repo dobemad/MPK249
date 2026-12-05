@@ -225,11 +225,23 @@ mpk::PadScale MPKLayoutsProcessor::effectivePadScale() const
     return p;
 }
 
+namespace { std::atomic<double> lastScriptPacket { -1.0e9 }; }
+
+void MPKLayoutsProcessor::scriptSeen() { lastScriptPacket = juce::Time::getMillisecondCounterHiRes(); }
+bool MPKLayoutsProcessor::scriptActive() { return juce::Time::getMillisecondCounterHiRes() - lastScriptPacket.load() < 10000.0; }
+
+bool MPKLayoutsProcessor::scaleBlockedOnBankA() const
+{
+    const auto p = getPadScale();
+    return scriptActive() && (p.bank == 0 || p.chordBank == 0);
+}
+
 bool MPKLayoutsProcessor::scaleGoesWithLayouts() const
 {
     int root = 0;
     std::vector<int> steps;
     juce::String name;
+    if (scaleBlockedOnBankA()) return false;   // bank A plays the Drum Rack
     return scaleAfterLayout || (followLiveScale && getLiveScale (root, steps, name));
 }
 
@@ -249,6 +261,11 @@ juce::String MPKLayoutsProcessor::describe (const mpk::PadScale& p)
 
 void MPKLayoutsProcessor::sendPadScale()
 {
+    if (scaleBlockedOnBankA())
+    {
+        LayoutSender::writeLog ("pad scale not sent: bank A plays the Drum Rack while the MPK249MX script runs (choose bank B or C)");
+        return;
+    }
     const auto p = effectivePadScale();
     LayoutSender::Job job { describe (p), mpk::padScaleMessages (p) };
     job.key = "scale";
@@ -748,6 +765,7 @@ void MPKLayoutsProcessor::ParameterListener::run()
             std::vector<int> scaleSteps;
             mpk::Bytes off, on;
             const bool padPacket = mpk::parsePadColoursPacket (packet, first, off, on);
+            if (packet.rfind ("MPK249", 0) == 0) scriptSeen();
             if (mpk::parseScalePacket (packet, scaleRoot, scaleSteps, name))
             {
                 // Live's scale: remembered for every instance; the script then presses Send now

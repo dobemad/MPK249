@@ -20,6 +20,7 @@ private:
     juce::ComboBox root, scale, octave, bank, chords, rootCol, scaleCol, onCol;
     juce::ToggleButton followLive { "Follow Live's scale (needs the MPK249MX script)" };
     juce::String shownLive;
+    bool shownBlocked = false;
     juce::ToggleButton colours { "Colour the pads (root / other notes)" }, afterLayout { "Add the scale to every layout sent" };
     juce::TextButton send { "Send scale to pads" }, drumPads { "Set bank A: chromatic drum pads" };
     juce::Rectangle<int> preview;

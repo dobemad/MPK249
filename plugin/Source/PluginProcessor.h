@@ -96,7 +96,12 @@ public:
     std::atomic<bool> followLiveScale { false };
     static void setLiveScale (int root, const std::vector<int>& steps, const juce::String& name);
     static bool getLiveScale (int& root, std::vector<int>& steps, juce::String& name);
-    mpk::PadScale effectivePadScale() const;            // the pad scale with Live's root and steps when followed
+    mpk::PadScale effectivePadScale() const;
+    // While the MPK249MX script runs (a packet in the last 10 s), pad bank A belongs to the Drum Rack
+    // (the script maps the pads onto it): no scale or chords are written there.
+    static bool scriptActive();
+    static void scriptSeen();
+    bool scaleBlockedOnBankA() const;            // the pad scale with Live's root and steps when followed
     bool scaleGoesWithLayouts() const;
     // --- arpeggiator (message thread) ---
     mpk::Arp getArp() const;

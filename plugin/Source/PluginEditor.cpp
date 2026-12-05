@@ -134,7 +134,9 @@ void ScalePanel::refreshLive()
     root.setEnabled (! (follow && known));
     scale.setEnabled (! (follow && known));
     shownLive = known ? juce::String (mpk::kNoteNames[r]) + " " + name : juce::String();
-    liveInfo.setText (! follow ? juce::String ("Root and scale chosen here.")
+    shownBlocked = proc.scaleBlockedOnBankA();
+    liveInfo.setText (shownBlocked ? juce::String ("Bank A plays the Drum Rack while the MPK249MX script runs: choose bank B or C.")
+                      : ! follow ? juce::String ("Root and scale chosen here.")
                       : known ? "Live's scale: " + shownLive + " (change it in Live or with knobs C5 / C6)"
                               : juce::String ("Waiting for Live's scale from the MPK249MX script..."),
                       juce::dontSendNotification);
@@ -146,7 +148,7 @@ void ScalePanel::timerCallback()
     std::vector<int> steps;
     juce::String name;
     const auto now = MPKLayoutsProcessor::getLiveScale (r, steps, name) ? juce::String (mpk::kNoteNames[r]) + " " + name : juce::String();
-    if (now != shownLive) { refreshLive(); repaint(); }
+    if (now != shownLive || proc.scaleBlockedOnBankA() != shownBlocked) { refreshLive(); repaint(); }
 }
 
 void ScalePanel::store()
