@@ -444,6 +444,7 @@ class MPK249MX(ControlSurface):
 
     # --- Parameter display ---
     DISPLAY_PORT = 47249   # UDP port on this computer where the MPK249 Layouts plugin listens
+    SECOND_PORT = 47252    # the other plugin file (Layouts and Layouts FX in the same set): it keeps the state
 
     def update_display(self):
         super(MPK249MX, self).update_display()
@@ -529,7 +530,12 @@ class MPK249MX(ControlSurface):
         try:
             if self._mx_socket is None:
                 self._mx_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self._mx_socket.sendto(text.encode('utf-8'), ('127.0.0.1', self.DISPLAY_PORT))
+            data = text.encode('utf-8')
+            for port in (self.DISPLAY_PORT, self.SECOND_PORT):
+                try:
+                    self._mx_socket.sendto(data, ('127.0.0.1', port))
+                except socket.error:
+                    pass   # Windows may report the other port as unreachable: ignore
         except Exception as e:
             if not self._mx_error_logged:
                 self._mx_error_logged = True

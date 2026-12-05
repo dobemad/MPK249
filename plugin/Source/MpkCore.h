@@ -94,6 +94,9 @@ bool fieldShown (const Field&, int type);
 int fieldValue (const Bytes& dump, Control, int index, const Field&);
 void setFieldValue (Bytes& dump, Control, int index, const Field&, int value);
 std::string optionLabel (const Field&, int value);   // the option's label, or the number
+// Knobs, faders, switches and DAW buttons whose settings differ from `reference` (e.g. "knob 3"):
+// in Live the MPK249MX script expects the LiveSuit controls.
+std::vector<std::string> changedControls (const Bytes& dump, const Bytes& reference);
 std::string noteName (int note);                     // 60 -> "C4"
 extern const char* const kDawNames[5];               // Enter, Left, Right, Up, Down (dump order)
 

@@ -22,7 +22,9 @@ colours and the name on the screen. No extra app and no virtual MIDI port needed
   - **stored preset**: one of the keyboard's 30 presets becomes the active one.
 - The preset files are stored in the project: send the project to a friend and the
   layouts travel with it.
-- **Send the layout when the project opens**: open the set and the keyboard is ready.
+- **Send the layout when the project opens**: open the set and the keyboard is ready. With many
+  plugins in the project only one sends (the master if there is one, else the first loaded); in Live
+  with the MPK249MX script the script sends the selected track's layout instead.
 
 ## Pad scales
 
@@ -77,7 +79,8 @@ off), plus type, division, range, gate and swing. Every change goes straight int
 active preset's RAM (not saved). "Keyboard tempo follows the DAW" switches the keyboard's
 clock to Internal and writes the host tempo whenever it changes, so the arpeggiator runs
 with the transport stopped too (in time, but not locked to the bar). The addresses come
-from the MPK261 map and were checked against an MPK249's RAM.
+from the MPK261 map and were checked against an MPK249's RAM. In Live, where the keyboard follows Live's MIDI clock (Clock External), leave it off: the
+plugin shows a warning when it is on.
 
 ## Tracks tab: one master plugin for the whole set (Ableton Live)
 
@@ -90,8 +93,10 @@ selected track**: from then on selecting that track puts its layout on the keybo
 - A track with its own MPK249 Layouts sends its own layout (it wins over the master).
 - "Other tracks": a layout for tracks with no link, or leave the keyboard as it is.
 - Links follow a layout by name when you reorder the list.
-- Use one kind of plugin in a set (Layouts or Layouts FX): they are separate files and do not see
-  each other.
+- Layouts and Layouts FX can share a set: they are separate files, so the script sends its messages
+  to both (ports 47249 and 47252). The first one loaded writes pad colours and screen text; the other
+  keeps the scale and the selected track, and takes over when the first is removed. The master and its
+  links live in one of them: keep the master's tracks with that kind.
 
 ## Install
 
@@ -133,8 +138,12 @@ Two versions come in the same download:
    *Envelopes*, choose *MPK249 Layouts > Layout* and draw the value (for example 3).
    In Arrangement view, automate the **Layout** parameter.
 4. Or map the Layout parameter to a control of your choice (Configure, then MIDI Map).
-5. **Follow the selected track**: with the MPK249MX Remote Script ([../ableton](../ableton/README.md);
-   the **Install Ableton script...** button in the Layouts tab copies it into Live's User Library),
+5. In Live the layouts should keep the LiveSuit controls (preset 25): a layout that moves knobs,
+   faders or switches gets a warning in the status line and in the log, because the script would
+   lose those controls.
+6. **Follow the selected track**: with the MPK249MX Remote Script ([../ableton](../ableton/README.md);
+   the **Install Ableton script...** button in the Layouts tab copies MPK249MX and MPK249MX_Port4 into
+   Live's User Library, and warns before replacing a newer script with the plugin's older copy),
    selecting a track that holds the plugin puts that track's layout on the keyboard.
    Put one instance on each track that needs its own layout and set its Layout parameter.
 

@@ -82,6 +82,9 @@ public:
 
     // --- options ---
     std::atomic<bool> usePC { true }, sendOnLoad { true };
+    void requestOpenSend (int layout);
+    static void pickOpenSender();
+    std::atomic<int> openPending { 0 };
     std::atomic<int> channel { 0 };     // 0 = any
     std::atomic<int> ccNumber { -1 };   // -1 = off; else CC value n selects layout n
     // --- pad scale (message thread) ---

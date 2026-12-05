@@ -157,6 +157,33 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
     if (index < 1 || index > layouts.size()) return false;
     const auto& l = layouts.getReference (index - 1);
     job.label = l.label;
+    if (scriptActive())
+    {
+        // In Live the MPK249MX script needs the LiveSuit controls (preset 25): warn about a layout
+        // that moves knobs, faders or switches elsewhere.
+        juce::String warning;
+        if (! l.live && l.slot != 25)
+            warning = "stored preset " + juce::String (l.slot) + " is not LiveSuit (25): the script's knobs and switches may not work";
+        else if (l.live)
+        {
+            const mpk::Bytes tmpl ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
+                                   (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+            const mpk::Bytes mine ((const uint8_t*) l.dump.getData(), (const uint8_t*) l.dump.getData() + l.dump.getSize());
+            const auto changed = mpk::changedControls (mine, tmpl);
+            if (! changed.empty())
+            {
+                juce::StringArray names;
+                for (size_t i = 0; i < changed.size() && i < 4; ++i) names.add (changed[i]);
+                warning = juce::String ((int) changed.size()) + " controls differ from LiveSuit (" + names.joinIntoString (", ")
+                          + (changed.size() > 4 ? ", ..." : "") + "): the script may lose them";
+            }
+        }
+        if (warning.isNotEmpty())
+        {
+            LayoutSender::writeLog ("warning, layout " + l.label + ": " + warning);
+            job.label << " - WARNING: " << warning;
+        }
+    }
     if (! l.live)
     {
         job.messages = { mpk::selectPresetMessage (l.slot) };
@@ -583,7 +610,43 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
     params.removeParameterListener ("layout", this);
     p->setValueNotifyingHost (p->convertTo0to1 ((float) current));
     params.addParameterListener ("layout", this);
-    if (sendOnLoad && current > 0) sender.request (current, "project opened");   // the project brings its keyboard back
+    if (sendOnLoad && current > 0) requestOpenSend (current);   // the project brings its keyboard back
+}
+
+// When a project opens every instance with "Send the layout when the project opens" asks to send:
+// only one does, after the project has loaded (the master if there is one, else the first loaded).
+// In Live with the MPK249MX script, the script sends the selected track's layout instead.
+namespace { bool openSendScheduled = false; }
+
+void MPKLayoutsProcessor::requestOpenSend (int layout)
+{
+    const juce::ScopedLock sl (instanceLock);
+    openPending = layout;
+    if (openSendScheduled) return;
+    openSendScheduled = true;
+    juce::Timer::callAfterDelay (2000, [] { pickOpenSender(); });
+}
+
+void MPKLayoutsProcessor::pickOpenSender()
+{
+    const juce::ScopedLock sl (instanceLock);
+    openSendScheduled = false;
+    MPKLayoutsProcessor* chosen = nullptr;
+    int waiting = 0;
+    for (auto* p : instances)
+        if (p->openPending.load() > 0)
+        {
+            ++waiting;
+            if (chosen == nullptr || (p->masterMode.load() && ! chosen->masterMode.load())) chosen = p;
+        }
+    if (chosen == nullptr) return;
+    if (scriptActive())
+        LayoutSender::writeLog ("project opened: the MPK249MX script sends the selected track's layout");
+    else
+        chosen->sender.request (chosen->openPending.load(), waiting > 1 ? "project opened (one plugin of " + juce::String (waiting) + ")"
+                                                                        : juce::String ("project opened"));
+    for (auto* p : instances)
+        p->openPending = 0;
 }
 
 // ---------------------------------------------------------------- master: layout by track
@@ -731,9 +794,20 @@ juce::String MPKLayoutsProcessor::screenNameOnKeyboard() const
     return l.label.startsWith (prefix) ? l.label.substring (prefix.length()) : juce::String();
 }
 
+namespace
+{
+    // One listener per plugin file: "MPK249 Layouts" and "MPK249 Layouts FX" are two files with their
+    // own state, so each needs the script's packets. The first to start takes port 47249 and writes to
+    // the keyboard; the other takes 47252 and only keeps the state (scale, selected track, pad colours).
+    std::atomic<bool> listeningInThisFile { false };
+}
+
 void MPKLayoutsProcessor::ParameterListener::run()
 {
     constexpr int kPort = 47249;           // same as DISPLAY_PORT in the MPK249MX script
+    constexpr int kSecondPort = 47252;     // the other plugin file (the script sends to both)
+    bool holding = false, primary = false;
+    double lastUpgrade = 0.0;
     constexpr double kRestoreMs = 1500.0;  // the preset name comes back after this pause
     std::unique_ptr<juce::DatagramSocket> socket;
     double lastPacket = 0.0;
@@ -745,16 +819,39 @@ void MPKLayoutsProcessor::ParameterListener::run()
         {
             if (socket != nullptr) LayoutSender::forgetPadColours();
             socket.reset();
+            if (holding) { holding = false; listeningInThisFile = false; }
             wait (500);
             continue;
         }
         if (socket == nullptr)
         {
-            // Only one plugin in the set gets the port; the others retry, so one takes over
-            // when that plugin is removed.
+            // One instance per plugin file listens; the others wait, so one takes over when that
+            // instance is removed.
+            bool expected = false;
+            if (! listeningInThisFile.compare_exchange_strong (expected, true)) { wait (2000); continue; }
+            holding = true;
             auto s = std::make_unique<juce::DatagramSocket> (false);
-            if (! s->bindToPort (kPort, "127.0.0.1")) { wait (2000); continue; }
+            primary = s->bindToPort (kPort, "127.0.0.1");
+            if (! primary)
+            {
+                s = std::make_unique<juce::DatagramSocket> (false);
+                if (! s->bindToPort (kSecondPort, "127.0.0.1"))
+                {
+                    holding = false;
+                    listeningInThisFile = false;
+                    wait (2000);
+                    continue;
+                }
+                LayoutSender::writeLog ("script messages on port 47252: the other MPK249 Layouts plugin file writes to the keyboard");
+            }
             socket = std::move (s);
+        }
+        if (! primary && juce::Time::getMillisecondCounterHiRes() - lastUpgrade > 2000.0)
+        {
+            // The other plugin file was removed: take the main port and write to the keyboard.
+            lastUpgrade = juce::Time::getMillisecondCounterHiRes();
+            auto s = std::make_unique<juce::DatagramSocket> (false);
+            if (s->bindToPort (kPort, "127.0.0.1")) { socket = std::move (s); primary = true; }
         }
         if (socket->waitUntilReady (true, 200) == 1)
         {
@@ -781,6 +878,14 @@ void MPKLayoutsProcessor::ParameterListener::run()
             {
                 // The script left a drum track: the next layout shows its own colours on these pads.
                 LayoutSender::forgetPadColours (first, (int) off.size());
+            }
+            else if (padPacket && ! primary)
+            {
+                LayoutSender::rememberPadColours (first, off, on);   // put back after this file's layouts
+            }
+            else if (! primary)
+            {
+                // Screen text: the other plugin file writes it.
             }
             else if (padPacket)
             {
@@ -830,4 +935,5 @@ void MPKLayoutsProcessor::ParameterListener::run()
             }
         }
     }
+    if (holding) listeningInThisFile = false;
 }

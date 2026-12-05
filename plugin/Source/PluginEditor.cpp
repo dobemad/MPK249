@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "AbletonScript.h"
+#include "AbletonPort4.h"
 
 namespace
 {
@@ -297,8 +298,10 @@ ArpPanel::ArpPanel (MPKLayoutsProcessor& p) : proc (p), arp (p.getArp())
 void ArpPanel::timerCallback()
 {
     const int bpm = proc.hostBpm.load();
+    // The keyboard's clock is Internal while this is on: the DAW's MIDI clock (Clock External) is ignored.
     tempoInfo.setText (! proc.tempoFollowsHost.load() ? juce::String()
-                       : bpm > 0 ? "Keyboard tempo: " + juce::String (bpm) + " BPM (from the DAW)"
+                       : MPKLayoutsProcessor::scriptActive() ? juce::String ("Warning: in Live the keyboard follows Live's MIDI clock (Clock External). Switch this off.")
+                       : bpm > 0 ? "Keyboard tempo: " + juce::String (bpm) + " BPM (clock Internal: the DAW's MIDI clock is ignored)"
                                  : "Waiting for the DAW's tempo (the standalone app has none)", juce::dontSendNotification);
 }
 
@@ -906,12 +909,42 @@ void MPKLayoutsEditor::installAbletonScript()
         return;
     }
     juce::Component::SafePointer<MPKLayoutsEditor> safe (this);
+    // Never replace a newer script with the older copy inside this plugin without asking.
+    juce::String message = "The MPK249MX scripts will be copied to:\n" + target.getFullPathName()
+                           + "\n(MPK249MX and MPK249MX_Port4)\n\nAn older copy there is replaced.";
+    auto icon = juce::MessageBoxIconType::QuestionIcon;
+    juce::String install = "Install";
+    const auto installed = target.getChildFile ("MPK249MX").getChildFile ("MPK249MX.py");
+    int size = 0;
+    const auto* data = AbletonScript::getNamedResource ("MPK249MX_py", size);
+    juce::MemoryBlock current;
+    if (installed.existsAsFile() && data != nullptr && installed.loadFileAsData (current)
+        && current.getSize() == (size_t) size && std::memcmp (current.getData(), data, (size_t) size) == 0)
+    {
+        message = "The MPK249MX script in:\n" + target.getFullPathName() + "\nis already the same as the one in this plugin.\n\n"
+                  "Install again anyway (also MPK249MX_Port4)?";
+    }
+   #ifdef MPK_BUILD_ISO
+    else if (installed.existsAsFile())
+    {
+        const auto built = juce::Time::fromISO8601 (MPK_BUILD_ISO);
+        const auto changed = installed.getLastModificationTime();
+        if (built.toMilliseconds() > 0 && changed > built)
+        {
+            icon = juce::MessageBoxIconType::WarningIcon;
+            install = "Replace with the older one";
+            message = "The MPK249MX script already installed is NEWER than the one in this plugin:\n\n"
+                      "installed: changed " + changed.formatted ("%Y-%m-%d %H:%M") + "\n"
+                      "in this plugin: build " + built.formatted ("%Y-%m-%d %H:%M") + "\n\n"
+                      "Installing would put an older script back. Usually: Cancel, and update this plugin instead.";
+        }
+    }
+   #endif
     juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                      .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                      .withIconType (icon)
                                       .withTitle ("Install the Ableton script")
-                                      .withMessage ("The MPK249MX script will be copied to:\n" + target.getChildFile ("MPK249MX").getFullPathName()
-                                                    + "\n\nAn older copy there is replaced.")
-                                      .withButton ("Install")
+                                      .withMessage (message)
+                                      .withButton (install)
                                       .withButton ("Other folder...")
                                       .withButton ("Cancel"),
                                   [safe, target] (int result)
@@ -945,21 +978,43 @@ void MPKLayoutsEditor::chooseRemoteScriptsFolder()
                           });
 }
 
+template <typename Resources>
+static juce::String writeScriptFolder (juce::File folder, Resources)
+{
+    if (! folder.createDirectory())
+        return "Could not create " + folder.getFullPathName();
+    folder.getChildFile ("__pycache__").deleteRecursively();   // Live rebuilds it from the new .py
+    for (int i = 0; i < Resources::count(); ++i)
+    {
+        int size = 0;
+        auto* data = Resources::get (i, size);
+        auto file = folder.getChildFile (Resources::name (i));
+        if (data == nullptr || ! file.replaceWithData (data, (size_t) size))
+            return "Could not write " + file.getFullPathName();
+    }
+    return {};
+}
+
+struct MainScript
+{
+    static int count() { return AbletonScript::namedResourceListSize; }
+    static const char* get (int i, int& size) { return AbletonScript::getNamedResource (AbletonScript::namedResourceList[i], size); }
+    static const char* name (int i) { return AbletonScript::getNamedResourceOriginalFilename (AbletonScript::namedResourceList[i]); }
+};
+
+struct Port4Script
+{
+    static int count() { return AbletonPort4::namedResourceListSize; }
+    static const char* get (int i, int& size) { return AbletonPort4::getNamedResource (AbletonPort4::namedResourceList[i], size); }
+    static const char* name (int i) { return AbletonPort4::getNamedResourceOriginalFilename (AbletonPort4::namedResourceList[i]); }
+};
+
 void MPKLayoutsEditor::writeAbletonScript (juce::File remoteScripts)
 {
     auto folder = remoteScripts.getChildFile ("MPK249MX");
-    juce::String error;
-    if (! folder.createDirectory())
-        error = "Could not create " + folder.getFullPathName();
-    folder.getChildFile ("__pycache__").deleteRecursively();   // Live rebuilds it from the new .py
-    for (int i = 0; error.isEmpty() && i < AbletonScript::namedResourceListSize; ++i)
-    {
-        int size = 0;
-        auto* data = AbletonScript::getNamedResource (AbletonScript::namedResourceList[i], size);
-        auto file = folder.getChildFile (AbletonScript::getNamedResourceOriginalFilename (AbletonScript::namedResourceList[i]));
-        if (data == nullptr || ! file.replaceWithData (data, (size_t) size))
-            error = "Could not write " + file.getFullPathName();
-    }
+    juce::String error = writeScriptFolder (folder, MainScript());
+    if (error.isEmpty())
+        error = writeScriptFolder (remoteScripts.getChildFile ("MPK249MX_Port4"), Port4Script());
     if (error.isNotEmpty())
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Install the Ableton script",
@@ -972,8 +1027,8 @@ void MPKLayoutsEditor::writeAbletonScript (juce::File remoteScripts)
         "In Ableton Live:\n"
         "1. Restart Live (or open it).\n"
         "2. Settings (Preferences) > Link, Tempo & MIDI.\n"
-        "3. In a free Control Surface row choose MPK249MX, Input: MPK249, Output: MPK249 "
-        "(the first MPK249 port, not port 4: port 4 stays with this plugin).\n"
-        "4. Put this plugin on a track and turn on \"Ableton script link\" to see the knob you turn on the "
-        "keyboard screen and the clip colours on pad bank D.");
+        "3. In a free Control Surface row choose MPK249MX, Input: MPK249, Output: MPK249 (the first MPK249 port).\n"
+        "4. In another row choose MPK249MX_Port4, Input and Output: MPK249 (Port 4). It holds port 4 in Live; "
+        "this plugin sends its layouts through it.\n"
+        "5. Load preset 25 (LiveSuit) on the keyboard.");
 }

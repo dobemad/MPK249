@@ -214,6 +214,17 @@ int main (int argc, char** argv)
         CHECK (c[4] == 0x30 && c[9] == 0x0C && c[10] == 0);
     }
 
+    {
+        // Controls that differ from LiveSuit (conflict 1): same file none, a moved knob one.
+        const auto live = readFile (root + "/plugin/templates/LiveSuit_MPK249MX.syx");
+        CHECK (mpk::changedControls (live, live).empty());
+        auto moved = live;
+        const auto& f = mpk::controlFields (mpk::Control::Knob);
+        mpk::setFieldValue (moved, mpk::Control::Knob, 2, f[1], mpk::fieldValue (live, mpk::Control::Knob, 2, f[1]) ^ 1);
+        const auto changed = mpk::changedControls (moved, live);
+        CHECK (changed.size() == 1 && changed[0] == "knob 3");
+    }
+
     std::printf (failures ? "%d failures\n" : "all core tests passed\n", failures);
     return failures ? 1 : 0;
 }

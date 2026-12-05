@@ -74,6 +74,9 @@ set_target_properties(MPKTemplates PROPERTIES POSITION_INDEPENDENT_CODE ON)
 juce_add_binary_data(MPKAbletonScript HEADER_NAME AbletonScript.h NAMESPACE AbletonScript
     SOURCES ../ableton/MPK249MX/__init__.py ../ableton/MPK249MX/MPK249MX.py)
 set_target_properties(MPKAbletonScript PROPERTIES POSITION_INDEPENDENT_CODE ON)
+juce_add_binary_data(MPKAbletonPort4 HEADER_NAME AbletonPort4.h NAMESPACE AbletonPort4
+    SOURCES ../ableton/MPK249MX_Port4/__init__.py ../ableton/MPK249MX_Port4/MPK249MX_Port4.py)
+set_target_properties(MPKAbletonPort4 PROPERTIES POSITION_INDEPENDENT_CODE ON)
 foreach(target MPK249Layouts MPK249LayoutsFX)
     target_sources(${target} PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LayoutSender.cpp
                    Source/PresetEditor.cpp)
@@ -83,13 +86,14 @@ foreach(target MPK249Layouts MPK249LayoutsFX)
         # stops showing the plugin parameters ("Send now" included) to Remote Scripts.
         JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
     target_link_libraries(${target}
-        PRIVATE mpk_core MPKTemplates MPKAbletonScript juce::juce_audio_utils
+        PRIVATE mpk_core MPKTemplates MPKAbletonScript MPKAbletonPort4 juce::juce_audio_utils
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 endforeach()
 target_compile_definitions(MPK249LayoutsFX PRIVATE MPK_EFFECT=1)
 
 # Build stamp shown in the editor and in the log, so you can tell which build is installed.
 string(TIMESTAMP MPK_BUILD_DATE "%Y-%m-%d %H:%M" UTC)
+string(TIMESTAMP MPK_BUILD_ISO "%Y-%m-%dT%H:%M:%SZ" UTC)   # the scripts inside are at most this old
 if(DEFINED ENV{MPK_SOURCE_SHA} AND NOT "$ENV{MPK_SOURCE_SHA}" STREQUAL "")
     string(SUBSTRING "$ENV{MPK_SOURCE_SHA}" 0 7 MPK_GIT_SHA)   # CI: the branch's commit, not the PR merge commit
 else()
@@ -100,5 +104,6 @@ if(NOT MPK_GIT_SHA)
     set(MPK_GIT_SHA "local")
 endif()
 foreach(target MPK249Layouts MPK249LayoutsFX)
-    target_compile_definitions(${target} PRIVATE MPK_BUILD="${MPK_BUILD_DATE} UTC ${MPK_GIT_SHA}")
+    target_compile_definitions(${target} PRIVATE MPK_BUILD="${MPK_BUILD_DATE} UTC ${MPK_GIT_SHA}"
+                                                 MPK_BUILD_ISO="${MPK_BUILD_ISO}")
 endforeach()

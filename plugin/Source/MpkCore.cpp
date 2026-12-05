@@ -406,6 +406,22 @@ int fieldValue (const Bytes& dump, Control c, int index, const Field& f)
     return at < dump.size() ? dump[at] : 0;
 }
 
+std::vector<std::string> changedControls (const Bytes& dump, const Bytes& reference)
+{
+    std::vector<std::string> changed;
+    const std::pair<Control, const char*> kinds[] = { { Control::Knob, "knob" }, { Control::Fader, "fader" },
+                                                      { Control::Switch, "switch" }, { Control::Daw, "DAW button" } };
+    for (const auto& [c, word] : kinds)
+        for (int i = 0; i < controlCount (c); ++i)
+            for (const auto& f : controlFields (c))
+                if (fieldValue (dump, c, i, f) != fieldValue (reference, c, i, f))
+                {
+                    changed.push_back (std::string (word) + " " + std::to_string (i + 1));
+                    break;
+                }
+    return changed;
+}
+
 void setFieldValue (Bytes& dump, Control c, int index, const Field& f, int value)
 {
     const size_t at = (size_t) (controlOffset (c, index) + f.offset);
