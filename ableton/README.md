@@ -89,7 +89,7 @@ The MPK249 Layouts plugin and effects are skipped, even when their window is ope
   Drums).
 
 Turning knob C8 runs through the names (keyboard screen and Live's status bar) and loads the
-preset once the knob rests for about half a second. Each folder is looked up once and remembered. To browse the
+preset once the knob rests for a second. Each folder is looked up once and remembered. To browse the
 sounds kept inside a plugin's own window (Serum, Diva, u-he, Komplete Kontrol, Analog Lab...),
 save the ones you like as Live presets in a User Library folder. If the rack also holds
 MPK249 Layouts, its layout goes on the keyboard with the sound. The preset name shows in

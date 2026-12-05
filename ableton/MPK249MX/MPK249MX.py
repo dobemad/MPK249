@@ -978,7 +978,7 @@ class MPK249MX(ControlSurface):
             self._mx_preset_browse_time = time.time()
             self._mx_preset_preview_due = True
 
-    PRESET_REST = 0.6   # seconds without turning before the preset loads
+    PRESET_REST = 1.0   # seconds without turning before the preset loads
 
     def _mx_run_pending_preset(self):
         step, self._mx_preset_pending = getattr(self, '_mx_preset_pending', 0), 0
