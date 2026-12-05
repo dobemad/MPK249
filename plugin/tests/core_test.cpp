@@ -188,6 +188,15 @@ int main (int argc, char** argv)
         CHECK ((((int) m[0][8] << 7) | m[0][9]) == 0x57C + 48 && (((int) m[1][8] << 7) | m[1][9]) == 0x5BC + 48);
     }
 
+    {   // selected track
+        mpk::SelectedTrack t;
+        CHECK (mpk::parseTrackPacket ("MPK249TRACK\tT1\tBass\t0\t", t) && t.id == "T1" && t.name == "Bass" && ! t.own && t.copyOf.empty());
+        CHECK (mpk::parseTrackPacket ("MPK249TRACK\tT2\tBass 2\t1\tT1", t) && t.own && t.copyOf == "T1");
+        CHECK (mpk::parseTrackPacket ("MPK249TRACK\t\tDrums\t0", t) && t.id.empty() && t.name == "Drums");
+        CHECK (! mpk::parseTrackPacket ("MPK249TRACK\tT1\tBass", t));
+        CHECK (! mpk::parseTrackPacket ("MPK249PADS\t0\t1\t1", t));
+    }
+
     {   // arpeggiator
         mpk::Bytes ram (0x600, 0);
         ram[0x0D] = 4; ram[0x0F] = 60; ram[0x10] = 55; ram[0x12] = 10; ram[0x13] = 2; ram[0x14] = 1; ram[0x15] = 8;

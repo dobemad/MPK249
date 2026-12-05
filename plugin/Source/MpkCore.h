@@ -151,6 +151,10 @@ std::string parameterScreenText (const std::string& name, int value127);
 bool parseScalePacket (const std::string& packet, int& root, std::vector<int>& steps, std::string& name);
 // "MPK249TEXT\t<text>" from the Ableton script (e.g. the preset just loaded).
 bool parseTextPacket (const std::string& packet, std::string& text);
+// "MPK249TRACK\t<id>\t<name>\t<own 0/1>\t<copy of id>": the track selected in Live. own = 1: the
+// track has its own MPK249 Layouts. "copy of": the track was duplicated from that id.
+struct SelectedTrack { std::string id, name, copyOf; bool own = false; };
+bool parseTrackPacket (const std::string& packet, SelectedTrack& track);
 // Any name in 8 characters: kept if it fits, else words shortened ("A Model D Ford" -> "AMdlDFrd").
 std::string screenText8 (const std::string& name);
 // Writes 8 characters into the active preset's name (RAM 0x000): nothing is saved.

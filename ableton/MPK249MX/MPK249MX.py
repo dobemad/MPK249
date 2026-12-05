@@ -22,6 +22,8 @@ import Live
 import socket
 import traceback
 import colorsys
+import random
+import time
 from _Framework.ControlSurface import ControlSurface
 from _Framework.Layer import Layer
 from _Framework.InputControlElement import MIDI_CC_TYPE, MIDI_NOTE_TYPE
@@ -534,6 +536,40 @@ class MPK249MX(ControlSurface):
                     for inner in self._all_devices(chain.devices):
                         yield inner
 
+    # --- Track -> layout link (master plugin) ---
+    # Every track gets a hidden id saved in the Live Set (Track.set_data): it stays the same when
+    # the track is renamed or moved. On selection the script sends "MPK249TRACK\t<id>\t<name>\t<own>\t<copy of>"
+    # and an MPK249 Layouts set as master sends the layout assigned to that id (own = 1: the track
+    # has its own MPK249 Layouts, which wins). A duplicated track carries the same id: it gets a
+    # new one, and "copy of" lets the master copy the assignment.
+    TRACK_ID_KEY = 'mpk249_track_id'
+
+    def _mx_track_id(self, track):
+        """(id, id it was copied from or '')."""
+        try:
+            current = track.get_data(self.TRACK_ID_KEY, '') or ''
+        except Exception as e:
+            if not getattr(self, '_mx_track_data_logged', False):
+                self._mx_track_data_logged = True
+                self.log_message('MPK249MX track link: Track.get_data not available (%s), using names' % e)
+            return '', ''
+        copy_of = ''
+        if current:
+            for other in self.song().tracks:
+                if other is not track and other.get_data(self.TRACK_ID_KEY, '') == current:
+                    copy_of, current = current, ''   # a duplicate: this track gets its own id
+                    break
+        if not current:
+            current = 'T%08x%04x' % (int(time.time()) & 0xFFFFFFFF, random.getrandbits(16))
+            track.set_data(self.TRACK_ID_KEY, current)
+            self.log_message('MPK249MX track link: new id %s for %s%s' % (current, track.name, (' (copy of %s)' % copy_of) if copy_of else ''))
+        return current, copy_of
+
+    def _mx_send_track(self, track, own):
+        track_id, copy_of = self._mx_track_id(track)
+        name = track.name.replace('\t', ' ')
+        self._mx_send_udp(u'MPK249TRACK\t%s\t%s\t%d\t%s' % (track_id, name, 1 if own else 0, copy_of))
+
     def _layouts_send_parameter(self, track):
         for device in self._all_devices(track.devices):
             label = (device.class_name + ' ' + device.class_display_name + ' ' + device.name).upper()
@@ -560,9 +596,14 @@ class MPK249MX(ControlSurface):
             except Exception:
                 pass
         parameter = self._layouts_send_parameter(track)
+        try:
+            self._mx_send_track(track, own=bool(parameter))
+        except Exception as e:
+            self.log_message('MPK249MX track link: %s' % traceback.format_exc())
         if parameter is False:
             return
         if parameter is None:
+            self._mx_send_scale()   # a master plugin may send this track's layout, in Live's scale
             names = ', '.join('%s/%s/%s' % (d.class_name, d.class_display_name, d.name) for d in track.devices)
             self.show_message('MPK249MX: track %s, no MPK249 Layouts [%s]' % (track.name, names))
             self.log_message('MPK249MX layout follow: no MPK249 Layouts on %s [%s]' % (track.name, names))
@@ -840,6 +881,8 @@ class MPK249MX(ControlSurface):
             if self._mx_scale_pending == 0:
                 track = self.song().view.selected_track
                 parameter = self._layouts_send_parameter(track) if track is not None else None
+                if not parameter and track is not None:
+                    self._mx_send_track(track, own=False)   # the master plugin sends the layout again
                 if parameter:
                     self.log_message('MPK249MX scale: %s, Send now on %s' % (packet.split('\t', 1)[1].replace('\t', ' '), track.name))
                     self._press_send(parameter)

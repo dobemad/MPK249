@@ -79,6 +79,20 @@ clock to Internal and writes the host tempo whenever it changes, so the arpeggia
 with the transport stopped too (in time, but not locked to the bar). The addresses come
 from the MPK261 map and were checked against an MPK249's RAM.
 
+## Tracks tab: one master plugin for the whole set (Ableton Live)
+
+Instead of one plugin per track, put **one** MPK249 Layouts with all your layouts on any track and
+switch **Master** on in the Tracks tab. Select a track in Live, choose a layout, press **Link to the
+selected track**: from then on selecting that track puts its layout on the keyboard.
+
+- The MPK249MX script gives every track a hidden id saved in the Live Set, so the link survives
+  renaming and moving the track; a duplicated track gets a new id and keeps the original's layout.
+- A track with its own MPK249 Layouts sends its own layout (it wins over the master).
+- "Other tracks": a layout for tracks with no link, or leave the keyboard as it is.
+- Links follow a layout by name when you reorder the list.
+- Use one kind of plugin in a set (Layouts or Layouts FX): they are separate files and do not see
+  each other.
+
 ## Install
 
 Download the zip for your system from the latest run of the *Build the MPK249 Layouts

@@ -657,6 +657,18 @@ static std::vector<std::string> splitString (const std::string& text, char sep)
     }
 }
 
+bool parseTrackPacket (const std::string& packet, SelectedTrack& track)
+{
+    const auto parts = splitString (packet, '\t');
+    if (parts.size() < 4 || parts[0] != "MPK249TRACK") return false;
+    if (parts[1].empty() && parts[2].empty()) return false;
+    track.id = parts[1];
+    track.name = parts[2];
+    track.own = parts[3] == "1";
+    track.copyOf = parts.size() > 4 ? parts[4] : std::string();
+    return true;
+}
+
 bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, Bytes& on)
 {
     const auto parts = splitString (packet, '\t');

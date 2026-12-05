@@ -19,6 +19,22 @@ juce::String Layout::describe() const
     return "live: " + juce::String (name) + (display.isNotEmpty() ? "  -> screen \"" + display + "\"" : juce::String());
 }
 
+namespace
+{
+    // Every instance in this plugin file (Layouts and Layouts FX are separate files), for the
+    // track packets: whichever instance holds the UDP port hands them to all of them.
+    juce::CriticalSection instanceLock;
+    juce::Array<MPKLayoutsProcessor*> instances;
+    bool selectedKnown = false;
+    mpk::SelectedTrack selectedTrack;
+
+    void registerInstance (MPKLayoutsProcessor* p, bool add)
+    {
+        const juce::ScopedLock sl (instanceLock);
+        if (add) instances.addIfNotAlreadyThere (p); else instances.removeAllInstancesOf (p);
+    }
+}
+
 MPKLayoutsProcessor::MPKLayoutsProcessor()
    #if MPK_EFFECT
     // Effect version: audio in = audio out, untouched.
@@ -36,10 +52,12 @@ MPKLayoutsProcessor::MPKLayoutsProcessor()
     LayoutSender::writeLog (juce::String ("Plugin loaded, build ") + MPK_BUILD);
    #endif
     parameterListener.startThread();
+    registerInstance (this, true);
 }
 
 MPKLayoutsProcessor::~MPKLayoutsProcessor()
 {
+    registerInstance (this, false);
     *alive = false;
     parameterListener.stopThread (2000);
     params.removeParameterListener ("layout", this);
@@ -449,6 +467,17 @@ void MPKLayoutsProcessor::getStateInformation (juce::MemoryBlock& dest)
         e->setAttribute ("followLive", followLiveScale.load()); e->setAttribute ("chordBank", p.chordBank);
         e->setAttribute ("chordColour", p.chordColour);
     }
+    {
+        auto* e = root.createNewChildElement ("Master");
+        e->setAttribute ("on", masterMode.load());
+        e->setAttribute ("default", masterDefault.load());
+        for (const auto& l : getTrackLinks())
+        {
+            auto* t = e->createNewChildElement ("Track");
+            t->setAttribute ("id", l.id); t->setAttribute ("name", l.name);
+            t->setAttribute ("layout", l.layout); t->setAttribute ("layoutLabel", l.layoutLabel);
+        }
+    }
     for (const auto& l : getLayouts())
     {
         auto* e = root.createNewChildElement ("Layout");
@@ -518,12 +547,147 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
         list.add (l);
     }
     setLayouts (list);
+    {
+        juce::Array<TrackLink> links;
+        if (auto* e = xml->getChildByName ("Master"))
+        {
+            masterMode = e->getBoolAttribute ("on", false);
+            masterDefault = juce::jmax (0, e->getIntAttribute ("default", 0));
+            for (auto* t : e->getChildWithTagNameIterator ("Track"))
+                links.add ({ t->getStringAttribute ("id"), t->getStringAttribute ("name"),
+                             t->getStringAttribute ("layoutLabel"), t->getIntAttribute ("layout", 0) });
+        }
+        const juce::ScopedLock sl (layoutLock);
+        trackLinks = links;
+    }
     const int current = xml->getIntAttribute ("layout", 0);
     auto* p = params.getParameter ("layout");
     params.removeParameterListener ("layout", this);
     p->setValueNotifyingHost (p->convertTo0to1 ((float) current));
     params.addParameterListener ("layout", this);
     if (sendOnLoad && current > 0) sender.request (current, "project opened");   // the project brings its keyboard back
+}
+
+// ---------------------------------------------------------------- master: layout by track
+
+void MPKLayoutsProcessor::trackSelected (const mpk::SelectedTrack& t)
+{
+    const juce::ScopedLock sl (instanceLock);   // held while calling: no instance goes away meanwhile
+    selectedKnown = true;
+    selectedTrack = t;
+    for (auto* p : instances)
+        p->onTrackSelected (t);
+}
+
+bool MPKLayoutsProcessor::getSelectedTrack (mpk::SelectedTrack& t)
+{
+    const juce::ScopedLock sl (instanceLock);
+    if (! selectedKnown) return false;
+    t = selectedTrack;
+    return true;
+}
+
+int MPKLayoutsProcessor::resolveLink (const TrackLink& l) const
+{
+    // By number while that layout still has the same name; else the layout with that name
+    // (the list was reordered); else 0.
+    if (l.layout >= 1 && l.layout <= layouts.size() && layouts.getReference (l.layout - 1).label == l.layoutLabel)
+        return l.layout;
+    for (int i = 0; i < layouts.size(); ++i)
+        if (layouts.getReference (i).label == l.layoutLabel)
+            return i + 1;
+    return 0;
+}
+
+void MPKLayoutsProcessor::onTrackSelected (const mpk::SelectedTrack& t)
+{
+    if (! masterMode.load()) return;
+    const juce::String id (juce::CharPointer_UTF8 (t.id.c_str())), name (juce::CharPointer_UTF8 (t.name.c_str()));
+    int index = 0;
+    juce::String how;
+    {
+        const juce::ScopedLock sl (layoutLock);
+        int found = -1;
+        for (int i = 0; i < trackLinks.size() && id.isNotEmpty(); ++i)
+            if (trackLinks.getReference (i).id == id) found = i;
+        if (found < 0 && ! t.copyOf.empty())
+        {
+            // A duplicated track: same layout as the original.
+            const juce::String original (juce::CharPointer_UTF8 (t.copyOf.c_str()));
+            for (int i = 0; i < trackLinks.size(); ++i)
+                if (trackLinks.getReference (i).id == original)
+                {
+                    auto copy = trackLinks.getReference (i);
+                    copy.id = id;
+                    trackLinks.add (copy);
+                    found = trackLinks.size() - 1;
+                    break;
+                }
+        }
+        if (found < 0)   // Live without track data: by name
+            for (int i = 0; i < trackLinks.size(); ++i)
+                if (trackLinks.getReference (i).id.isEmpty() && trackLinks.getReference (i).name.equalsIgnoreCase (name)) found = i;
+        if (found >= 0)
+        {
+            trackLinks.getReference (found).name = name;
+            index = resolveLink (trackLinks.getReference (found));
+            how = "linked";
+        }
+        else
+        {
+            index = masterDefault.load();
+            if (index > layouts.size()) index = 0;
+            how = "default";
+        }
+    }
+    if (t.own || index <= 0) return;   // a track with its own MPK249 Layouts sends its own layout
+    sender.request (index, "master, track \"" + name + "\" (" + how + ")", true);
+}
+
+juce::Array<MPKLayoutsProcessor::TrackLink> MPKLayoutsProcessor::getTrackLinks() const
+{
+    const juce::ScopedLock sl (layoutLock);
+    return trackLinks;
+}
+
+int MPKLayoutsProcessor::linkedLayout (const juce::String& id) const
+{
+    const juce::ScopedLock sl (layoutLock);
+    for (const auto& l : trackLinks)
+        if (l.id == id) return resolveLink (l);
+    return 0;
+}
+
+void MPKLayoutsProcessor::linkSelectedTrack (int layoutIndex)
+{
+    mpk::SelectedTrack t;
+    if (! getSelectedTrack (t)) return;
+    const juce::String id (juce::CharPointer_UTF8 (t.id.c_str())), name (juce::CharPointer_UTF8 (t.name.c_str()));
+    {
+        const juce::ScopedLock sl (layoutLock);
+        if (layoutIndex < 1 || layoutIndex > layouts.size()) return;
+        int found = -1;
+        for (int i = 0; i < trackLinks.size(); ++i)
+        {
+            const auto& l = trackLinks.getReference (i);
+            if (id.isNotEmpty() ? l.id == id : (l.id.isEmpty() && l.name.equalsIgnoreCase (name))) found = i;
+        }
+        if (found < 0) { trackLinks.add ({}); found = trackLinks.size() - 1; }
+        auto& l = trackLinks.getReference (found);
+        l.id = id;
+        l.name = name;
+        l.layout = layoutIndex;
+        l.layoutLabel = layouts.getReference (layoutIndex - 1).label;
+    }
+    LayoutSender::writeLog ("master: track \"" + name + "\" -> layout " + juce::String (layoutIndex));
+    if (! t.own) sender.request (layoutIndex, "master, track \"" + name + "\" (just linked)", true);
+}
+
+void MPKLayoutsProcessor::removeTrackLink (const juce::String& id)
+{
+    const juce::ScopedLock sl (layoutLock);
+    for (int i = trackLinks.size(); --i >= 0;)
+        if (trackLinks.getReference (i).id == id) trackLinks.remove (i);
 }
 
 juce::AudioProcessorEditor* MPKLayoutsProcessor::createEditor() { return new MPKLayoutsEditor (*this); }
@@ -589,6 +753,10 @@ void MPKLayoutsProcessor::ParameterListener::run()
                 // Live's scale: remembered for every instance; the script then presses Send now
                 // on the selected track, whose layout carries the pads in the new scale.
                 setLiveScale (scaleRoot, scaleSteps, juce::String (name));
+            }
+            else if (mpk::SelectedTrack track; mpk::parseTrackPacket (packet, track))
+            {
+                trackSelected (track);
             }
             else if (padPacket && off[0] == mpk::kForgetPadColour)
             {

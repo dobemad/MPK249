@@ -374,8 +374,116 @@ void ArpPanel::resized()
     note.setBounds (rest);
 }
 
+// --- Tracks (master) ------------------------------------------------------------
+TracksPanel::TracksPanel (MPKLayoutsProcessor& p) : proc (p)
+{
+    master.setToggleState (proc.masterMode.load(), juce::dontSendNotification);
+    master.onClick = [this] { proc.masterMode = master.getToggleState(); shown = {}; };
+    layoutLabel.setText ("Layout:", juce::dontSendNotification);
+    defaultLabel.setText ("Other tracks:", juce::dontSendNotification);
+    selected.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+    link.setColour (juce::TextButton::buttonColourId, accent);
+    link.onClick = [this] { proc.linkSelectedTrack (layoutBox.getSelectedId()); shown = {}; };
+    unlink.onClick = [this] {
+        mpk::SelectedTrack t;
+        if (MPKLayoutsProcessor::getSelectedTrack (t)) proc.removeTrackLink (juce::String (juce::CharPointer_UTF8 (t.id.c_str())));
+        shown = {};
+    };
+    defaultBox.onChange = [this] { proc.masterDefault = juce::jmax (0, defaultBox.getSelectedId() - 1); };
+    links.setMultiLine (true);
+    links.setReadOnly (true);
+    links.setColour (juce::TextEditor::backgroundColourId, panel);
+    note.setText ("Put one MPK249 Layouts with all your layouts on any track and switch Master on. Select a track in Live, "
+                  "choose a layout and press Link: from then on selecting that track sends its layout. The link stays with "
+                  "the track when you rename or move it (saved in the Live Set), and a duplicated track keeps it. A track "
+                  "with its own MPK249 Layouts sends its own layout. Use one kind of plugin in a set (Layouts or Layouts FX).",
+                  juce::dontSendNotification);
+    note.setColour (juce::Label::textColourId, textDim);
+    note.setFont (juce::FontOptions (12.5f));
+    note.setJustificationType (juce::Justification::topLeft);
+    for (auto* c : std::initializer_list<juce::Component*> { &master, &selected, &layoutLabel, &layoutBox, &link, &unlink,
+                                                             &defaultLabel, &defaultBox, &links, &note })
+        addAndMakeVisible (c);
+    refresh();
+    startTimer (300);
+}
+
+void TracksPanel::refresh()
+{
+    const auto list = proc.getLayouts();
+    const int chosen = layoutBox.getSelectedId();
+    layoutBox.clear (juce::dontSendNotification);
+    defaultBox.clear (juce::dontSendNotification);
+    defaultBox.addItem ("Leave the keyboard as it is", 1);
+    for (int i = 0; i < list.size(); ++i)
+    {
+        const auto text = juce::String (i + 1) + "  " + list[i].label;
+        layoutBox.addItem (text, i + 1);
+        defaultBox.addItem ("Layout " + text, i + 2);
+    }
+    layoutBox.setSelectedId (chosen > 0 && chosen <= list.size() ? chosen : (list.isEmpty() ? 0 : 1), juce::dontSendNotification);
+    defaultBox.setSelectedId (proc.masterDefault.load() <= list.size() ? proc.masterDefault.load() + 1 : 1, juce::dontSendNotification);
+    shown = {};
+}
+
+void TracksPanel::timerCallback()
+{
+    mpk::SelectedTrack t;
+    const bool known = MPKLayoutsProcessor::getSelectedTrack (t);
+    const juce::String id (juce::CharPointer_UTF8 (t.id.c_str())), name (juce::CharPointer_UTF8 (t.name.c_str()));
+    const auto linkList = proc.getTrackLinks();
+    const auto layoutList = proc.getLayouts();
+    const int linked = known ? proc.linkedLayout (id) : 0;
+    juce::String text = ! known ? juce::String ("Selected track: waiting for the MPK249MX script...")
+                                : "Selected track: " + name
+                                      + (t.own ? juce::String ("  (has its own MPK249 Layouts: it sends its own layout)")
+                                               : linked > 0 ? "  ->  layout " + juce::String (linked) + " " + layoutList[linked - 1].label
+                                                            : juce::String ("  (no link)"));
+    juce::String all;
+    for (const auto& l : linkList)
+    {
+        int index = 0;
+        for (int i = 0; i < layoutList.size(); ++i)
+            if (layoutList[i].label == l.layoutLabel) { index = (l.layout == i + 1 || index == 0) ? i + 1 : index; }
+        all << l.name << "  ->  " << (index > 0 ? juce::String (index) + " " + l.layoutLabel : "(layout removed: " + l.layoutLabel + ")") << "\n";
+    }
+    if (linkList.isEmpty()) all = "No track linked yet.";
+    const auto key = text + "|" + all + (master.getToggleState() ? "1" : "0");
+    if (key == shown) return;
+    shown = key;
+    selected.setText (text, juce::dontSendNotification);
+    links.setText (all, false);
+    const bool on = master.getToggleState();
+    link.setEnabled (on && known && ! layoutList.isEmpty());
+    unlink.setEnabled (on && known && linked > 0);
+}
+
+void TracksPanel::resized()
+{
+    auto r = getLocalBounds();
+    master.setBounds (r.removeFromTop (26));
+    r.removeFromTop (8);
+    selected.setBounds (r.removeFromTop (26));
+    r.removeFromTop (6);
+    auto row = r.removeFromTop (28);
+    layoutLabel.setBounds (row.removeFromLeft (110));
+    unlink.setBounds (row.removeFromRight (90));
+    row.removeFromRight (6);
+    link.setBounds (row.removeFromRight (200));
+    row.removeFromRight (6);
+    layoutBox.setBounds (row);
+    r.removeFromTop (6);
+    row = r.removeFromTop (28);
+    defaultLabel.setBounds (row.removeFromLeft (110));
+    defaultBox.setBounds (row);
+    r.removeFromTop (10);
+    note.setBounds (r.removeFromBottom (70));
+    r.removeFromBottom (6);
+    links.setBounds (r);
+}
+
 // --- Editor ---------------------------------------------------------------------
-MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), arpPanel (p), editPanel (p)
+MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), tracksPanel (p), arpPanel (p), editPanel (p)
 {
     title.setText ("MPK249 Layouts", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
@@ -408,7 +516,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
     }
-    for (auto* t : { &editTab, &arpTab, &helpTab })
+    for (auto* t : { &editTab, &arpTab, &helpTab, &tracksTab })
     {
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
@@ -418,7 +526,9 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     scalesTab.onClick = [this] { showTab (1); };
     helpTab.onClick = [this] { showTab (3); };
     arpTab.onClick = [this] { showTab (4); };
+    tracksTab.onClick = [this] { tracksPanel.refresh(); showTab (5); };
     addChildComponent (scalePanel);
+    addChildComponent (tracksPanel);
     addChildComponent (arpPanel);
     addChildComponent (editPanel);
     addChildComponent (helpText);
@@ -486,6 +596,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         if (safe == nullptr) return;
         safe->refresh();
         safe->editPanel.reload();
+        safe->tracksPanel.refresh();
     };
     // The VST3 gets no Program Change or CC (see CMakeLists.txt): use the Layout parameter there.
     midiOptions = p.wrapperType != juce::AudioProcessor::wrapperType_VST3 && p.acceptsMidi();
@@ -514,12 +625,14 @@ void MPKLayoutsEditor::showTab (int t)
     editPanel.setVisible (t == 2);
     helpText.setVisible (t == 3);
     arpPanel.setVisible (t == 4);
+    tracksPanel.setVisible (t == 5);
     if (t == 0) refresh();
     layoutsTab.setColour (juce::TextButton::buttonColourId, t == 0 ? accent : panel);
     scalesTab.setColour (juce::TextButton::buttonColourId, t == 1 ? accent : panel);
     editTab.setColour (juce::TextButton::buttonColourId, t == 2 ? accent : panel);
     helpTab.setColour (juce::TextButton::buttonColourId, t == 3 ? accent : panel);
     arpTab.setColour (juce::TextButton::buttonColourId, t == 4 ? accent : panel);
+    tracksTab.setColour (juce::TextButton::buttonColourId, t == 5 ? accent : panel);
 }
 
 void MPKLayoutsEditor::fillPorts()
@@ -659,6 +772,8 @@ void MPKLayoutsEditor::resized()
     top.removeFromRight (6);
     arpTab.setBounds (top.removeFromRight (60));
     top.removeFromRight (6);
+    tracksTab.setBounds (top.removeFromRight (70));
+    top.removeFromRight (6);
     scalesTab.setBounds (top.removeFromRight (100));
     top.removeFromRight (6);
     editTab.setBounds (top.removeFromRight (70));
@@ -679,6 +794,7 @@ void MPKLayoutsEditor::resized()
 
     status.setBounds (r.removeFromBottom (24));
     scalePanel.setBounds (r);
+    tracksPanel.setBounds (r);
     arpPanel.setBounds (r);
     editPanel.setBounds (r);
     helpText.setBounds (r);

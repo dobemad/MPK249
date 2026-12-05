@@ -116,6 +116,20 @@ public:
     std::atomic<bool> showParameters { true };
     juce::String screenNameOnKeyboard() const;           // name to put back ("" = unknown)
 
+    // --- master: the layout of the track selected in Live ---
+    // The MPK249MX script sends the selected track ("MPK249TRACK": a hidden id saved in the track,
+    // its name, whether it has its own MPK249 Layouts). With masterMode on, this plugin sends the
+    // layout linked to that track; a track with its own MPK249 Layouts keeps its own.
+    struct TrackLink { juce::String id, name, layoutLabel; int layout = 0; };
+    std::atomic<bool> masterMode { false };
+    std::atomic<int> masterDefault { 0 };                // layout for tracks with no link (0 = none)
+    juce::Array<TrackLink> getTrackLinks() const;
+    void linkSelectedTrack (int layoutIndex);            // message thread; also sends it now
+    void removeTrackLink (const juce::String& id);
+    int linkedLayout (const juce::String& id) const;     // 0 = no link
+    static bool getSelectedTrack (mpk::SelectedTrack&);  // the last track Live selected
+    static void trackSelected (const mpk::SelectedTrack&);
+
     LayoutSender sender;
     juce::AudioProcessorValueTreeState params;
 
@@ -131,6 +145,9 @@ private:
 
     mutable juce::CriticalSection layoutLock;
     juce::Array<Layout> layouts;
+    juce::Array<TrackLink> trackLinks;                   // under layoutLock
+    int resolveLink (const TrackLink&) const;            // layoutLock held; 0 = layout gone
+    void onTrackSelected (const mpk::SelectedTrack&);
     mpk::PadScale padScale;
     mpk::Arp arp;
     std::atomic<bool> tempoChanged { false };
