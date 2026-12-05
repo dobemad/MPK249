@@ -867,9 +867,22 @@ class MPK249MX(ControlSurface):
             self._mx_say('no Drum Rack on this track', 'NoDrums')
             return
         view = rack.view
-        view.drum_pads_scroll_position = max(0, min(self.DRUM_ROWS - 4, view.drum_pads_scroll_position + 4 * steps))
+        view.drum_pads_scroll_position = self._mx_drum_page_step(view.drum_pads_scroll_position, steps)
         name = self._mx_drum_page_name(rack)
         self._mx_say('Drum pads %s' % name, name)
+
+    # Pages of 16 pads aligned to C1 (note 36, Live's default), plus the two ends of the rack:
+    # turning past an end and back always lands on the same blocks again.
+    DRUM_PAGES = sorted(set([0, DRUM_ROWS - 4] + list(range(1, DRUM_ROWS - 4, 4))))
+
+    def _mx_drum_page_step(self, row, steps):
+        pages = self.DRUM_PAGES
+        for _ in range(abs(steps)):
+            if steps > 0:
+                row = next((p for p in pages if p > row), row)
+            else:
+                row = next((p for p in reversed(pages) if p < row), row)
+        return row
 
     def _mx_drum_auto_page(self, track):
         """On a drum track whose 16 visible pads are all empty: show the first page with sounds."""
@@ -879,7 +892,7 @@ class MPK249MX(ControlSurface):
         pads = list(rack.drum_pads)
         for index, pad in enumerate(pads):
             if len(pad.chains):
-                row = min(self.DRUM_ROWS - 4, (index // 16) * 4)
+                row = max(p for p in self.DRUM_PAGES if p <= index // 4)   # the page that shows this pad
                 rack.view.drum_pads_scroll_position = row
                 self.log_message('MPK249MX drums: %s shows pads from note %d' % (track.name, row * 4))
                 return
