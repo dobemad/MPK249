@@ -135,7 +135,7 @@ void ScalePanel::refreshLive()
     scale.setEnabled (! (follow && known));
     shownLive = known ? juce::String (mpk::kNoteNames[r]) + " " + name : juce::String();
     shownBlocked = proc.scaleBlockedOnBankA();
-    liveInfo.setText (shownBlocked ? juce::String ("Bank A plays the Drum Rack while the MPK249MX script runs: choose bank B or C.")
+    liveInfo.setText (shownBlocked ? juce::String ("In Live the MPK249MX script plays the pads: bank A Drum Rack, B scale, C chords (knobs C5 / C6).")
                       : ! follow ? juce::String ("Root and scale chosen here.")
                       : known ? "Live's scale: " + shownLive + " (change it in Live or with knobs C5 / C6)"
                               : juce::String ("Waiting for Live's scale from the MPK249MX script..."),

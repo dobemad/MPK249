@@ -232,8 +232,9 @@ bool MPKLayoutsProcessor::scriptActive() { return juce::Time::getMillisecondCoun
 
 bool MPKLayoutsProcessor::scaleBlockedOnBankA() const
 {
-    const auto p = getPadScale();
-    return scriptActive() && (p.bank == 0 || p.chordBank == 0);
+    // In Live the MPK249MX script plays the pads itself (bank A Drum Rack, banks B/C in Live's scale
+    // and chords): pad notes written here would break its translation.
+    return scriptActive();
 }
 
 bool MPKLayoutsProcessor::scaleGoesWithLayouts() const
@@ -241,7 +242,7 @@ bool MPKLayoutsProcessor::scaleGoesWithLayouts() const
     int root = 0;
     std::vector<int> steps;
     juce::String name;
-    if (scaleBlockedOnBankA()) return false;   // bank A plays the Drum Rack
+    if (scaleBlockedOnBankA()) return false;   // the MPK249MX script plays the pads
     return scaleAfterLayout || (followLiveScale && getLiveScale (root, steps, name));
 }
 
@@ -263,7 +264,7 @@ void MPKLayoutsProcessor::sendPadScale()
 {
     if (scaleBlockedOnBankA())
     {
-        LayoutSender::writeLog ("pad scale not sent: bank A plays the Drum Rack while the MPK249MX script runs (choose bank B or C)");
+        LayoutSender::writeLog ("pad scale not sent: in Live the MPK249MX script plays the pads in Live's scale");
         return;
     }
     const auto p = effectivePadScale();

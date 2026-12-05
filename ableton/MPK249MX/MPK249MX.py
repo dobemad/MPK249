@@ -197,6 +197,16 @@ class MPK249MX(ControlSurface):
                     self._mx_grid_buttons.append(button)
         self._mx_grid_sent = None
         self._mx_grid_tick = 0
+
+        # --- SCALE AND CHORD PADS (banks B and C), translated like Push's pads ---
+        self._mx_scale_pads, self._mx_chord_pads = [], []
+        if self.SCRIPT_PADS:
+            with self.component_guard():
+                for i, note in enumerate(self.GRID_NOTES):
+                    self._mx_scale_pads.append(ButtonElement(True, MIDI_NOTE_TYPE, self.SCALE_PAD_CHANNEL, note, name='Scale_Pad_%d' % (17 + i)))
+                    self._mx_chord_pads.append(ButtonElement(True, MIDI_NOTE_TYPE, self.CHORD_PAD_CHANNEL, note, name='Chord_Pad_%d' % (33 + i)))
+        self._mx_pad_colours_sent = None
+        self.schedule_message(3, self._mx_translate_pads)
         self._mx_drum_sent = None
         self._mx_drum_error_logged = False
 
@@ -277,6 +287,49 @@ class MPK249MX(ControlSurface):
 
     def _mx_resend_grid(self):
         self._mx_grid_sent = None          # a layout was sent: put the clip colours back on top
+        self._mx_pad_colours_sent = None
+
+    # --- Scale and chord pads (banks B and C) ---
+    # The keyboard keeps the LiveSuit notes (60-86, ch 3 on bank B, ch 4 on bank C); the script
+    # translates every pad to the note it should play, as Push does: a new scale is instant and
+    # nothing is written into the keyboard's notes. Colours: root / other notes, sevenths purple.
+    SCRIPT_PADS = True
+    SCALE_PAD_CHANNEL, CHORD_PAD_CHANNEL = 2, 3     # USB A3 / A4 in LiveSuit
+    SCALE_PAD_LOW = 36                              # pad 17 = the root from note 36 (C1 in Live) up
+    TRIAD_ZONE, SEVENTH_ZONE = 96, 108              # the "MPK249 Scala e Accordi" rack's chord zones
+    PAD_ROOT, PAD_SCALE, PAD_SEVENTH, PAD_HIT = 1, 9, 10, 16   # red, blue, purple, grey
+
+    def _mx_live_scale(self):
+        song = self.song()
+        steps = sorted(set(int(i) % 12 for i in list(song.scale_intervals))) or [0]
+        return song.root_note % 12, steps
+
+    def _mx_translate_pads(self):
+        if not self.SCRIPT_PADS or not self._mx_scale_pads:
+            return
+        try:
+            root, steps = self._mx_live_scale()
+            n = len(steps)
+            scale_notes = [min(127, self.SCALE_PAD_LOW + root + 12 * (i // n) + steps[i % n]) for i in range(16)]
+            chord_notes = []
+            for zone in (self.TRIAD_ZONE, self.SEVENTH_ZONE):
+                row = [zone + (root + steps[i % n]) % 12 for i in range(7)]
+                chord_notes += row + [row[0]]          # pad 8 / pad 16 = the root chord again
+            for pad, note in zip(self._mx_scale_pads, scale_notes):
+                pad.set_identifier(note)
+            for pad, note in zip(self._mx_chord_pads, chord_notes):
+                pad.set_identifier(note)
+            self.request_rebuild_midi_map()
+            scale_off = [self.PAD_ROOT if (i % n) == 0 else self.PAD_SCALE for i in range(16)]
+            chord_off = [self.PAD_ROOT if i % 8 in (0, 7) else (self.PAD_SCALE if i < 8 else self.PAD_SEVENTH) for i in range(16)]
+            colours = (tuple(scale_off), tuple(chord_off))
+            if colours != self._mx_pad_colours_sent:
+                self._mx_pad_colours_sent = colours
+                hit = ','.join([str(self.PAD_HIT)] * 16)
+                self._mx_send_udp(u'MPK249PADS\t16\t%s\t%s' % (','.join(str(c) for c in scale_off), hit))
+                self._mx_send_udp(u'MPK249PADS\t32\t%s\t%s' % (','.join(str(c) for c in chord_off), hit))
+        except Exception:
+            self.log_message('MPK249MX scale pads: %s' % traceback.format_exc())
 
     # --- Drum pad colours (pad bank A) ---
     # On a track with a Drum Rack the 16 pads of bank A take the colour of their sound, read
@@ -556,7 +609,7 @@ class MPK249MX(ControlSurface):
         copy_of = ''
         if current:
             for other in self.song().tracks:
-                if other is not track and other.get_data(self.TRACK_ID_KEY, '') == current:
+                if other != track and other.get_data(self.TRACK_ID_KEY, '') == current:   # Live objects: compare with ==, not is
                     copy_of, current = current, ''   # a duplicate: this track gets its own id
                     break
         if not current:
@@ -927,6 +980,7 @@ class MPK249MX(ControlSurface):
         if packet != getattr(self, '_mx_scale_sent', None):
             first = getattr(self, '_mx_scale_sent', None) is None
             self._mx_send_scale()
+            self._mx_translate_pads()   # banks B and C follow at once
             if not first:   # at start the first track selection sends the layout
                 self._mx_scale_pending = self.SCALE_SETTLE_TICKS
             return
@@ -934,7 +988,9 @@ class MPK249MX(ControlSurface):
             # Wait until the knob stops: one layout, then the scale's name on the screen
             # (the layout writes its own name there, so the name comes after it).
             self._mx_scale_pending = pending - 1
-            if self._mx_scale_pending == 0:
+            if self._mx_scale_pending == 0 and self.SCRIPT_PADS:
+                self._mx_show_scale()   # the pads already changed: no layout to send again
+            elif self._mx_scale_pending == 0:
                 track = self.song().view.selected_track
                 parameter = self._layouts_send_parameter(track) if track is not None else None
                 if not parameter and track is not None:
@@ -950,6 +1006,8 @@ class MPK249MX(ControlSurface):
         if self._mx_scale_ticks >= 20:
             self._mx_scale_ticks = 0
             self._mx_send_udp(packet)
+        if self.SCRIPT_PADS and self._mx_pad_colours_sent is None:
+            self._mx_translate_pads()
 
     # --- SIMPLE RECORDING ---
     def _mx_session_visible(self):

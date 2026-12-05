@@ -19,7 +19,7 @@ MPK249 with its preset **LiveSuit** (slot 25).
 | Switch 22 (CC 37, ch 4) | Recording length 1 / 2 / 4 / 8 bars |
 | Switches 23 / 24 (CC 112 / 113, ch 4) | Preset - / + |
 | Pads, bank A (notes on ch 2) | Drum Rack; on a track with a Drum Rack the pads take the colour of their sound (see below) |
-| Pads, bank B / C | Notes of Live's scale / chord pads, written by MPK249 Layouts (see the plugin README) |
+| Pads, bank B / C | Bank B: notes of Live's scale from C1 (root pads red, octave pads blue). Bank C: chords of Live's scale (pads 1-7 triads, 9-15 sevenths, 8 and 16 the root chord) for the *MPK249 Scala e Accordi* rack |
 | Pads, bank D (notes on ch 5) | Clip grid 4 x 4 |
 
 **Drum pad colours.** With a Drum Rack on the selected track, the script reads the names of its 16 visible pads and colours bank A by kind of sound: kick red, snare and rim orange, clap amber, closed hi-hat light blue, open hi-hat aqua, other cymbals blue, toms green, cowbell pink, shakers light green, congas and bongos green-blue, tambourine hot pink, claves and blocks light purple, other percussion yellow, anything else purple; empty pads off, grey when hit. It needs MPK249 Layouts in the set (it writes the colours). `DRUM_COLOURS = False` turns it off; `DRUM_GROUPS` holds the words and colours.
@@ -32,8 +32,10 @@ False` keeps the switches and knobs but stops the automatic arm.
 
 **Scale on the keys** (switch 21) turns on and off every Live *Scale* MIDI effect on the selected
 track, also inside a rack: put one before the synth and turn on its *Use Current Scale* to keep the keys
-in Live's scale, which knobs C5 (root) and C6 (scale) change. The script also sends that scale to
-the MPK249 Layouts plugin, which puts the pads in the same scale.
+in Live's scale, which knobs C5 (root) and C6 (scale) change. Pads of banks B and C follow the
+same scale at once: the script changes which note each pad plays inside Live (like Push), so
+nothing is written to the keyboard while you play. Keep the pads of preset 25 as they are; in Live
+the MPK249 Layouts plugin no longer writes pad notes.
 **Quantize** and **Duplicate loop** work on the clip shown in the clip view (or the selected slot).
 
 **New: layout follow.** When you select a track that holds the **MPK249 Layouts** plugin
