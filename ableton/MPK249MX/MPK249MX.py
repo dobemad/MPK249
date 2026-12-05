@@ -109,6 +109,8 @@ class MPK249MX(ControlSurface):
             self._mx_preset_buttons[0].add_value_listener(self._mx_preset_prev)
             self._mx_preset_buttons[1].add_value_listener(self._mx_preset_next)
             self._mx_preset_folder = None   # (names, items) of the folder being browsed
+            self._mx_preset_missing = set()   # names already searched in vain: never search again
+            self._mx_preset_pending = 0       # knob C8: one step per display tick, never a queue
 
             # --- DEFINIZIONE CONTROLLI HARDWARE (Refactored) ---
             encoders = [EncoderElement(MIDI_CC_TYPE, bank + 1, 22 + i, Live.MidiMap.MapMode.relative_two_compliment, name='Encoder_' + str(bank * 8 + i)) for bank in range(3) for i in range(8)]
@@ -488,6 +490,10 @@ class MPK249MX(ControlSurface):
                 self.log_message('MPK249MX parameter display: %s' % traceback.format_exc())
         try:
             self._mx_watch_recording()
+        except Exception:
+            pass
+        try:
+            self._mx_run_pending_preset()
         except Exception:
             pass
         try:
@@ -957,9 +963,16 @@ class MPK249MX(ControlSurface):
                 return
 
     def _mx_on_preset_knob(self, value):
+        # Only remember the direction: the step runs at the next display tick. A browser lookup
+        # can take a while, and running one per knob message queued minutes of work (Live froze).
         steps = self._mx_knob_steps('preset', value)
         if steps:
-            self._mx_preset_step(1 if steps > 0 else -1)   # one preset per click: loading takes a moment
+            self._mx_preset_pending = 1 if steps > 0 else -1
+
+    def _mx_run_pending_preset(self):
+        step, self._mx_preset_pending = getattr(self, '_mx_preset_pending', 0), 0
+        if step:
+            self._mx_preset_step(step)
 
     def _mx_on_grid_page(self, value):
         steps = self._mx_knob_steps('grid page', value)
@@ -1238,11 +1251,11 @@ class MPK249MX(ControlSurface):
     # Push). Works for any instrument saved as a Live preset (.adg/.adv), plugins included.
     def _mx_preset_prev(self, value):
         if value:
-            self._mx_preset_step(-1)
+            self._mx_preset_pending = -1   # runs at the next display tick (see _mx_run_pending_preset)
 
     def _mx_preset_next(self, value):
         if value:
-            self._mx_preset_step(1)
+            self._mx_preset_pending = 1
 
     def _mx_preset_target(self):
         device = self.song().appointed_device
@@ -1267,6 +1280,8 @@ class MPK249MX(ControlSurface):
                 device.recall_selected_variation()
                 self._mx_preset_show('%s  var %d/%d' % (device.name, index + 1, count), 'Var %d/%d' % (index + 1, count))
                 return
+            if self._mx_plugin_preset_step(device, step):
+                return
             self._mx_hotswap_step(device, step)
         except Exception:
             self.log_message('MPK249MX preset: %s' % traceback.format_exc())
@@ -1282,8 +1297,8 @@ class MPK249MX(ControlSurface):
         # Breadth-first search for a loadable item called `name`; returns the loadable items of
         # its folder. Limited, so a press never blocks Live for long.
         browser = self.application().browser
-        roots = [getattr(browser, attr, None) for attr in ('user_library', 'current_project', 'instruments', 'sounds', 'drums', 'plugins')]
-        budget = 20000
+        roots = [getattr(browser, attr, None) for attr in ('user_library', 'current_project', 'instruments', 'sounds', 'drums')]
+        budget = 4000   # 20000 items took about 20 s on a big library
         queue = [r for r in roots if r is not None]
         while queue and budget > 0:
             folder = queue.pop(0)
@@ -1296,16 +1311,30 @@ class MPK249MX(ControlSurface):
             queue.extend(c for c in children if c.is_folder or getattr(c, 'is_device', False))   # devices hold their presets
         return None
 
+    def _mx_plugin_preset_step(self, device, step):
+        # A plugin (VST/AU) on its own: step through the plugin's own program list, no browser.
+        presets = list(getattr(device, 'presets', None) or [])
+        if len(presets) < 2:
+            return False
+        index = (device.selected_preset_index + step) % len(presets)
+        device.selected_preset_index = index
+        self._mx_preset_show('%s  %d/%d: %s' % (device.name, index + 1, len(presets), presets[index]), presets[index])
+        return True
+
     def _mx_hotswap_step(self, device, step):
         name = device.name
         folder = self._mx_preset_folder
         names = [self._mx_base_name(i.name) for i in folder] if folder else []
+        if name not in names and name in self._mx_preset_missing:
+            self.show_message('MPK249MX: "%s" is not a saved preset (save it in the User Library to browse its folder)' % name)
+            return
         if name not in names:
             self.show_message('MPK249MX: looking for the preset "%s" in the browser...' % name)
             folder = self._mx_find_preset_folder(name)
             if not folder:
                 self.show_message('MPK249MX: "%s" is not a saved preset (save it in the User Library to browse its folder)' % name)
                 self.log_message('MPK249MX preset: no browser item called %s' % name)
+                self._mx_preset_missing.add(name)
                 return
             self._mx_preset_folder = folder
             names = [self._mx_base_name(i.name) for i in folder]
