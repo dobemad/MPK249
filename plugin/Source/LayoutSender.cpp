@@ -3,6 +3,43 @@
 
 static constexpr int kGapMs = 30;   // pause between RAM writes, same as the editor's Send live
 
+// In Live, the "MPK249MX Port 4" control surface can hold the keyboard's port 4: then the
+// messages go to it over UDP (this computer only) and Live sends them. Other hosts: port 4 directly.
+namespace
+{
+    constexpr int kBridgePort = 47250;
+
+    bool bridgeAlive()
+    {
+        static juce::CriticalSection lock;
+        static double checkedAt = -1.0e9;
+        static bool alive = false;
+        const juce::ScopedLock sl (lock);
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (now - checkedAt < (alive ? 3000.0 : 10000.0)) return alive;
+        checkedAt = now;
+        juce::DatagramSocket s (false);
+        alive = false;
+        if (s.bindToPort (0, "127.0.0.1") && s.write ("127.0.0.1", kBridgePort, "MPK249PING", 10) == 10
+            && s.waitUntilReady (true, 300) == 1)
+        {
+            char answer[32] = {};
+            alive = s.read (answer, (int) sizeof (answer), false) >= 10 && std::string (answer, 10) == "MPK249PONG";
+        }
+        return alive;
+    }
+
+    bool sendViaBridge (const std::vector<mpk::Bytes>& messages)
+    {
+        juce::String text ("MPK249SYSEX");
+        for (const auto& m : messages)
+            text << "\t" << juce::String::toHexString (m.data(), (int) m.size(), 0);
+        juce::DatagramSocket s (false);
+        const auto utf8 = text.toStdString();
+        return s.write ("127.0.0.1", kBridgePort, utf8.data(), (int) utf8.size()) == (int) utf8.size();
+    }
+}
+
 // One line per send in <user app data>/MPK249 Layouts/log.txt (Windows: %AppData%), for debugging.
 void LayoutSender::writeLog (const juce::String& line)
 {
@@ -237,6 +274,18 @@ void LayoutSender::run()
 
 bool LayoutSender::sendJob (const Job& job, int index, const juce::String& reason)
 {
+    if (bridgeAlive())
+    {
+        if (! sendViaBridge (job.messages)) return false;
+        if (! job.quiet)
+            writeLog ("sent " + (index > 0 ? "layout " + juce::String (index) + " " : juce::String ("custom ")) + job.label
+                      + " | " + juce::String ((int) job.messages.size()) + " messages via Live (MPK249MX Port 4)"
+                      + (reason.isNotEmpty() ? " | " + reason : juce::String()));
+        if (index > 0) lastApplied = index;
+        if (! job.quiet)
+            setStatus ((index > 0 ? juce::String (index) + ": " : juce::String()) + job.label + " sent through Live (MPK249MX Port 4)");
+        return true;
+    }
     const auto info = findPort (getPortName());
     if (info.identifier.isEmpty())
     {

@@ -75,6 +75,12 @@ screen (with the plugin's "Ableton script link" on).
 
 ## Install
 
+**Port 4 bridge (optional, recommended with MPK249 Layouts).** `MPK249MX_Port4` is a second, tiny
+control surface: put it in another Control Surface row with Input and Output on the MPK249's port 4.
+Live then holds port 4 and every MPK249 Layouts plugin sends its SysEx through it (UDP 47250 on this
+computer), so port 4 is never busy or "not found". Without it the plugin opens port 4 itself, as in
+other DAWs.
+
 Get `MPK249MX-for-Ableton-Live.zip` from the [release](https://github.com/dobemad/MPK249/releases)
 (only Ableton Live users need it), or press **Install Ableton script...** in the MPK249 Layouts
 plugin (Layouts tab): it finds the User Library, or asks you where it is, and copies the script.
