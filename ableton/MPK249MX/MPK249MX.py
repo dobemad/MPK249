@@ -375,8 +375,9 @@ class MPK249MX(ControlSurface):
                 if colours == 'x':
                     self._mx_send_udp(u'MPK249PADS\t%d\t%s\t%s' % (16 * b, ','.join(['x'] * 16), ','.join(['x'] * 16)))
                 else:
-                    self._mx_send_udp(u'MPK249PADS\t%d\t%s\t%s' % (16 * b, ','.join(str(c) for c in colours[0]),
-                                                                    ','.join(str(c) for c in colours[1])))
+                    # written straight into the keyboard's RAM through the port 4 bridge (off 0x57C, on 0x5BC)
+                    self._mx_ram_write(0x57C + 16 * b, colours[0])
+                    self._mx_ram_write(0x5BC + 16 * b, colours[1])
         if drum_bank != self._mx_drum_bank:
             # After the pads got their own notes back: the translation reads them.
             self._mx_drum_bank = drum_bank
@@ -2127,12 +2128,23 @@ class MPK249MX(ControlSurface):
             return None
         # current name on two lines (39 characters, never cut short), the next one below
         line1 = self._mx_lcd(title, 11) + [32] + self._mx_lcd(hint, 8)
-        current = self._mx_lcd(names[index] if 0 <= index < len(names) else u'', 39)
-        nxt = [32] + self._mx_lcd(names[index + 1], 19) if index + 1 < len(names) else [32] * 20
-        return line1[:20] + [126] + current[:19] + current[19:39] + [32] * (20 - len(current[19:39])) + nxt
+        name = names[index] if 0 <= index < len(names) else u''
+        def other(i):
+            return [32] + self._mx_lcd(names[i], 19) if 0 <= i < len(names) else [32] * 20
+        if len(name) <= 19:      # fits on one line: the next two below it
+            return line1[:20] + [126] + self._mx_lcd(name, 19) + other(index + 1) + other(index + 2)
+        current = self._mx_lcd(name, 39)
+        return line1[:20] + [126] + current[:19] + current[19:39] + other(index + 1)
 
     def _mx_display_lines(self):
         now = time.time()
+        song = self.song()
+        state = (round(song.tempo, 1), song.is_playing)
+        old = getattr(self, '_mx_disp_transport', None)
+        self._mx_disp_transport = state
+        if old is not None and old != state:   # tempo and Play/Stop only when they change
+            text = u'%.1f BPM' % state[0] if old[0] != state[0] else (u'Play' if state[1] else u'Stop')
+            self._mx_disp_event = (text, now)
         listing = self._mx_nav_list_lines()
         if listing is not None:
             return listing
@@ -2151,7 +2163,8 @@ class MPK249MX(ControlSurface):
             value = self._mx_lcd(text, 6)[:min(len(text), 6)]
             line2 = self._mx_lcd(name, 8) + [32] * (6 - len(value)) + value + [32] + [0x10] * filled + [32] * (5 - filled)
         else:
-            line2 = self._mx_lcd(u'%.1f BPM  %s' % (song.tempo, 'Play' if song.is_playing else 'Stop'), 20)
+            appointed = song.appointed_device
+            line2 = self._mx_lcd(u'Knobs: %s' % (appointed.name if appointed is not None else u'-'), 20)
         root = self.NOTE_NAMES[song.root_note % 12]
         codes = ''.join(self.ROLE_CODES[r] if 0 <= r < len(self.ROLE_CODES) else '?' for r in self._mx_roles[:4])
         line3 = self._mx_lcd(u'%s %s' % (root, song.scale_name), 12) + self._mx_lcd(u'Pad ' + codes, 8)
@@ -2200,6 +2213,12 @@ class MPK249MX(ControlSurface):
             return   # unchanged: only resent every 5 s (keyboard switched off and on)
         self._mx_disp_sent = cells
         self._mx_send_lcd(cells)
+
+    def _mx_ram_write(self, address, data):
+        data = [max(0, min(16, int(v))) for v in data]
+        n = len(data)
+        self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x31, ((n + 3) >> 7) & 0x7F, (n + 3) & 0x7F, n,
+                             (address >> 7) & 0x7F, address & 0x7F] + data + [0xF7])
 
     def _mx_send_sysex(self, data):
         packet = u'MPK249SYSEX\t' + binascii.hexlify(bytes(bytearray(data))).decode('ascii')
