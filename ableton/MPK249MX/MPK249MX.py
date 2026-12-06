@@ -2660,6 +2660,9 @@ class MPK249MX(ControlSurface):
         if getattr(track, 'has_audio_input', False) and not getattr(track, 'has_midi_input', False) and track != song.master_track:
             # audio track: a sample goes into the selected clip slot
             items.append((u'Load sample', 'open', lambda: self._mx_add_open('samples')))
+        if instrument is not None:
+            # contextual: the instrument's own parameters
+            items.append((u'+Edit %s' % instrument.name, 'sub', lambda: self._mx_menu_params(self._mx_preset_target())))
         devices = [d for d in track.devices if not self._mx_is_ours(d)]
         if devices:
             items.append((u'+Devices (%d)' % len(devices), 'sub', self._mx_menu_devices))
@@ -2720,7 +2723,8 @@ class MPK249MX(ControlSurface):
         on = device.parameters[0] if len(device.parameters) else None
 
         def build():
-            items = [(u'Change (swap)', 'open', lambda: self._mx_swap_open(device))]
+            items = [(u'+Parameters', 'sub', lambda: self._mx_menu_params(device)),
+                     (u'Change (swap)', 'open', lambda: self._mx_swap_open(device))]
             if on is not None and on.name == 'Device On':
                 items.append((u'On: %s' % self._mx_on_off(on.value), 'do',
                               lambda: setattr(on, 'value', 0.0 if on.value else 1.0)))
@@ -2729,6 +2733,26 @@ class MPK249MX(ControlSurface):
                 (u'No', 'pick', lambda: None),
                 (u'Yes, delete', 'pick', lambda: self._mx_delete_device(device))])))
             return self._mx_frame(device.name, items, rebuild=build)
+        return build()
+
+    def _mx_menu_params(self, device):
+        """The device's parameters (as Live lists them; a plugin shows the ones in its Configure list):
+        click one, turn to change it."""
+        params = [p for p in device.parameters if p.is_enabled and p.name != 'Device On']
+
+        def value_frame(p):
+            def step(delta):
+                if p.is_quantized:
+                    p.value = max(p.min, min(p.max, p.value + delta))
+                else:
+                    span = p.max - p.min
+                    p.value = max(p.min, min(p.max, p.value + delta * span / 100.0))   # 1% per click
+            return {'title': p.name, 'index': 0, 'rebuild': None,
+                    'value': (lambda: u'%s' % p, step)}
+
+        def build():
+            return self._mx_frame(device.name, [(u'%s: %s' % (p.name, p), 'sub', (lambda p=p: value_frame(p))) for p in params],
+                                  rebuild=build)
         return build()
 
     def _mx_delete_device(self, device):
