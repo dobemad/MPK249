@@ -598,6 +598,16 @@ class MPK249MX(ControlSurface):
 
     def update_display(self):
         super(MPK249MX, self).update_display()
+        if not getattr(self, '_mx_browser_api_logged', False):
+            # once: what Live's browser offers a script (tags / filters for the sample browser?)
+            self._mx_browser_api_logged = True
+            try:
+                browser = self.application().browser
+                self.log_message('MPK249MX browser API: %s' % ', '.join(n for n in dir(browser) if not n.startswith('_')))
+                item = browser.samples
+                self.log_message('MPK249MX browser item API: %s' % ', '.join(n for n in dir(item) if not n.startswith('_')))
+            except Exception as e:
+                self.log_message('MPK249MX browser API: %s' % e)
         try:
             self._mx_watch_parameters()
         except Exception as e:
