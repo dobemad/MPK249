@@ -142,7 +142,7 @@ class MPK2Preset:
         block = self.sysex_data[offset:offset+PAD_SIZE]
         type_raw = block[0]
         d = {"channel": channel_map_rev.get(block[1]), "midi_to_din": "On" if block[3] == 1 else "Off", "mode": "Toggle" if block[4] == 1 else "Momentary", "aftertouch": {0:"Off", 1:"Channel", 2:"Poly"}.get(block[5]), "off_color": color_map.get(block[9]), "on_color": color_map.get(block[10])}
-        if type_raw == 1: d.update({"type": "ProgramChange", "program": block[2]})
+        if type_raw == 1: d.update({"type": "ProgramChange", "program": block[6]})
         elif type_raw == 2: d.update({"type": "ProgramBank", "program": block[6], "msb": block[7], "lsb": block[8]})
         else: d.update({"type": "Note", "note": note_map_rev.get(block[2])})
         return d
@@ -160,7 +160,7 @@ class MPK2Preset:
             elif k == "off_color": block[9] = color_map_rev[v]
             elif k == "on_color": block[10] = color_map_rev[v]
             if block[0] == 0 and k == "note": block[2] = note_map[v]
-            elif block[0] == 1 and k == "program": block[2] = int(v)
+            elif block[0] == 1 and k == "program": block[6] = int(v)
             elif block[0] == 2:
                 if k == "program": block[6] = int(v)
                 elif k == "msb": block[7] = int(v)
@@ -178,7 +178,7 @@ class MPK2Preset:
 
         if type_raw == 0: d.update({"type": "CC", "cc": block[2], "invert": "On" if block[5] == 1 else "Off"})
         elif type_raw == 1: d.update({"type": "Note", "note": note_map_rev.get(block[8], block[8]), "velocity": block[9]})
-        elif type_raw == 2: d.update({"type": "ProgChange", "program": block[2]})
+        elif type_raw == 2: d.update({"type": "ProgChange", "program": block[4]})
         elif type_raw == 3: d.update({"type": "ProgBank", "program": block[4], "msb": block[5], "lsb": block[6]})
         elif type_raw == 4: d.update({"type": "Keystroke", "key1": key1_map.get(block[11]), "key2": key2_map.get(block[12])})
         else: d['type'] = f"UNKNOWN_{type_raw}"
@@ -205,7 +205,7 @@ class MPK2Preset:
                 if k == "note": block[8] = note_map.get(v, block[8])
                 elif k == "velocity": block[9] = int(v)
             elif current_type == 2:
-                if k == "program": block[2] = int(v)
+                if k == "program": block[4] = int(v)
             elif current_type == 3:
                 if k == "program": block[4] = int(v)
                 elif k == "msb": block[5] = int(v)

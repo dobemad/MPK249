@@ -38,7 +38,7 @@ from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json,
 import mpk2_vector
 import mpk2_help
 
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.1.1"
 APP_TITLE = f"AKAI MPK249 Visual Preset Editor {APP_VERSION}"
 
 # Approximate LED colours of the 17 pad colours, used to paint the pads on screen.
