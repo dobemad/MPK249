@@ -222,6 +222,9 @@ class MPK249MX(ControlSurface):
         # --- PROGRAM PADS (USB A6): pad n = program n of the instrument ---
         self._mx_program_pending = None
         self._mx_nav_pending = []      # arrows / Enter while browsing, run at the display tick
+        self._mx_menu = []             # data knob menu (patched firmware): stack of frames
+        self._mx_menu_time = 0
+        self._mx_menu_track = None
         self._mx_dev_levels = []       # device browser on an empty track: [[items], index] per column
         self._mx_nav = None            # None, 'chain', 'swap' or 'add' (see _mx_run_pending_preset)
         self._mx_nav_track = None
@@ -2262,6 +2265,9 @@ class MPK249MX(ControlSurface):
         listing = self._mx_nav_list_lines()
         if listing is not None:
             return listing
+        menu = self._mx_menu_lines()
+        if menu is not None:
+            return menu
         song = self.song()
         track = song.view.selected_track
         device = self._mx_preset_target()
@@ -2496,16 +2502,16 @@ class MPK249MX(ControlSurface):
     PANEL_LONG_PRESS = 0.6
 
     def _mx_panel_event(self, cmd, ident, value):
+        """The data knob, its click and the panel arrows talk only to what the display shows:
+        at rest a click opens the menu; inside the menu or a browser opened from it the knob
+        moves the cursor, click / right arrow go in, left arrow goes back, a long click leaves."""
         if cmd == 0x41 and ident == 0x14:
             old, self._mx_panel_pos = getattr(self, '_mx_panel_pos', None), value
             if old is None:
                 return                                   # the first message is only the reference
             delta = ((value - old + 64) % 128) - 64
             if delta:
-                # like K8C: device chain, Swap / Add lists
-                self._mx_preset_browse = getattr(self, '_mx_preset_browse', 0) + delta
-                self._mx_preset_browse_time = time.time()
-                self._mx_preset_preview_due = True
+                self._mx_panel_turn(delta)
             return
         if cmd != 0x40:
             return
@@ -2518,14 +2524,255 @@ class MPK249MX(ControlSurface):
             if pressed is None:
                 return
             if time.time() - pressed >= self.PANEL_LONG_PRESS:
-                self._mx_nav_pending.append('swap')       # long press: Swap on / off (menu to come)
-            elif self._mx_nav or getattr(self, '_mx_preset_browse', 0):
-                self._mx_nav_pending.append('enter')      # click = Enter
+                self._mx_menu_close_all()                 # long click: back to rest from anywhere
             else:
-                self._mx_nav_pending.append('chain')      # click at rest: the device chain
+                self._mx_panel_key('enter')
             return
         if value and ident in (4, 5, 6, 7):
-            (self._move_left, self._move_right, self._move_up, self._move_down)[ident - 4](127)
+            self._mx_panel_key(('left', 'right', 'up', 'down')[ident - 4])
+
+    def _mx_panel_turn(self, delta):
+        self._mx_menu_time = time.time()
+        if self._mx_browsing():
+            self._mx_preset_browse = getattr(self, '_mx_preset_browse', 0) + delta
+            self._mx_preset_browse_time = time.time()
+        elif self._mx_menu:
+            self._mx_menu_turn(delta)
+        else:
+            self._mx_disp_event = (u'Click knob = menu', time.time())
+
+    def _mx_panel_key(self, key):
+        self._mx_menu_time = time.time()
+        if self._mx_browsing():
+            if key in ('up', 'down'):
+                self._mx_preset_browse = getattr(self, '_mx_preset_browse', 0) + (-1 if key == 'up' else 1)
+            else:
+                self._mx_nav_pending.append(key)          # enter / left / right: the browser's own keys
+            return
+        if not self._mx_menu:
+            if key == 'enter':
+                if self._mx_nav:
+                    self._mx_nav_end(None)                # the K8C chain cursor gives way to the menu
+                self._mx_menu_open_main()
+            return
+        if key in ('up', 'down'):
+            self._mx_menu_turn(-1 if key == 'up' else 1)
+        elif key == 'left':
+            self._mx_menu_back()
+        else:
+            self._mx_menu_enter()
+
+    # --- The menu (data knob) ---
+    # A stack of frames. A list frame: {'title', 'items': [(label, kind, fn)], 'index'} where kind is
+    # 'sub' (fn() returns a frame), 'do' (fn() runs, the menu stays), 'pick' (fn() runs, then back)
+    # or 'open' (fn() opens a browser; the menu shows again when it closes). A value frame:
+    # {'title', 'value': (get, step), 'format'}: the knob changes the value at once.
+    MENU_TIMEOUT = 60.0
+
+    def _mx_menu_open_main(self):
+        track = self.song().view.selected_track
+        if track is None:
+            return
+        self._mx_menu = [self._mx_menu_main()]
+        self._mx_menu_track = track
+        self._mx_menu_time = time.time()
+        self.log_message('MPK249MX menu: open on %s' % track.name)
+
+    def _mx_menu_close_all(self):
+        if self._mx_nav:
+            self._mx_nav_end(None)
+        if self._mx_menu:
+            self._mx_menu = []
+            self._mx_disp_event = (u'Menu closed', time.time())
+
+    def _mx_menu_back(self):
+        self._mx_menu.pop()
+        self._mx_menu_time = time.time()
+        if self._mx_menu:
+            self._mx_menu_refresh()
+        else:
+            self._mx_disp_event = (u'Menu closed', time.time())
+
+    def _mx_menu_turn(self, delta):
+        frame = self._mx_menu[-1]
+        self._mx_menu_time = time.time()
+        if 'value' in frame:
+            get, step = frame['value']
+            step(delta)
+            return
+        items = frame['items']
+        if items:
+            frame['index'] = max(0, min(len(items) - 1, frame['index'] + delta))
+
+    def _mx_menu_enter(self):
+        frame = self._mx_menu[-1]
+        self._mx_menu_time = time.time()
+        if 'value' in frame:
+            self._mx_menu_back()                         # click on a value = OK
+            return
+        if not frame['items']:
+            return
+        label, kind, fn = frame['items'][frame['index']]
+        try:
+            if kind == 'sub':
+                sub = fn()
+                if sub is not None:
+                    self._mx_menu.append(sub)
+            elif kind == 'pick':
+                fn()
+                self._mx_menu_back()
+            elif kind == 'open':
+                fn()
+            else:
+                fn()
+                self._mx_menu_refresh()
+        except Exception as e:
+            self.log_message('MPK249MX menu: %s' % traceback.format_exc())
+            self._mx_disp_event = (u'Not possible here', time.time())
+
+    def _mx_menu_refresh(self):
+        """Labels show states (Arm: On...): rebuild the frame, keeping the cursor."""
+        frame = self._mx_menu[-1]
+        rebuild = frame.get('rebuild')
+        if rebuild is not None:
+            fresh = rebuild()
+            fresh['index'] = min(frame['index'], max(0, len(fresh['items']) - 1))
+            self._mx_menu[-1] = fresh
+
+    @staticmethod
+    def _mx_frame(title, items, rebuild=None, index=0):
+        return {'title': title, 'items': items, 'index': index, 'rebuild': rebuild}
+
+    def _mx_on_off(self, flag):
+        return u'On' if flag else u'Off'
+
+    def _mx_menu_main(self):
+        song = self.song()
+        track = song.view.selected_track
+        instrument = self._mx_preset_target()
+        items = []
+        if instrument is not None:
+            items.append((u'Sound: %s' % self._mx_preset_name(instrument) if self._mx_preset_name(instrument) else u'Sound: %s' % instrument.name,
+                          'open', lambda: self._mx_swap_open(self._mx_preset_target())))
+        elif getattr(track, 'has_midi_input', False):
+            items.append((u'Load instrument', 'open', lambda: self._mx_add_open(None)))
+        devices = [d for d in track.devices if not self._mx_is_ours(d)]
+        if devices:
+            items.append((u'+Devices (%d)' % len(devices), 'sub', self._mx_menu_devices))
+        items.append((u'Add effect', 'open', lambda: self._mx_add_open('audio_effects')))
+        items.append((u'+Scale: %s %s' % (self.NOTE_NAMES[song.root_note % 12], song.scale_name), 'sub', self._mx_menu_scale))
+        items.append((u'+Track', 'sub', self._mx_menu_track_items))
+        items.append((u'Tempo: %.1f' % song.tempo, 'sub', self._mx_menu_tempo))
+        items.append((u'Metronome: %s' % self._mx_on_off(song.metronome), 'do',
+                      lambda: setattr(song, 'metronome', not song.metronome)))
+        return self._mx_frame(track.name, items, rebuild=self._mx_menu_main)
+
+    def _mx_menu_devices(self):
+        track = self.song().view.selected_track
+        devices = [d for d in track.devices if not self._mx_is_ours(d)]
+
+        def build():
+            return self._mx_frame(u'Devices', [(u'+' + d.name, 'sub', (lambda d=d: self._mx_menu_device(d))) for d in devices])
+        return build()
+
+    def _mx_menu_device(self, device):
+        try:
+            self.song().view.select_device(device)       # the knobs follow it
+        except Exception:
+            pass
+        on = device.parameters[0] if len(device.parameters) else None
+
+        def build():
+            items = [(u'Change (swap)', 'open', lambda: self._mx_swap_open(device))]
+            if on is not None and on.name == 'Device On':
+                items.append((u'On: %s' % self._mx_on_off(on.value), 'do',
+                              lambda: setattr(on, 'value', 0.0 if on.value else 1.0)))
+            items.append((u'Add effect after', 'open', lambda: (self.song().view.select_device(device), self._mx_add_open('audio_effects'))))
+            items.append((u'+Delete', 'sub', lambda: self._mx_frame(u'Delete %s?' % device.name, [
+                (u'No', 'pick', lambda: None),
+                (u'Yes, delete', 'pick', lambda: self._mx_delete_device(device))])))
+            return self._mx_frame(device.name, items, rebuild=build)
+        return build()
+
+    def _mx_delete_device(self, device):
+        parent = device.canonical_parent
+        index = list(parent.devices).index(device)
+        parent.delete_device(index)
+        self._mx_menu = self._mx_menu[:1]               # the device list changed: back to the main menu
+        self._mx_menu_refresh()
+        self._mx_disp_event = (u'Deleted (Undo in Live)', time.time())
+
+    def _mx_menu_scale(self):
+        song = self.song()
+
+        def set_root(n):
+            song.root_note = n
+            song.scale_mode = True
+
+        def set_type(name):
+            song.scale_name = name
+            song.scale_mode = True
+
+        def build():
+            return self._mx_frame(u'Scale', [
+                (u'+Root: %s' % self.NOTE_NAMES[song.root_note % 12], 'sub', lambda: self._mx_frame(
+                    u'Root', [(n, 'pick', (lambda i=i: set_root(i))) for i, n in enumerate(self.NOTE_NAMES)],
+                    index=song.root_note % 12)),
+                (u'+Type: %s' % song.scale_name, 'sub', lambda: self._mx_frame(
+                    u'Scale type', [(n, 'pick', (lambda n=n: set_type(n))) for n in self.SCALES],
+                    index=list(self.SCALES).index(song.scale_name) if song.scale_name in self.SCALES else 0)),
+                (u'Scale mode: %s' % self._mx_on_off(song.scale_mode), 'do',
+                 lambda: setattr(song, 'scale_mode', not song.scale_mode)),
+            ], rebuild=build)
+        return build()
+
+    def _mx_menu_track_items(self):
+        song = self.song()
+        track = song.view.selected_track
+
+        def build():
+            items = []
+            if getattr(track, 'can_be_armed', False):
+                items.append((u'Arm: %s' % self._mx_on_off(track.arm), 'do', lambda: setattr(track, 'arm', not track.arm)))
+            if track != song.master_track:
+                items.append((u'Mute: %s' % self._mx_on_off(track.mute), 'do', lambda: setattr(track, 'mute', not track.mute)))
+                items.append((u'Solo: %s' % self._mx_on_off(track.solo), 'do', lambda: setattr(track, 'solo', not track.solo)))
+                items.append((u'Duplicate track', 'pick', lambda: song.duplicate_track(list(song.tracks).index(track))))
+            return self._mx_frame(track.name, items, rebuild=build)
+        return build()
+
+    def _mx_menu_tempo(self):
+        song = self.song()
+
+        def step(delta):
+            song.tempo = max(20.0, min(999.0, round(song.tempo) + delta))
+        return {'title': u'Tempo', 'value': (lambda: u'%.1f BPM' % song.tempo, step), 'index': 0, 'rebuild': None}
+
+    def _mx_menu_lines(self):
+        """The menu on the display: title and keys, then previous / selected / next."""
+        if not self._mx_menu:
+            return None
+        if time.time() - self._mx_menu_time > self.MENU_TIMEOUT or self.song().view.selected_track != self._mx_menu_track:
+            self._mx_menu = []
+            return None
+        if time.time() - getattr(self, '_mx_menu_drawn', 0) > 0.5:
+            self._mx_menu_drawn = time.time()
+            self._mx_menu_refresh()                       # states and names may have changed (a load, a click in Live)
+        frame = self._mx_menu[-1]
+        back = len(self._mx_menu) > 1
+        title = ([127] + self._mx_lcd(frame['title'], 19)) if back else self._mx_lcd(frame['title'], 20)
+        if 'value' in frame:
+            get, step = frame['value']
+            return title + self._mx_lcd(u'', 20) + self._mx_lcd(u'  ' + get(), 20) + self._mx_lcd(u'Turn  Click=OK', 20)
+        items = frame['items']
+        index = frame['index']
+        names = [label for label, kind, fn in items] or [u'(empty)']
+
+        def row(i, cursor):
+            if 0 <= i < len(names):
+                return ([126] if cursor else [32]) + self._mx_lcd(names[i], 19)
+            return [32] * 20
+        return title + row(index - 1, False) + row(index, True) + row(index + 1, False)
 
     def _mx_kbd_event(self, text):
         self._mx_disp_event = (text, time.time())
