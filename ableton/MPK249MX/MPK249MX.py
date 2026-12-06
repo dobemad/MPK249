@@ -608,6 +608,17 @@ class MPK249MX(ControlSurface):
                 self.log_message('MPK249MX browser item API: %s' % ', '.join(n for n in dir(item) if not n.startswith('_')))
             except Exception as e:
                 self.log_message('MPK249MX browser API: %s' % e)
+            try:   # can a script build a rack from Live's own devices? (insert_device / insert_chain / key zones)
+                track = self.song().view.selected_track
+                self.log_message('MPK249MX track API: %s' % ', '.join(n for n in dir(track) if not n.startswith('_')))
+                for device in track.devices:
+                    if getattr(device, 'can_have_chains', False):
+                        self.log_message('MPK249MX rack API: %s' % ', '.join(n for n in dir(device) if not n.startswith('_')))
+                        if len(device.chains):
+                            self.log_message('MPK249MX chain API: %s' % ', '.join(n for n in dir(device.chains[0]) if not n.startswith('_')))
+                        break
+            except Exception as e:
+                self.log_message('MPK249MX track API: %s' % e)
         try:
             self._mx_watch_parameters()
         except Exception as e:
