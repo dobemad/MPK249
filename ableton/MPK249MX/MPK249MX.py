@@ -26,6 +26,7 @@ import random
 import time
 import unicodedata
 import binascii
+import json
 from _Framework.ControlSurface import ControlSurface
 
 
@@ -213,7 +214,8 @@ class MPK249MX(ControlSurface):
         # --- PARAMETER DISPLAY ---
         # The knobs and faders are mapped by Live itself, so the script never sees their
         # MIDI: it watches the mapped parameters instead (update_display runs every 100 ms).
-        self._mx_watched = [midimap['Encoders'].get_button(i, 0) for i in range(8)] + encoders + volume_sliders
+        self._mx_knobs_a = [midimap['Encoders'].get_button(i, 0) for i in range(8)]
+        self._mx_watched = list(self._mx_knobs_a) + encoders + volume_sliders
         self._mx_seen = {}
         self._mx_socket = None
         self._mx_error_logged = False
@@ -611,7 +613,7 @@ class MPK249MX(ControlSurface):
             try:   # can a script build a rack from Live's own devices? (insert_device / insert_chain / key zones)
                 track = self.song().view.selected_track
                 self.log_message('MPK249MX track API: %s' % ', '.join(n for n in dir(track) if not n.startswith('_')))
-                for device in track.devices:
+                for device in [d for t in self.song().tracks for d in t.devices]:
                     if getattr(device, 'can_have_chains', False):
                         self.log_message('MPK249MX rack API: %s' % ', '.join(n for n in dir(device) if not n.startswith('_')))
                         if len(device.chains):
@@ -928,6 +930,8 @@ class MPK249MX(ControlSurface):
         if self._mx_chords_bank_active():
             self.schedule_message(3, self._mx_chords_ensure)
         if TRACK_MAP:
+            self.schedule_message(2, self._mx_apply_knob_map)
+        if TRACK_MAP:
             self.schedule_message(1, self._mx_arm_selected, track)
         try:
             self.schedule_message(1, self._mx_drum_auto_page, track)   # no changes inside a listener
@@ -1017,6 +1021,73 @@ class MPK249MX(ControlSurface):
                     knob.connect_to(parameters[i])
         except Exception:
             self.log_message('MPK249MX knobs B: %s' % traceback.format_exc())
+        self._mx_apply_knob_map()
+
+    # --- Virtual macros (Claudio, 6 Dec): the menu puts any parameter on a knob of banks A / B.
+    # Saved in the track (Track.set_data), so it stays in the Set; works on any device, no rack.
+    KNOB_MAP_KEY = 'mpk249_knobs'
+    KNOB_SLOTS = ['K%d%s' % (i + 1, bank) for bank in 'AB' for i in range(8)]
+
+    def _mx_knob_map_get(self, track):
+        try:
+            data = json.loads(track.get_data(self.KNOB_MAP_KEY, '') or '[]')
+        except Exception:
+            data = []
+        data = list(data)[:16]
+        return data + [None] * (16 - len(data))
+
+    def _mx_knob_map_set(self, track, slot, entry):
+        data = self._mx_knob_map_get(track)
+        data[slot] = entry
+        track.set_data(self.KNOB_MAP_KEY, json.dumps(data) if any(data) else '')
+        self.log_message('MPK249MX knobs: %s on %s = %r' % (self.KNOB_SLOTS[slot], track.name, entry))
+        self._mx_apply_knob_map()
+
+    def _mx_knob_devices(self, track):
+        return [d for d in track.devices if not self._mx_is_ours(d)]
+
+    def _mx_knob_resolve(self, track, entry):
+        if not entry:
+            return None
+        try:
+            name, index, param = entry
+            devices = self._mx_knob_devices(track)
+            candidates = ([devices[index]] if index < len(devices) and devices[index].name == name else []) + \
+                         [d for d in devices if d.name == name]
+            for device in candidates:
+                for p in device.parameters:
+                    if p.name == param:
+                        return p
+        except Exception:
+            pass
+        return None
+
+    def _mx_apply_knob_map(self):
+        try:
+            track = self.song().view.selected_track
+            params = [self._mx_knob_resolve(track, e) for e in self._mx_knob_map_get(track)] if track is not None else [None] * 16
+            if not any(params):
+                if getattr(self, '_mx_knobs_custom', False):
+                    self._mx_knobs_custom = False
+                    for knob in self._mx_knobs_a:
+                        knob.release_parameter()
+                    self._device.set_enabled(True)          # knobs A back to Live's device bank
+                return
+            self._mx_knobs_custom = True
+            self._device.set_enabled(False)
+            device = self.song().appointed_device
+            defaults = list(device.parameters) if device is not None else []
+            knobs = list(self._mx_knobs_a) + list(self._mx_macro_knobs)
+            for i, knob in enumerate(knobs):
+                target = params[i]
+                if target is None:
+                    n = 1 + i if i < 8 else 9 + (i - 8)
+                    target = defaults[n] if n < len(defaults) else None
+                knob.release_parameter()
+                if target is not None:
+                    knob.connect_to(target)
+        except Exception:
+            self.log_message('MPK249MX knobs map: %s' % traceback.format_exc())
 
     def _mx_appoint_instrument(self):
         try:
@@ -1388,6 +1459,12 @@ class MPK249MX(ControlSurface):
         places = [getattr(browser, 'samples', None), getattr(browser, 'user_library', None)]
         try:
             places += list(browser.user_folders)
+        except Exception:
+            pass
+        try:
+            # Live's Collections (the coloured labels in the browser sidebar): the only kind of
+            # tag a script can read. Only the ones that hold something.
+            places += [c for c in browser.colors if len(c.children)]
         except Exception:
             pass
         return [p for p in places if p is not None]
@@ -2426,6 +2503,11 @@ class MPK249MX(ControlSurface):
         self._mx_goodbye_time = now
         if FIRMWARE_UNLOCK:
             hexes = [u'f0470024020000f7']
+            body = getattr(self, '_mx_kbd_global', None)
+            if body is not None and len(body) > 1 and body[0x01] < 30:
+                # select the active preset again: the keyboard reloads it from memory, so the pad
+                # notes and colours the script wrote in RAM go back to the preset's own
+                hexes.append(u'f04700243000040100%02x%02xf7' % (0x01, body[0x01]))
         else:
             cells = (self._mx_lcd('MPK249MX', 20) + self._mx_lcd('Live closed', 20) +
                      self._mx_lcd('Switch the keyboard', 20) + self._mx_lcd('off and on to reset', 20))
@@ -2823,6 +2905,8 @@ class MPK249MX(ControlSurface):
             # contextual: the instrument's own parameters
             items.append((u'+Edit %s' % instrument.name, 'sub', lambda: self._mx_menu_params(self._mx_preset_target())))
         devices = [d for d in track.devices if not self._mx_is_ours(d)]
+        if devices and TRACK_MAP:
+            items.append((u'+Knobs A/B', 'sub', self._mx_menu_knobs))
         if devices:
             items.append((u'+Devices (%d)' % len(devices), 'sub', self._mx_menu_devices))
         items.append((u'Add effect', 'open', lambda: self._mx_add_open('audio_effects')))
@@ -2896,6 +2980,37 @@ class MPK249MX(ControlSurface):
                 (u'No', 'pick', lambda: None),
                 (u'Yes, delete', 'pick', lambda: self._mx_delete_device(device))])))
             return self._mx_frame(device.name, items, rebuild=build)
+        return build()
+
+    def _mx_menu_knobs(self):
+        """Knobs A / B of this track: click a knob, choose a device, then a parameter."""
+        track = self.song().view.selected_track
+
+        def label(slot, entry):
+            p = self._mx_knob_resolve(track, entry)
+            return u'%s %s' % (self.KNOB_SLOTS[slot], p.name if p is not None else u'-')
+
+        def pick_param(slot, entry):
+            def run():
+                self._mx_knob_map_set(track, slot, entry)
+                if len(self._mx_menu) >= 2:
+                    del self._mx_menu[-2]              # back to the knob list, not the device list
+            return run
+
+        def params_frame(slot, index, device):
+            params = [p for p in device.parameters if p.is_enabled and p.name != 'Device On']
+            return self._mx_frame(device.name, [(p.name, 'pick', pick_param(slot, [device.name, index, p.name])) for p in params])
+
+        def devices_frame(slot):
+            devices = self._mx_knob_devices(track)
+            items = [(u'Default', 'pick', lambda: self._mx_knob_map_set(track, slot, None))]
+            items += [(u'+%s' % d.name, 'sub', (lambda i=i, d=d: params_frame(slot, i, d))) for i, d in enumerate(devices)]
+            return self._mx_frame(self.KNOB_SLOTS[slot], items, index=1 if devices else 0)
+
+        def build():
+            data = self._mx_knob_map_get(track)
+            return self._mx_frame(u'Knobs A/B', [(label(i, data[i]), 'sub', (lambda i=i: devices_frame(i))) for i in range(16)],
+                                  rebuild=build)
         return build()
 
     def _mx_menu_params(self, device):
