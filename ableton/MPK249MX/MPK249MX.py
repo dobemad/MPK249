@@ -2237,7 +2237,7 @@ class MPK249MX(ControlSurface):
                 back = True      # left arrow = back to this parent folder
             else:
                 title = u'%s %d/%d' % (label, index + 1, len(names))
-                back = False     # top level: left arrow closes
+                back = bool(self._mx_menu)   # top level: left arrow closes (back to the menu, if it opened it)
             # keys for the item under the cursor: left = back, right = open, Enter = load
             can_open, can_load = self._mx_nav_item_kind()
             keys = [32, 32] + ([126] if can_open else [32]) + self._mx_lcd(u' Open' if can_open else (u' Load' if can_load else u''), 5)
@@ -2657,6 +2657,9 @@ class MPK249MX(ControlSurface):
                           'open', lambda: self._mx_swap_open(self._mx_preset_target())))
         elif getattr(track, 'has_midi_input', False):
             items.append((u'Load instrument', 'open', lambda: self._mx_add_open(None)))
+        if getattr(track, 'has_audio_input', False) and not getattr(track, 'has_midi_input', False) and track != song.master_track:
+            # audio track: a sample goes into the selected clip slot
+            items.append((u'Load sample', 'open', lambda: self._mx_add_open('samples')))
         devices = [d for d in track.devices if not self._mx_is_ours(d)]
         if devices:
             items.append((u'+Devices (%d)' % len(devices), 'sub', self._mx_menu_devices))
