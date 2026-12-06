@@ -2502,12 +2502,12 @@ class MPK249MX(ControlSurface):
         return self.KBD_PAGE_NAMES.get(state[0x1E], 'KEYBOARD')
 
     SPLASH_SECONDS = 4.4
-    SPLASH_TITLE = u'H A C K A I'          # project name on the welcome screen (max 18 letters)
+    SPLASH_TITLE = u'M P K  REBORN'        # project name on the welcome screen (max 18 letters)
     SPLASH_SUBTITLE = u'MPK249 x Live'     # max 14 letters, between two arrows
-    SPLASH_LOGO = (u'# # ### ## # # ### #',   # big HACKAI in full blocks, 4 x 20
-                   u'### # # #  ##  # # #',
-                   u'# # ### #  ##  ### #',
-                   u'# # # # ## # # # # #')
+    SPLASH_LOGO = (u'#   # ### # #       ',   # big MPK in full blocks (#), the rest is text, 4 x 20
+                   u'## ## # # ##  REBORN',
+                   u'# # # ### ##  ======',
+                   u'#   # #   # #       ')
     BLOCK = 16   # SysEx 01 turns 0x10 into the LCD's full block
 
     def _mx_splash(self):
@@ -2524,7 +2524,7 @@ class MPK249MX(ControlSurface):
         if t >= cls.SPLASH_SECONDS:
             return None
         b, space = cls.BLOCK, 32
-        logo = [b if ch == u'#' else space for row in cls.SPLASH_LOGO for ch in (row + u' ' * 20)[:20]]
+        logo = [b if ch == u'#' else cls._mx_lcd(ch, 1)[0] for row in cls.SPLASH_LOGO for ch in (row + u' ' * 20)[:20]]
         title = [b] + cls._mx_lcd(cls.SPLASH_TITLE[:18].center(18), 18) + [b]
         sub = [b, 126] + cls._mx_lcd(cls.SPLASH_SUBTITLE[:14].center(16), 16) + [127, b]
         if t < 0.6:                                    # blocks sweep in from the left
@@ -2535,10 +2535,12 @@ class MPK249MX(ControlSurface):
             return sum((logo[r * 20:r * 20 + n] + [b] * (20 - n) for r in range(4)), [])
         if t < 2.6:                                    # hold, with two flashes (negative)
             if 1.6 <= t < 1.8 or 2.0 <= t < 2.2:
-                return [space if c == b else b for c in logo]
+                return [space if c == b else b if c == space else c for c in logo]   # the text stays
             return logo
-        if t < 3.8:                                    # name + marquee: top runs right, bottom left
-            step = int((t - 2.6) * 5)
+        if t < 3.8:                                    # name in its frame: first it runs, then it stands
+            step = int((t - 2.6) * 5) if t < 3.2 else 0
+            if t >= 3.2:
+                return [b] * 20 + title + sub + [b] * 20
             top = [b if (i - step) % 4 < 2 else space for i in range(20)]
             bottom = [b if (i + step) % 4 < 2 else space for i in range(20)]
             return top + title + sub + bottom
