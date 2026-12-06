@@ -1192,6 +1192,7 @@ class MPK249MX(ControlSurface):
             self._mx_dev_levels = [[self._mx_dev_categories(), 0]]
             self.log_message('MPK249MX browser: start on %s' % self.song().view.selected_track.name)
             moves = 0   # the first click opens the browser
+            self._mx_dev_time = now
             self._mx_dev_changed = True
         elif not self._mx_track_is_empty():
             self._mx_dev_close('Browser closed')
