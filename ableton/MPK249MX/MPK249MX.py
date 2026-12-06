@@ -1399,6 +1399,22 @@ class MPK249MX(ControlSurface):
         self.log_message('MPK249MX browser: %s not found in the browser (%.1f s)' % (device.name, time.time() - started))
         return [[cats, self._mx_category_index('instruments' if device.type == Live.Device.DeviceType.instrument else 'audio_effects')]]
 
+    def _mx_item_opens(self, item):
+        if len(self._mx_dev_levels) == 1 or item.is_folder:
+            return True
+        if isinstance(item, _DefaultEntry):
+            return False
+        cache = getattr(self, '_mx_opens_cache', None)
+        if cache is None or len(cache) > 500:
+            cache = self._mx_opens_cache = {}
+        key = getattr(item, 'uri', None) or item.name
+        if key not in cache:
+            try:
+                cache[key] = len(item.children) > 0
+            except Exception:
+                cache[key] = False
+        return cache[key]
+
     def _mx_nav_item_kind(self):
         """(can open with right arrow, can load with Enter) for the item under the cursor."""
         item = self._mx_nav_item()
@@ -2190,13 +2206,14 @@ class MPK249MX(ControlSurface):
         elif self._mx_nav in ('swap', 'add') and self._mx_dev_levels:
             items, index = self._mx_dev_levels[-1]
             names = []
-            for item in items:
+            for i, item in enumerate(items):
                 if isinstance(item, tuple):
                     names.append(item[1])
                 else:
-                    folder = len(self._mx_dev_levels) == 1 or not item.is_loadable
                     name = self._mx_base_name(item.name)
-                    names.append(u'+' + name if folder else name)   # +folder
+                    # "+" = opens (a folder, an instrument with presets); only the 3 rows shown are checked
+                    opens = abs(i - index) <= 1 and self._mx_item_opens(item)
+                    names.append(u'+' + name if opens else name)
             if not names:
                 names = [u'(empty)']
             label = u'SWAP' if self._mx_nav == 'swap' else u'ADD'
