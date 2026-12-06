@@ -2213,15 +2213,7 @@ class MPK249MX(ControlSurface):
                 text = u'No instrument'
             line2 = self._mx_lcd(text, 20)
         root = self.NOTE_NAMES[song.root_note % 12]
-        kbd = getattr(self, '_mx_kbd_global', None) or ()
-        pad_bank = kbd[0x18] if len(kbd) > 0x19 and 0 <= kbd[0x18] < 4 else None
-        knob_bank = kbd[0x19] if len(kbd) > 0x19 and 0 <= kbd[0x19] < 3 else None
-        if pad_bank is not None:
-            role = self._mx_roles[pad_bank]
-            pads = u'Pad%s %s' % ('ABCD'[pad_bank], self.ROLE_SHORT[role] if 0 <= role < len(self.ROLE_SHORT) else u'?')
-        else:
-            pads = u'Pad ' + ''.join(self.ROLE_CODES[r] if 0 <= r < len(self.ROLE_CODES) else '?' for r in self._mx_roles[:4])
-        line3 = self._mx_lcd(u'%s %s' % (root, song.scale_name), 10) + self._mx_lcd(pads, 10)
+        line3 = self._mx_lcd(u'Scale %s %s' % (root, song.scale_name), 20)   # the banks show on their own LEDs
         browse = getattr(self, '_mx_disp_browse', None)
         preset = self._mx_preset_name(device) if device is not None else u''
         if browse:
@@ -2229,7 +2221,7 @@ class MPK249MX(ControlSurface):
         elif preset and not same(preset, track_name) and not (device is not None and same(preset, device.name)):
             line4 = self._mx_lcd(u'Preset: %s' % preset if len(preset) <= 12 else preset, 20)
         else:
-            line4 = self._mx_lcd(u'Knob bank %s' % 'ABC'[knob_bank] if knob_bank is not None else u'', 20)
+            line4 = [32] * 20
         menu = self._mx_kbd_menu()
         if menu:
             # the keyboard's own menu is open but invisible: say so, loud
@@ -2237,8 +2229,6 @@ class MPK249MX(ControlSurface):
             line3 = self._mx_lcd(u'not shown: careful', 20)
             line4 = self._mx_lcd(u'Preset button = exit', 20)
         return line1[:20] + line2[:20] + line3[:20] + line4[:20]
-
-    ROLE_SHORT = (u'Drums', u'Scale', u'Chord', u'Clips', u'Plugn', u'Prset')
 
     @staticmethod
     def _mx_plain(name):
