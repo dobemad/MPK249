@@ -1349,12 +1349,25 @@ class MPK249MX(ControlSurface):
         track = self.song().view.selected_track
         if category is None:
             category = 'sounds' if self._mx_track_is_empty() and track.has_midi_input else 'audio_effects'
-        self._mx_dev_levels = [[self._mx_dev_categories(), self._mx_category_index(category)]]
-        if category != 'sounds' or not self._mx_track_is_empty():
-            self._mx_nav_open_folder()
+        if category == 'samples':
+            self._mx_dev_levels = [[self._mx_sample_places(), 0]]   # where samples live: choose, then folders
+        else:
+            self._mx_dev_levels = [[self._mx_dev_categories(), self._mx_category_index(category)]]
+            if category != 'sounds' or not self._mx_track_is_empty():
+                self._mx_nav_open_folder()
         self._mx_nav, self._mx_nav_track, self._mx_swap_target = 'add', track, None
         self.log_message('MPK249MX browser: add on %s' % track.name)
         self._mx_nav_changed()
+
+    def _mx_sample_places(self):
+        """Live's Samples, the User Library and the folders added to Live's browser (Places)."""
+        browser = self.application().browser
+        places = [getattr(browser, 'samples', None), getattr(browser, 'user_library', None)]
+        try:
+            places += list(browser.user_folders)
+        except Exception:
+            pass
+        return [p for p in places if p is not None]
 
     def _mx_swap_open(self, device):
         track = self.song().view.selected_track
@@ -1366,8 +1379,7 @@ class MPK249MX(ControlSurface):
         presets = list(getattr(device, 'presets', None) or [])
         if getattr(device, 'class_name', '') in self.SAMPLE_DEVICES and getattr(self.application().browser, 'samples', None) is not None:
             # Simpler / Sampler: the samples; Enter puts the sample in the device (left arrow up to the categories)
-            self._mx_dev_levels = [[self._mx_dev_categories(), self._mx_category_index('samples')]]
-            self._mx_nav_open_folder()
+            self._mx_dev_levels = [[self._mx_sample_places(), 0]]
         elif len(presets) >= 2 and not getattr(device, 'can_have_chains', False):
             # a plugin with its own programs: one column of program names
             self._mx_dev_levels = [[[(i, p) for i, p in enumerate(presets)], max(0, device.selected_preset_index)]]
@@ -2667,9 +2679,10 @@ class MPK249MX(ControlSurface):
                           'open', lambda: self._mx_swap_open(self._mx_preset_target())))
         elif getattr(track, 'has_midi_input', False):
             items.append((u'Load instrument', 'open', lambda: self._mx_add_open(None)))
+            items.append((u'Load sample (Simpler)', 'open', lambda: self._mx_add_open('samples')))
         if getattr(track, 'has_audio_input', False) and not getattr(track, 'has_midi_input', False) and track != song.master_track:
             # audio track: a sample goes into the selected clip slot
-            items.append((u'Load sample', 'open', lambda: self._mx_add_open('samples')))
+            items.append((u'Load sample (clip)', 'open', lambda: self._mx_add_open('samples')))
         if instrument is not None:
             # contextual: the instrument's own parameters
             items.append((u'+Edit %s' % instrument.name, 'sub', lambda: self._mx_menu_params(self._mx_preset_target())))
