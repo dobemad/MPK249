@@ -84,7 +84,11 @@ only the changed byte, so it is instant. **New layout** starts from a template (
 MPK249MX script, or Generic, a plain MIDI CC layout) or copies the current layout;
 **Save as .syx** writes a preset file for the editor app or a keyboard slot. **Save preset...** saves the
 layout on the keyboard as one of its 30 presets, for good, after asking (25 is the LiveSuit the
-Ableton script expects). Stored presets
+Ableton script expects). **Show what each control does in Live** (on by default) writes on the
+drawing the job of each knob, fader, switch and DAW button with the MPK249MX script, and clicking
+one explains it. The job comes from the CC and channel the control sends: give a knob another
+knob's CC and it takes over that job. With no layout in the list the drawing shows LiveSuit
+(preset 25) read-only. Stored presets
 can't be edited (the plugin has no copy of them). The **Help** tab explains every option and
 lists the CCs the MPK249MX script uses.
 

@@ -182,4 +182,10 @@ bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, B
 std::vector<Bytes> padColourMessages (int first, const Bytes& off, const Bytes& on, uint8_t modelId = kMpk249);
 
 int programChange (const uint8_t* msg, size_t size, int channel = 0);
+
+// What a knob, fader, switch or DAW button does in Ableton Live with the MPK249MX script,
+// found from the MIDI message it sends (type, channel, CC), so a control given another
+// control's CC takes over that job. Empty label: the script does nothing with it.
+struct LiveRole { std::string label, text; };   // label: a few letters for the drawing
+LiveRole liveRole (const Bytes& dump, Control, int index);
 } // namespace mpk

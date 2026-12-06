@@ -223,6 +223,17 @@ int main (int argc, char** argv)
         mpk::setFieldValue (moved, mpk::Control::Knob, 2, f[1], mpk::fieldValue (live, mpk::Control::Knob, 2, f[1]) ^ 1);
         const auto changed = mpk::changedControls (moved, live);
         CHECK (changed.size() == 1 && changed[0] == "knob 3");
+
+        // Live roles come from the message: knob C5 is the root; given knob C8's CC it browses presets.
+        CHECK (mpk::liveRole (live, mpk::Control::Knob, 20).label == "Root");
+        CHECK (mpk::liveRole (live, mpk::Control::Switch, 22).label == "Prev");
+        CHECK (mpk::liveRole (live, mpk::Control::Daw, 0).label == "Rec");
+        auto swapped = live;
+        const auto& kf = mpk::controlFields (mpk::Control::Knob);
+        mpk::setFieldValue (swapped, mpk::Control::Knob, 20, kf[2], 29);
+        CHECK (mpk::liveRole (swapped, mpk::Control::Knob, 20).label == "Preset");
+        mpk::setFieldValue (swapped, mpk::Control::Knob, 20, kf[2], 90);
+        CHECK (mpk::liveRole (swapped, mpk::Control::Knob, 20).label.empty());
     }
 
     {

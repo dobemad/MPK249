@@ -21,6 +21,7 @@ public:
     void setDump (const mpk::Bytes* d) { dump = d; repaint(); }
     void setSelected (ControlRef c) { selected = c; repaint(); }
     int padBank = 0, controlBank = 0;
+    bool liveNames = true;    // legends: what each control does in Live (MPK249MX script), else its CC
 
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -70,6 +71,8 @@ private:
                      storeButton { "Save preset..." },
                      editableButton { "Make editable (read it from the keyboard)" };
     juce::ToggleButton follow { "Keyboard follows the edits" };
+    juce::ToggleButton liveMap { "Show what each control does in Live" };
+    bool showingTemplate = false;   // no editable layout: LiveSuit (preset 25) shown read-only
     juce::OwnedArray<juce::Label> fieldLabels;
     juce::OwnedArray<juce::Component> fieldEditors;
     std::unique_ptr<juce::FileChooser> chooser;

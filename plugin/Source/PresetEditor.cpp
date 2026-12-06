@@ -7,7 +7,7 @@ namespace
 const juce::Colour bg (0xff1e1f22), panel (0xff2a2c31), accent (0xff3b82c4), textDim (0xffa0a4ab);
 
 // Box positions in pixels of the keyboard picture, as in layout.json of the editor app.
-const juce::Rectangle<float> view (30.0f, 124.0f, 1000.0f, 262.0f);   // panel and the top of the keys
+const juce::Rectangle<float> view (30.0f, 124.0f, 1000.0f, 334.0f);   // panel and the keys
 struct Row { float x, y, w, h, dx, dy; };
 const Row knobs { 690.0f, 150.0f, 27, 27, 39.05f, 0 }, faders { 695.0f, 203.0f, 17, 77, 38.8f, 0 },
           switches { 693.0f, 300.5f, 21, 16, 38.75f, 0 }, pads { 295.0f, 153.5f, 35, 35, 41.2f, 41.2f },
@@ -56,6 +56,11 @@ juce::AffineTransform KeyboardView::toScreen() const
 juce::String KeyboardView::legend (mpk::Control c, int i) const
 {
     if (dump == nullptr || dump->size() < mpk::kDumpSize) return {};
+    if (liveNames && c != mpk::Control::Pad)
+    {
+        const auto role = mpk::liveRole (*dump, c, i);
+        if (! role.label.empty()) return role.label;
+    }
     const auto& f = mpk::controlFields (c);
     const int type = mpk::fieldValue (*dump, c, i, f[0]);
     for (const auto& field : f)
@@ -88,10 +93,10 @@ void KeyboardView::paint (juce::Graphics& g)
 
     // Body, keys, display.
     g.setColour (juce::Colour (0xff161616));
-    g.fillRoundedRectangle (area ({ 36, 128, 988, 406 }), 16 * s);
+    g.fillRoundedRectangle (area ({ 36, 128, 988, 326 }), 16 * s);
     g.setColour (juce::Colour (0xff3c3c3c));
-    g.drawRoundedRectangle (area ({ 36, 128, 988, 406 }), 16 * s, 2 * s);
-    const juce::Rectangle<float> keys (66, 352, 930, 178);
+    g.drawRoundedRectangle (area ({ 36, 128, 988, 326 }), 16 * s, 2 * s);
+    const juce::Rectangle<float> keys (66, 352, 930, 96);
     const float kw = keys.getWidth() / 29;
     for (int i = 0; i < 29; ++i)
     {
@@ -278,7 +283,7 @@ PresetEditorPanel::PresetEditorPanel (MPKLayoutsProcessor& p) : proc (p)
     fieldTitle.setFont (juce::FontOptions (16.0f, juce::Font::bold));
     nameEdit.setInputRestrictions (mpk::kNameLen);
     for (auto* c : std::initializer_list<juce::Component*> { &keyboard, &layoutLabel, &layoutBox, &nameLabel, &nameEdit, &newButton,
-                                                             &saveButton, &sendButton, &storeButton, &follow, &info, &fieldTitle })
+                                                             &saveButton, &sendButton, &storeButton, &follow, &liveMap, &info, &fieldTitle })
         addAndMakeVisible (c);
     keyboard.onSelect = [this] (ControlRef c) { select (c); };
     keyboard.onDivision = [this] (int d) {
@@ -309,6 +314,8 @@ PresetEditorPanel::PresetEditorPanel (MPKLayoutsProcessor& p) : proc (p)
     sendButton.setColour (juce::TextButton::buttonColourId, accent);
     follow.setToggleState (proc.liveEdit.load(), juce::dontSendNotification);
     follow.onClick = [this] { proc.liveEdit = follow.getToggleState(); };
+    liveMap.setToggleState (true, juce::dontSendNotification);
+    liveMap.onClick = [this] { keyboard.liveNames = liveMap.getToggleState(); keyboard.repaint(); buildFields(); };
     reload();
 }
 
@@ -352,22 +359,30 @@ void PresetEditorPanel::loadCurrent()
         nameEdit.setText (mpk::presetName (dump), juce::dontSendNotification);
     }
     else
+    {
+        // Nothing editable: show LiveSuit (preset 25), the map the Ableton script works with.
+        dump.assign ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
+                     (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
         nameEdit.setText ({}, juce::dontSendNotification);
+    }
+    showingTemplate = ! ok;
     nameEdit.setEnabled (ok);
     saveButton.setEnabled (ok);
     storeButton.setEnabled (ok);
     sendButton.setEnabled (current > 0);
     if (layouts.isEmpty())
-        info.setText ("No layouts yet. Press \"New layout...\" to start from a template, or add preset files in the Layouts tab.",
+        info.setText ("No layouts yet: this is LiveSuit (preset 25), the map the Ableton script uses, shown read-only. Click a control "
+                      "to see what it does. Press \"New layout...\" to make an editable copy, or add preset files in the Layouts tab.",
                       juce::dontSendNotification);
     else if (! ok && current > 0)
         info.setText ("This layout is a preset stored in the keyboard: the plugin only selects it. Press \"Make editable\" to "
-                      "read it from the keyboard (about a second) and edit it here.", juce::dontSendNotification);
+                      "read it from the keyboard (about a second) and edit it here. The drawing shows LiveSuit (preset 25).",
+                      juce::dontSendNotification);
     else
         info.setText ("Click a pad, knob, fader, switch or DAW button. A-D and A-C change bank.", juce::dontSendNotification);
     editableButton.setVisible (! ok && current > 0);
-    keyboard.setDump (ok ? &dump : nullptr);
-    select (ok ? sel : ControlRef());
+    keyboard.setDump (&dump);
+    select (sel);
 }
 
 int PresetEditorPanel::typeOfSelected() const
@@ -397,7 +412,34 @@ void PresetEditorPanel::buildFields()
     else if (sel.kind == mpk::Control::Pad) name << " " << juce::String::charToString ((juce::juce_wchar) ("ABCD"[sel.index / 16])) << (sel.index % 16 + 1);
     else if (sel.kind == mpk::Control::Daw) name << " " << mpk::kDawNames[sel.index];
     else name << " " << juce::String::charToString ((juce::juce_wchar) ("ABC"[sel.index / 8])) << (sel.index % 8 + 1);
+    juce::String what;
+    if (liveMap.getToggleState())
+    {
+        if (sel.kind == mpk::Control::Pad)
+        {
+            static const char* roleText[] = { "Drums: the Drum Rack of the selected track (elsewhere Live's scale)",
+                                              "Live's scale", "Chords in Live's scale", "Clips 4x4: launches the clips of the grid",
+                                              "a scale written by the plugin", "the notes of the preset" };
+            const int role = proc.getBanks()[(size_t) (sel.index / 16)].role;
+            what = juce::String ("In Live this bank plays ") + roleText[juce::jlimit (0, 5, role)]
+                   + " (Pads tab). The script expects the LiveSuit pad notes.";
+        }
+        else if (sel.kind != mpk::Control::Keys)
+        {
+            const auto role = mpk::liveRole (dump, sel.kind, sel.index);
+            if (! role.label.empty())
+            {
+                name << "  -  " << role.label;
+                what = juce::String ("In Live: ") + role.text
+                       + " Give this control another CC or channel and it takes over that control's job (or none).";
+            }
+            else
+                what = "In Live the MPK249MX script does nothing with this message: map it with Live's MIDI Map (Ctrl+M / Cmd+M).";
+        }
+    }
     fieldTitle.setText (name, juce::dontSendNotification);
+    info.setText (showingTemplate ? what + (what.isEmpty() ? "" : "\n") + "LiveSuit is shown read-only: press \"New layout...\" for an editable copy."
+                                  : what, juce::dontSendNotification);
 
     const int type = typeOfSelected();
     for (const auto& field : mpk::controlFields (sel.kind))
@@ -431,12 +473,13 @@ void PresetEditorPanel::buildFields()
             addAndMakeVisible (slider);
         }
     }
+    for (auto* e : fieldEditors) e->setEnabled (! showingTemplate);
     resized();
 }
 
 void PresetEditorPanel::setField (const mpk::Field& field, int value)
 {
-    if (! sel.valid() || dump.empty()) return;
+    if (! sel.valid() || dump.empty() || showingTemplate) return;
     const int before = typeOfSelected();
     mpk::setFieldValue (dump, sel.kind, sel.index, field, value);
     proc.editLayout (current, dump, mpk::controlOffset (sel.kind, sel.index) + field.offset);
@@ -542,7 +585,9 @@ void PresetEditorPanel::resized()
     nameLabel.setBounds (second.removeFromLeft (95));
     nameEdit.setBounds (second.removeFromLeft (120));
     second.removeFromLeft (16);
-    follow.setBounds (second);
+    follow.setBounds (second.removeFromLeft (210));
+    second.removeFromLeft (10);
+    liveMap.setBounds (second);
     r.removeFromTop (6);
 
     // Drawing on top at full width, the fields of the selected control below in two columns.

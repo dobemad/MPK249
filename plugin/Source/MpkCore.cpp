@@ -437,6 +437,78 @@ int fieldValue (const Bytes& dump, Control c, int index, const Field& f)
     return at < dump.size() ? dump[at] : 0;
 }
 
+LiveRole liveRole (const Bytes& dump, Control c, int index)
+{
+    if (dump.size() < kDumpSize || c == Control::Pad || c == Control::Keys) return {};
+    const auto& f = controlFields (c);
+    const int type = fieldValue (dump, c, index, f[0]);
+    int channelField = -1, cc = -1;
+    for (const auto& field : f)
+    {
+        if (! fieldShown (field, type)) continue;
+        if (field.label == "Channel") channelField = fieldValue (dump, c, index, field);
+        if (field.label == "CC") cc = fieldValue (dump, c, index, field);
+    }
+    if (cc < 0 || channelField < 0 || channelField > 16) return {};   // not a CC on USB A (or Common)
+    const int ch = channelField == 0 ? 0 : channelField - 1;            // MIDI channel 0-15 (Common = 1)
+    const auto n = [] (int i) { return std::to_string (i); };
+    if (c == Control::Knob && cc >= 22 && cc <= 29)
+    {
+        const int k = cc - 22;
+        if (ch == 0) return { "Dev " + n (k + 1), "Parameter " + n (k + 1) + " of the selected device (a rack: macro " + n (k + 1) + ")." };
+        if (ch == 1) return { "Mac " + n (k + 9), "Macro " + n (k + 9) + " of the selected rack (other devices: parameter " + n (k + 9) + ")." };
+        if (ch == 2)
+        {
+            static const LiveRole roles[8] = {
+                { "Pan", "Pan of the selected track." },
+                { "Send A", "Send A of the selected track." },
+                { "Send B", "Send B of the selected track." },
+                { "Groove", "Groove amount of the Live set." },
+                { "Root", "Root note of Live's scale (the pads and the Scale devices follow it)." },
+                { "Scale", "Kind of Live's scale: Major, Minor, Dorian..." },
+                { "Pads", "On a track with a Drum Rack: pages of 16 drum pads. Elsewhere: moves the clip grid by 4 scenes (when a pad bank shows clips)." },
+                { "Preset", "Presets of the selected track's instrument: turn to read the names, stop to load." } };
+            return roles[k];
+        }
+    }
+    if (c == Control::Fader && cc >= 12 && cc <= 19 && ch <= 2)
+    {
+        const int t = cc - 11;
+        if (ch == 0) return { "Vol " + n (t), "Volume of track " + n (t) + "." };
+        if (ch == 1) return { "SndA " + n (t), "Send A of track " + n (t) + "." };
+        return { "SndB " + n (t), "Send B of track " + n (t) + "." };
+    }
+    if (c == Control::Switch && type == 0)
+    {
+        if (cc >= 32 && cc <= 39 && ch == 1) return { "Trk " + n (cc - 31), "Selects track " + n (cc - 31) + "; press again: record arm on / off." };
+        if (cc >= 32 && cc <= 39 && ch == 2) return { "Mute " + n (cc - 31), "Mute of track " + n (cc - 31) + "." };
+        if (ch == 3)
+            switch (cc)
+            {
+                case 32: return { "Undo", "Undo." };
+                case 33: return { "Quant", "Quantizes the selected clip." };
+                case 34: return { "Dupl", "Duplicates the loop of the selected clip." };
+                case 35: return { "Metro", "Metronome on / off." };
+                case 36: return { "Scale", "Live's Scale mode on / off (and the keys' Scale device)." };
+                case 37: return { "Length", "Length of the next recording: 1, 2, 4 or 8 bars." };
+                case 112: return { "Prev", "Previous preset of the instrument (a rack with variations: previous variation)." };
+                case 113: return { "Next", "Next preset of the instrument (a rack with variations: next variation)." };
+                default: break;
+            }
+    }
+    if (c == Control::Daw && type == 0 && ch == 0)
+        switch (cc)
+        {
+            case 119: return { "Rec", "Records a clip of the chosen length in the first free slot of the selected track." };
+            case 20: return { "Left", "Previous track." };
+            case 21: return { "Right", "Next track." };
+            case 88: return { "Up", "Previous scene." };
+            case 89: return { "Down", "Next scene." };
+            default: break;
+        }
+    return {};
+}
+
 std::vector<std::string> changedControls (const Bytes& dump, const Bytes& reference)
 {
     std::vector<std::string> changed;
