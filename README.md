@@ -159,6 +159,10 @@ Log file: Windows `%APPDATA%\MPK249 Visual Editor\mpk249_editor.log`, Mac `~/Lib
 
 ## What's new
 
+### 2.1.1
+
+- Fix: pads, switches and DAW buttons set to **Program Change** now send the program number you choose (before, the keyboard kept sending 000).
+
 ### 2.1.0
 
 - **New menus and one bar**: Get, Edit, Send, plus File, Setup and Help menus, with keyboard shortcuts.
