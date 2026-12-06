@@ -272,6 +272,62 @@ std::string rolesPacket (const int roles[4], const int octaves[4])
     return text;
 }
 
+const std::vector<ColourKey>& colourKeys()
+{
+    // Same defaults as the colours the script used before (MPK249MX.py).
+    static const std::vector<ColourKey> k = {
+        { "scale_root", "Root notes", "Scale", 1, false },
+        { "scale_note", "Other notes", "Scale", 9, false },
+        { "scale_hit", "Pad hit", "Scale", 16, false },
+        { "chord_root", "Root chord", "Chords", 1, false },
+        { "chord_triad", "Triads", "Chords", 9, false },
+        { "chord_seventh", "Sevenths", "Chords", 10, false },
+        { "chord_hit", "Pad hit", "Chords", 16, false },
+        { "drum_kick", "Kick", "Drums", 1, false },
+        { "drum_snare", "Snare / rim", "Drums", 2, false },
+        { "drum_clap", "Clap / snap", "Drums", 3, false },
+        { "drum_hat_closed", "Closed hat", "Drums", 8, false },
+        { "drum_hat_open", "Open hat", "Drums", 7, false },
+        { "drum_cymbal", "Crash / ride", "Drums", 9, false },
+        { "drum_tom", "Toms", "Drums", 5, false },
+        { "drum_perc", "Perc", "Drums", 4, false },
+        { "drum_bell", "Cowbell / bell", "Drums", 11, false },
+        { "drum_shaker", "Shaker / maraca", "Drums", 14, false },
+        { "drum_hand", "Conga / bongo", "Drums", 6, false },
+        { "drum_tamb", "Tambourine", "Drums", 12, false },
+        { "drum_wood", "Clave / block", "Drums", 13, false },
+        { "drum_other", "Other (fx...)", "Drums", 10, false },
+        { "drum_empty", "Empty pad", "Drums", 0, false },
+        { "drum_hit", "Pad hit", "Drums", 16, false },
+        { "clip_stopped", "Stopped clip", "Clips", kClipColour, true },
+        { "clip_playing", "Playing", "Clips", 5, true },
+        { "clip_recording", "Recording", "Clips", 1, true },
+        { "clip_empty", "Empty slot", "Clips", 0, false },
+        { "clip_hit", "Pad hit", "Clips", kClipColour, true },
+    };
+    return k;
+}
+
+std::vector<int> defaultColours()
+{
+    std::vector<int> v;
+    for (const auto& k : colourKeys()) v.push_back (k.def);
+    return v;
+}
+
+std::string coloursPacket (const std::vector<int>& values)
+{
+    std::string text = "MPK249COLOURS\t";
+    const auto& keys = colourKeys();
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        int v = i < values.size() ? values[i] : keys[i].def;
+        v = std::clamp (v, keys[i].clipColour ? kClipColour : 0, 16);
+        text += (i ? "," : "") + std::string (keys[i].key) + "=" + std::to_string (v);
+    }
+    return text;
+}
+
 // --- Preset editing ----------------------------------------------------------
 const char* const kDawNames[5] = { "Enter", "Left", "Right", "Up", "Down" };
 

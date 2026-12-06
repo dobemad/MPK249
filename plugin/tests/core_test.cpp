@@ -248,6 +248,14 @@ int main (int argc, char** argv)
         CHECK (m.size() == 5 && m[1][10] == 3);   // channel 3 = USB A3
         const int roles[4] = { 0, 1, 2, 3 }, octaves[4] = { 2, 1, 1, 1 };
         CHECK (mpk::rolesPacket (roles, octaves) == "MPK249ROLES\t0,1,2,3\t2,1,1,1");
+        auto colours = mpk::defaultColours();
+        CHECK (colours.size() == mpk::colourKeys().size());
+        const auto packet = mpk::coloursPacket (colours);
+        CHECK (packet.rfind ("MPK249COLOURS\tscale_root=1,scale_note=9,", 0) == 0);
+        CHECK (packet.find ("clip_stopped=-1") != std::string::npos);
+        colours[0] = -1;   // not allowed on a scale key: clamped to Off
+        CHECK (mpk::coloursPacket (colours).rfind ("MPK249COLOURS\tscale_root=0,", 0) == 0);
+        CHECK (packet.size() < 1024);
     }
 
     {

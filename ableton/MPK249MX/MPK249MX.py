@@ -237,6 +237,7 @@ class MPK249MX(ControlSurface):
                 # For the Drum Rack translation: 4 x 4, top row first (pad 13 top left).
                 self._mx_bank_matrix.append(ButtonMatrixElement(rows=[pads[12:16], pads[8:12], pads[4:8], pads[0:4]]))
         self._mx_roles = list(self.DEFAULT_ROLES)
+        self._mx_colours = dict(self.DEFAULT_COLOURS)   # the plugin's Colours tab replaces them
         self._mx_octaves = list(self.DEFAULT_OCTAVES)
         self._mx_bank_state = [None] * 4      # (role, identifiers) applied to each bank
         self._mx_bank_colours = [None] * 4    # colours sent for each bank
@@ -265,7 +266,36 @@ class MPK249MX(ControlSurface):
     GRID_NOTES = (60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84, 86)   # pads 1-16 of a bank
     PAD_OFF, PAD_GREY = 0, 16
     TRIAD_ZONE, SEVENTH_ZONE = 96, 108  # the "MPK249 Scala e Accordi" rack's chord zones
-    PAD_ROOT, PAD_SCALE, PAD_SEVENTH, PAD_HIT = 1, 9, 10, 16   # red, blue, purple, grey
+    # Pad colours by role (codes as in _mx_pad_colour; -1 = the clip's own colour). The plugin's
+    # Colours tab sends its own every 2 s: "MPK249COLOURS\tkey=value,...".
+    CLIP_COLOUR = -1
+    DEFAULT_COLOURS = {
+        'scale_root': 1, 'scale_note': 9, 'scale_hit': 16,
+        'chord_root': 1, 'chord_triad': 9, 'chord_seventh': 10, 'chord_hit': 16,
+        'drum_kick': 1, 'drum_snare': 2, 'drum_clap': 3, 'drum_hat_closed': 8, 'drum_hat_open': 7,
+        'drum_cymbal': 9, 'drum_tom': 5, 'drum_perc': 4, 'drum_bell': 11, 'drum_shaker': 14,
+        'drum_hand': 6, 'drum_tamb': 12, 'drum_wood': 13, 'drum_other': 10, 'drum_empty': 0, 'drum_hit': 16,
+        'clip_stopped': -1, 'clip_playing': 5, 'clip_recording': 1, 'clip_empty': 0, 'clip_hit': -1,
+    }
+
+    def _mx_col(self, key, clip_colour=16):
+        """Colour code for `key`; the clip's own colour where the setting says so."""
+        value = self._mx_colours.get(key, self.DEFAULT_COLOURS.get(key, 0))
+        return clip_colour if value == self.CLIP_COLOUR else value
+
+    def _mx_read_colours(self, text):
+        colours = dict(self.DEFAULT_COLOURS)
+        for item in text.split(','):
+            key, _, value = item.partition('=')
+            if key in colours:
+                try:
+                    colours[key] = max(-1 if key.startswith('clip_') else 0, min(16, int(value)))
+                except ValueError:
+                    pass
+        if colours != self._mx_colours:
+            self._mx_colours = colours
+            self._mx_bank_colours = [None] * 4   # repaint every bank
+            self.log_message('MPK249MX pad colours from the plugin: %s' % text)
 
     def _mx_live_scale(self):
         song = self.song()
@@ -285,10 +315,13 @@ class MPK249MX(ControlSurface):
             self._mx_roles_socket = sock
         for _ in range(8):
             try:
-                data = self._mx_roles_socket.recv(512)
+                data = self._mx_roles_socket.recv(4096)
             except Exception:
                 return
             parts = data.decode('utf-8', 'ignore').split('\t')
+            if len(parts) == 2 and parts[0] == 'MPK249COLOURS':
+                self._mx_read_colours(parts[1])
+                continue
             if len(parts) < 3 or parts[0] != 'MPK249ROLES':
                 continue
             try:
@@ -361,10 +394,12 @@ class MPK249MX(ControlSurface):
             if role == self.ROLE_DRUMS:
                 colours = self._mx_drum_colours(track, rack)
             elif role == self.ROLE_SCALE:
-                colours = (tuple(self.PAD_ROOT if (i % n) == 0 else self.PAD_SCALE for i in range(16)), (self.PAD_HIT,) * 16)
+                colours = (tuple(self._mx_col('scale_root') if (i % n) == 0 else self._mx_col('scale_note') for i in range(16)),
+                           (self._mx_col('scale_hit'),) * 16)
             elif role == self.ROLE_CHORDS:
-                colours = (tuple(self.PAD_ROOT if i % 8 in (0, 7) else (self.PAD_SCALE if i < 8 else self.PAD_SEVENTH)
-                                 for i in range(16)), (self.PAD_HIT,) * 16)
+                colours = (tuple(self._mx_col('chord_root') if i % 8 in (0, 7) else
+                                 self._mx_col('chord_triad' if i < 8 else 'chord_seventh') for i in range(16)),
+                           (self._mx_col('chord_hit'),) * 16)
             elif role == self.ROLE_CLIPS:
                 colours = self._mx_grid_colours(clip_index)
                 clip_index += 1
@@ -439,7 +474,6 @@ class MPK249MX(ControlSurface):
         return nearest(((0, 1), (20, 2), (38, 3), (58, 4), (120, 5), (150, 6), (180, 7), (205, 8),
                         (235, 9), (275, 10), (320, 11), (340, 12), (360, 1)))
 
-    PAD_PLAYING, PAD_RECORDING = 5, 1   # green, red
     GRID_BLINK_TICKS = 4                # a starting clip blinks every 0.4 s
 
     def _mx_grid_colours(self, grid):
@@ -451,20 +485,22 @@ class MPK249MX(ControlSurface):
         for pad in range(16):
             slot = self._mx_grid_slot(pad, grid)
             if slot is None or not slot.has_clip:
-                off.append(self.PAD_OFF); on.append(self.PAD_GREY)
+                off.append(self._mx_col('clip_empty', 0)); on.append(self._mx_col('clip_hit', 16))
                 continue
             clip = slot.clip
-            colour = self._mx_pad_colour(clip.color)
+            own = self._mx_pad_colour(clip.color)
+            stopped = self._mx_col('clip_stopped', own)
+            playing = self._mx_col('clip_playing', own)
             if clip.is_recording:
-                shown = self.PAD_RECORDING
+                shown = self._mx_col('clip_recording', own)
             elif clip.is_triggered:
-                shown = (self.PAD_PLAYING if not clip.is_playing else colour) if blink_on else self.PAD_OFF
+                shown = (playing if not clip.is_playing else stopped) if blink_on else self.PAD_OFF
             elif clip.is_playing:
-                shown = self.PAD_PLAYING
+                shown = playing
             else:
-                shown = colour
+                shown = stopped
             off.append(shown)
-            on.append(colour)
+            on.append(self._mx_col('clip_hit', own))
         return (tuple(off), tuple(on))
 
     def _mx_resend_grid(self):
@@ -473,25 +509,24 @@ class MPK249MX(ControlSurface):
     # --- Drum pad colours (the Drums bank) ---
     # On a track with a Drum Rack the 16 pads of the Drums bank take the colour of their sound, read
     # from the names of the rack's 16 visible pads (the ones the bank plays).
-    # (colour, words): the first group with a word in the pad's name wins. Codes as in _mx_pad_colour.
+    # (colour key, words): the first group with a word in the pad's name wins (colours: DEFAULT_COLOURS).
     DRUM_GROUPS = (
-        (8, ('closed hat', 'closedhat', 'closed hi hat', 'closedhihat', 'closed hi-hat', 'closed hh', 'chh', 'ch', 'hhc', 'hh closed', 'hat closed', 'pedal hat', 'phh')),
-        (7, ('open hat', 'openhat', 'open hi hat', 'openhihat', 'open hi-hat', 'open hh', 'ohh', 'oh', 'hho', 'hh open', 'hat open')),
-        (9, ('crash', 'ride', 'china', 'splash', 'cymbal', 'cym', 'bell ride')),
-        (8, ('hat', 'hats', 'hihat', 'hi-hat', 'hi hat', 'hh')),
-        (1, ('kick', 'kik', 'kck', 'bd', 'bass drum', 'bassdrum', '808 kick')),
-        (3, ('clap', 'clp', 'cp', 'snap', 'clapper')),
-        (2, ('snare', 'snr', 'sd', 'rim', 'rimshot', 'rim shot', 'sidestick', 'side stick')),
-        (5, ('tom', 'toms', 'floor tom', 'lt', 'mt', 'ht')),
+        ('drum_hat_closed', ('closed hat', 'closedhat', 'closed hi hat', 'closedhihat', 'closed hi-hat', 'closed hh', 'chh', 'ch', 'hhc', 'hh closed', 'hat closed', 'pedal hat', 'phh')),
+        ('drum_hat_open', ('open hat', 'openhat', 'open hi hat', 'openhihat', 'open hi-hat', 'open hh', 'ohh', 'oh', 'hho', 'hh open', 'hat open')),
+        ('drum_cymbal', ('crash', 'ride', 'china', 'splash', 'cymbal', 'cym', 'bell ride')),
+        ('drum_hat_closed', ('hat', 'hats', 'hihat', 'hi-hat', 'hi hat', 'hh')),
+        ('drum_kick', ('kick', 'kik', 'kck', 'bd', 'bass drum', 'bassdrum', '808 kick')),
+        ('drum_clap', ('clap', 'clp', 'cp', 'snap', 'clapper')),
+        ('drum_snare', ('snare', 'snr', 'sd', 'rim', 'rimshot', 'rim shot', 'sidestick', 'side stick')),
+        ('drum_tom', ('tom', 'toms', 'floor tom', 'lt', 'mt', 'ht')),
         # The odd sounds: one colour each, none shared with the families above.
-        (11, ('cowbell', 'cow bell', 'bell', 'agogo')),
-        (14, ('shaker', 'shake', 'maraca', 'cabasa', 'guiro')),
-        (6, ('conga', 'bongo', 'timbale', 'timbal', 'djembe', 'tabla', 'cuica')),
-        (12, ('tamb', 'tambourine', 'triangle', 'jingle')),
-        (13, ('clave', 'block', 'woodblock', 'stick', 'whistle')),
-        (4, ('perc', 'percussion')),
+        ('drum_bell', ('cowbell', 'cow bell', 'bell', 'agogo')),
+        ('drum_shaker', ('shaker', 'shake', 'maraca', 'cabasa', 'guiro')),
+        ('drum_hand', ('conga', 'bongo', 'timbale', 'timbal', 'djembe', 'tabla', 'cuica')),
+        ('drum_tamb', ('tamb', 'tambourine', 'triangle', 'jingle')),
+        ('drum_wood', ('clave', 'block', 'woodblock', 'stick', 'whistle')),
+        ('drum_perc', ('perc', 'percussion')),
     )
-    DRUM_OTHER, DRUM_EMPTY, DRUM_HIT = 10, 0, 16   # other sounds (fx...) purple, empty pads off, grey when hit
 
     def _mx_note_name(self, note):
         return '%s%d' % (self.NOTE_NAMES[note % 12], note // 12 - 2)
@@ -523,21 +558,21 @@ class MPK249MX(ControlSurface):
                             return inner
         return None
 
-    @classmethod
-    def _mx_drum_colour(cls, name):
+    def _mx_drum_colour(self, name):
         text = u' %s ' % u''.join(c if c.isalnum() or c == '-' else u' ' for c in (name or u'').lower())
         squashed = text.replace(u' ', u'')
-        for colour, words in cls.DRUM_GROUPS:
+        for key, words in self.DRUM_GROUPS:
             for word in words:
                 if (u' %s ' % word) in text or (len(word) >= 4 and word.replace(u' ', u'') in squashed):
-                    return colour
-        return cls.DRUM_OTHER
+                    return self._mx_col(key)
+        return self._mx_col('drum_other')
 
     def _mx_drum_colours(self, track, rack):
         pads = list(rack.visible_drum_pads)[:16]
-        off = [self._mx_drum_colour(pad.name) if len(pad.chains) else self.DRUM_EMPTY for pad in pads]
-        off += [self.DRUM_EMPTY] * (16 - len(off))
-        colours = (tuple(off), (self.DRUM_HIT,) * 16)
+        empty = self._mx_col('drum_empty')
+        off = [self._mx_drum_colour(pad.name) if len(pad.chains) else empty for pad in pads]
+        off += [empty] * (16 - len(off))
+        colours = (tuple(off), (self._mx_col('drum_hit'),) * 16)
         if colours != getattr(self, '_mx_drum_logged', None):
             self._mx_drum_logged = colours
             self.log_message('MPK249MX drum colours on %s: %s' % (track.name, ', '.join(

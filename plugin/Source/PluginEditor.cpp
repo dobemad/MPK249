@@ -527,7 +527,7 @@ void TracksPanel::resized()
 }
 
 // --- Editor ---------------------------------------------------------------------
-MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), tracksPanel (p), padsPanel (p), arpPanel (p), editPanel (p)
+MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), tracksPanel (p), padsPanel (p), coloursPanel (p), arpPanel (p), editPanel (p)
 {
     title.setText ("MPK249 Layouts", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
@@ -560,7 +560,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
     }
-    for (auto* t : { &editTab, &arpTab, &helpTab, &tracksTab, &padsTab })
+    for (auto* t : { &editTab, &arpTab, &helpTab, &tracksTab, &padsTab, &coloursTab })
     {
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
@@ -572,7 +572,9 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     arpTab.onClick = [this] { showTab (4); };
     tracksTab.onClick = [this] { tracksPanel.refresh(); showTab (5); };
     padsTab.onClick = [this] { padsPanel.refresh(); showTab (6); };
+    coloursTab.onClick = [this] { coloursPanel.refresh(); showTab (7); };
     addChildComponent (padsPanel);
+    addChildComponent (coloursPanel);
     addChildComponent (scalePanel);
     addChildComponent (tracksPanel);
     addChildComponent (arpPanel);
@@ -673,6 +675,8 @@ void MPKLayoutsEditor::showTab (int t)
     arpPanel.setVisible (t == 4);
     tracksPanel.setVisible (t == 5);
     padsPanel.setVisible (t == 6);
+    coloursPanel.setVisible (t == 7);
+    coloursTab.setColour (juce::TextButton::buttonColourId, t == 7 ? accent : panel);
     padsTab.setColour (juce::TextButton::buttonColourId, t == 6 ? accent : panel);
     if (t == 0) refresh();
     layoutsTab.setColour (juce::TextButton::buttonColourId, t == 0 ? accent : panel);
@@ -822,6 +826,8 @@ void MPKLayoutsEditor::resized()
     top.removeFromRight (6);
     tracksTab.setBounds (top.removeFromRight (70));
     top.removeFromRight (6);
+    coloursTab.setBounds (top.removeFromRight (70));
+    top.removeFromRight (6);
     padsTab.setBounds (top.removeFromRight (60));
     top.removeFromRight (6);
     scalesTab.setBounds (top.removeFromRight (100));
@@ -846,6 +852,7 @@ void MPKLayoutsEditor::resized()
     scalePanel.setBounds (r);
     tracksPanel.setBounds (r);
     padsPanel.setBounds (r);
+    coloursPanel.setBounds (r);
     arpPanel.setBounds (r);
     editPanel.setBounds (r);
     helpText.setBounds (r);
@@ -1000,6 +1007,117 @@ void PadsPanel::resized()
     r.removeFromTop (8);
     liveInfo.setBounds (r.removeFromTop (22));
     note.setBounds (r.removeFromTop (110));
+}
+
+//==============================================================================
+// Colours tab
+ColoursPanel::ColoursPanel (MPKLayoutsProcessor& p) : proc (p)
+{
+    const auto& keys = mpk::colourKeys();
+    juce::String group;
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        if (group != keys[i].group)
+        {
+            group = keys[i].group;
+            auto* h = heads.add (new juce::Label ({}, group));
+            h->setFont (juce::FontOptions (15.0f, juce::Font::bold));
+            h->getProperties().set ("first", (int) i);
+            addAndMakeVisible (h);
+        }
+        auto* l = labels.add (new juce::Label ({}, keys[i].label));
+        addAndMakeVisible (l);
+        auto* box = boxes.add (new juce::ComboBox());
+        if (keys[i].clipColour) box->addItem ("Clip colour", 100);
+        for (int c = 0; c < 17; ++c) box->addItem (mpk::kPadColours[c], c + 1);
+        box->onChange = [this] { store(); };
+        addAndMakeVisible (box);
+    }
+    reset.onClick = [this] { proc.setColours (mpk::defaultColours()); refresh(); };
+    addAndMakeVisible (reset);
+    note.setText ("Pad colours of the (Live) roles of the Pads tab, used by the MPK249MX script in Ableton Live. "
+                  "Drum Rack pads take the colour of their sound, read from the pad names. "
+                  "Pad hit = colour while the pad is held. Saved in the set; the script gets them within 2 s.",
+                  juce::dontSendNotification);
+    note.setColour (juce::Label::textColourId, textDim);
+    note.setJustificationType (juce::Justification::topLeft);
+    addAndMakeVisible (note);
+    refresh();
+}
+
+void ColoursPanel::refresh()
+{
+    const auto c = proc.getColours();
+    for (int i = 0; i < boxes.size() && i < (int) c.size(); ++i)
+        boxes[i]->setSelectedId (c[(size_t) i] == mpk::kClipColour ? 100 : c[(size_t) i] + 1, juce::dontSendNotification);
+    repaint();
+}
+
+void ColoursPanel::store()
+{
+    std::vector<int> c;
+    for (auto* box : boxes)
+    {
+        const int id = box->getSelectedId();
+        c.push_back (id == 100 ? mpk::kClipColour : juce::jmax (0, id - 1));
+    }
+    proc.setColours (c);
+    repaint();
+}
+
+void ColoursPanel::paint (juce::Graphics& g)
+{
+    // A swatch left of each box: the colour the pad gets (striped for "clip colour").
+    for (auto* box : boxes)
+    {
+        const auto r = box->getBounds().withWidth (18).translated (-24, 0).reduced (0, 4).toFloat();
+        const int id = box->getSelectedId();
+        if (id == 100)
+        {
+            g.setGradientFill (juce::ColourGradient (padColour (1), r.getTopLeft(), padColour (9), r.getBottomRight(), false));
+            g.fillRoundedRectangle (r, 3.0f);
+        }
+        else
+        {
+            g.setColour (padColour (juce::jmax (0, id - 1)));
+            g.fillRoundedRectangle (r, 3.0f);
+        }
+    }
+}
+
+void ColoursPanel::resized()
+{
+    // Four columns: Scale + Chords, Drums (two columns), Clips.
+    auto r = getLocalBounds();
+    note.setBounds (r.removeFromBottom (44));
+    const int colW = r.getWidth() / 4, rowH = 28;
+    const auto& keys = mpk::colourKeys();
+    auto placeRow = [&] (juce::Rectangle<int>& col, int i)
+    {
+        auto row = col.removeFromTop (rowH).reduced (0, 2);
+        labels[i]->setBounds (row.removeFromLeft (juce::jmin (120, colW / 2)));
+        row.removeFromLeft (26);
+        boxes[i]->setBounds (row.removeFromLeft (juce::jmin (130, row.getWidth() - 8)));
+    };
+    juce::Rectangle<int> cols[4];
+    for (int c = 0; c < 4; ++c) cols[c] = juce::Rectangle<int> (r.getX() + c * colW, r.getY(), colW, r.getHeight());
+    int drumRow = 0, drumCount = 0;
+    for (const auto& k : keys) if (juce::String (k.group) == "Drums") ++drumCount;
+    int h = 0;
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        const juce::String group (keys[i].group);
+        int c = group == "Scale" || group == "Chords" ? 0 : group == "Clips" ? 3 : (drumRow++ < (drumCount + 1) / 2 ? 1 : 2);
+        if (h < heads.size() && (int) heads[h]->getProperties()["first"] == (int) i)
+        {
+            if (c == 0 && group == "Chords") cols[0].removeFromTop (10);
+            heads[h++]->setBounds (cols[c].removeFromTop (24));
+            if (c == 1) cols[2].removeFromTop (24);
+        }
+        placeRow (cols[c], (int) i);
+    }
+    cols[3].removeFromTop (14);
+    reset.setBounds (cols[3].removeFromTop (28).removeFromLeft (juce::jmin (160, colW - 10)));
 }
 
 //==============================================================================

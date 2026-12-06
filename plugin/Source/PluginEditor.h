@@ -74,6 +74,24 @@ private:
     bool shownLive = false;
 };
 
+// Colours: the pad colours the MPK249MX script uses in Live (drum sounds, scale, chords, clips).
+class ColoursPanel : public juce::Component
+{
+public:
+    explicit ColoursPanel (MPKLayoutsProcessor&);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    void refresh();
+
+private:
+    void store();
+    MPKLayoutsProcessor& proc;
+    juce::OwnedArray<juce::Label> labels, heads;
+    juce::OwnedArray<juce::ComboBox> boxes;
+    juce::Label note;
+    juce::TextButton reset { "Default colours" };
+};
+
 // Tracks: this plugin as master. Live's selected track (from the MPK249MX script) gets the
 // layout linked to it; links are kept in the project.
 class TracksPanel : public juce::Component, private juce::Timer
@@ -132,10 +150,11 @@ private:
 
     void showTab (int);
     juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, arpTab { "Arp" }, helpTab { "Help" },
-                     tracksTab { "Tracks" }, padsTab { "Pads" };
+                     tracksTab { "Tracks" }, padsTab { "Pads" }, coloursTab { "Colours" };
     ScalePanel scalePanel;
     TracksPanel tracksPanel;
     PadsPanel padsPanel;
+    ColoursPanel coloursPanel;
     ArpPanel arpPanel;
     PresetEditorPanel editPanel;
     juce::TextEditor helpText;

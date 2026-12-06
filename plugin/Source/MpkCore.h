@@ -78,6 +78,15 @@ std::vector<Bytes> padBankMessages (const Bytes& dump, int bank);
 enum BankRole { kRoleDrums, kRoleScale, kRoleChords, kRoleClips, kRolePlugin, kRolePreset, kRoleCount };
 std::string rolesPacket (const int roles[4], const int octaves[4]);
 
+// Pad colours the MPK249MX script uses in Live (Colours tab), sent with the roles:
+// "MPK249COLOURS\tscale_root=1,scale_note=9,...". Value = keyboard colour code 0-16, or
+// kClipColour (-1) = the clip's own colour (clip keys only).
+constexpr int kClipColour = -1;
+struct ColourKey { const char* key; const char* label; const char* group; int def; bool clipColour; };
+const std::vector<ColourKey>& colourKeys();
+std::vector<int> defaultColours();
+std::string coloursPacket (const std::vector<int>& values);
+
 // Folds RAM writes (0x31) of `extra` into the RAM writes of `base` that already cover
 // the same addresses, so a layout and a pad scale arrive together. Writes not covered
 // by `base` are appended.

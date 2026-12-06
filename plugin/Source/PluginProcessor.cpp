@@ -365,6 +365,25 @@ void MPKLayoutsProcessor::setBanks (const Banks& now)
     }
 }
 
+std::vector<int> MPKLayoutsProcessor::getColours() const { const juce::ScopedLock sl (layoutLock); return colours; }
+
+void MPKLayoutsProcessor::setColours (const std::vector<int>& now)
+{
+    const juce::ScopedLock sl (layoutLock);
+    colours = now;
+    colours.resize (mpk::colourKeys().size());
+}
+
+juce::String MPKLayoutsProcessor::coloursPacketToSend()
+{
+    const juce::ScopedLock sl (instanceLock);
+    MPKLayoutsProcessor* source = nullptr;
+    for (auto* p : instances)
+        if (source == nullptr || (p->masterMode.load() && ! source->masterMode.load())) source = p;
+    if (source == nullptr) return {};
+    return juce::String (mpk::coloursPacket (source->getColours()));
+}
+
 juce::String MPKLayoutsProcessor::rolesPacketToSend()
 {
     const juce::ScopedLock sl (instanceLock);
@@ -628,6 +647,12 @@ void MPKLayoutsProcessor::getStateInformation (juce::MemoryBlock& dest)
         }
     }
     {
+        auto* e = root.createNewChildElement ("Colours");
+        const auto c = getColours();
+        const auto& keys = mpk::colourKeys();
+        for (size_t i = 0; i < keys.size() && i < c.size(); ++i) e->setAttribute (keys[i].key, c[i]);
+    }
+    {
         auto* e = root.createNewChildElement ("Master");
         e->setAttribute ("on", masterMode.load());
         e->setAttribute ("default", masterDefault.load());
@@ -681,6 +706,14 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
         }
         const juce::ScopedLock sl (layoutLock);
         banks = b;
+    }
+    if (auto* e = xml->getChildByName ("Colours"))
+    {
+        auto c = mpk::defaultColours();
+        const auto& keys = mpk::colourKeys();
+        for (size_t i = 0; i < keys.size(); ++i)
+            c[i] = juce::jlimit (keys[i].clipColour ? mpk::kClipColour : 0, 16, e->getIntAttribute (keys[i].key, keys[i].def));
+        setColours (c);
     }
     if (auto* e = xml->getChildByName ("Arp"))
     {
@@ -1025,6 +1058,9 @@ void MPKLayoutsProcessor::ParameterListener::run()
             const auto packet = rolesPacketToSend();
             if (packet.isNotEmpty())
                 socket->write ("127.0.0.1", 47253, packet.toRawUTF8(), (int) packet.getNumBytesAsUTF8());
+            const auto colourPacket = coloursPacketToSend();
+            if (colourPacket.isNotEmpty())
+                socket->write ("127.0.0.1", 47253, colourPacket.toRawUTF8(), (int) colourPacket.getNumBytesAsUTF8());
         }
         if (! primary && juce::Time::getMillisecondCounterHiRes() - lastUpgrade > 2000.0)
         {

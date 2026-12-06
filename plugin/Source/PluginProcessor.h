@@ -118,6 +118,10 @@ public:
     void setBanks (const Banks&);                        // message thread; applies them now
     std::vector<mpk::Bytes> pluginBankMessages() const;  // the Plugin banks' scales (RAM writes)
     static juce::String rolesPacketToSend();             // from the master, else the first instance
+    // Pad colours for the MPK249MX script (Colours tab), one value per mpk::colourKeys() entry.
+    std::vector<int> getColours() const;
+    void setColours (const std::vector<int>&);
+    static juce::String coloursPacketToSend();           // same source as the roles
     // --- arpeggiator (message thread) ---
     mpk::Arp getArp() const;
     void setArp (const mpk::Arp&, bool sendNow);         // sendNow: write it into the keyboard's RAM
@@ -175,6 +179,7 @@ private:
     void onTrackSelected (const mpk::SelectedTrack&);
     mpk::PadScale padScale;
     Banks banks = defaultBanks();                        // under layoutLock
+    std::vector<int> colours = mpk::defaultColours();   // under layoutLock
     static Banks defaultBanks();
     mpk::Arp arp;
     std::atomic<bool> tempoChanged { false };
