@@ -914,6 +914,8 @@ class MPK249MX(ControlSurface):
         track = self.song().view.selected_track
         if track is None:
             return
+        if self._mx_chords_bank_active():
+            self.schedule_message(3, self._mx_chords_ensure)
         if TRACK_MAP:
             self.schedule_message(1, self._mx_arm_selected, track)
         try:
@@ -2681,6 +2683,113 @@ class MPK249MX(ControlSurface):
     def _mx_on_off(self, flag):
         return u'On' if flag else u'Off'
 
+    # --- Chords rack put on the track by itself (Claudio, 6 Dec) ---
+    CHORDS_RACK = u'MPK249 Scala e Accordi'   # .adg in the User Library: Scale + Chord chains
+
+    def _mx_chords_bank_active(self):
+        body = getattr(self, '_mx_kbd_global', None)
+        if body is None or len(body) <= 0x18 or body[0x18] >= 4:
+            return False
+        bank = body[0x18]
+        return bank < len(self._mx_roles) and self._mx_roles[bank] == self.ROLE_CHORDS
+
+    def _mx_has_chords(self, devices, depth=0):
+        for device in devices:
+            if getattr(device, 'class_name', '') == 'MidiChord' or self.CHORDS_RACK in device.name or u'Accordi' in device.name:
+                return True
+            if depth < 2 and getattr(device, 'can_have_chains', False):
+                for chain in device.chains:
+                    if self._mx_has_chords(chain.devices, depth + 1):
+                        return True
+        return False
+
+    def _mx_find_chords_rack(self):
+        item = getattr(self, '_mx_chords_item', None)
+        if item is not None:
+            return item
+        library = getattr(self.application().browser, 'user_library', None)
+        queue, seen = [library] if library is not None else [], 0
+        while queue and seen < 4000:
+            folder = queue.pop(0)
+            seen += 1
+            for child in folder.children:
+                if child.is_loadable and child.name.startswith(self.CHORDS_RACK):
+                    self._mx_chords_item = child
+                    return child
+                if child.is_folder and child.name not in self.SKIP_FOLDERS:
+                    queue.append(child)
+        return None
+
+    def _mx_chords_ensure(self):
+        """Pad bank with the Chords role on a track with an instrument and no chord device:
+        put the chords rack on the track (once per track)."""
+        track = self.song().view.selected_track
+        if track is None or not getattr(track, 'has_midi_input', False) or self._mx_drum_rack(track) is not None:
+            return
+        devices = [d for d in track.devices if not self._mx_is_ours(d)]
+        if not any(getattr(d, 'type', None) == Live.Device.DeviceType.instrument for d in devices):
+            return
+        if self._mx_has_chords(devices):
+            return
+        tried = getattr(self, '_mx_chords_tried', None)
+        if tried is None:
+            tried = self._mx_chords_tried = []
+        if track in tried:
+            return
+        tried.append(track)
+        item = self._mx_find_chords_rack()
+        if item is None:
+            self.log_message('MPK249MX chords: %s not found in the User Library' % self.CHORDS_RACK)
+            self._mx_preset_show(u'Chords rack missing', u'NoChords')
+            return
+        browser = self.application().browser
+        try:
+            browser.hotswap_target = None
+        except Exception:
+            pass
+        self.song().view.select_device(devices[0])   # MIDI effects go in front of the instrument
+        browser.load_item(item)
+        self.log_message('MPK249MX chords: %s loaded on %s' % (item.name, track.name))
+        self._mx_preset_show(u'Chords rack added', u'Chords')
+
+    # --- Drum Rack: a sample into the pad you hit (like Push) ---
+    def _mx_drum_pad_selected(self, track):
+        rack = self._mx_drum_rack(track)
+        return rack.view.selected_drum_pad if rack is not None else None
+
+    def _mx_pad_label(self, pad):
+        name = pad.name if len(pad.chains) else u'empty'
+        return u'%s %s' % (self._mx_note_name(pad.note), name)
+
+    def _mx_pad_open(self, pad):
+        track = self.song().view.selected_track
+        if pad is None:
+            return
+        browser = self.application().browser
+        places = self._mx_sample_places()
+        drums = getattr(browser, 'drums', None)
+        if drums is not None:
+            places = [drums] + places        # Live's drum hits first
+        self._mx_swap_target = pad
+        self._mx_nav, self._mx_nav_track = 'swap', track
+        self._mx_dev_levels = [[places, 0]]
+        self.log_message('MPK249MX browser: pad %s on %s' % (self._mx_pad_label(pad), track.name))
+        self._mx_nav_changed()
+
+    def _mx_new_drum_track(self):
+        """An empty Drum Rack on the selected (new) track."""
+        browser = self.application().browser
+        for item in browser.instruments.children:
+            if item.name == u'Drum Rack' and item.is_loadable:
+                try:
+                    browser.hotswap_target = None
+                except Exception:
+                    pass
+                browser.load_item(item)
+                self.log_message('MPK249MX: empty Drum Rack on %s' % self.song().view.selected_track.name)
+                return
+        self.log_message('MPK249MX: Drum Rack not found in the browser')
+
     def _mx_menu_main(self):
         song = self.song()
         track = song.view.selected_track
@@ -2695,6 +2804,10 @@ class MPK249MX(ControlSurface):
         if getattr(track, 'has_audio_input', False) and not getattr(track, 'has_midi_input', False) and track != song.master_track:
             # audio track: a sample goes into the selected clip slot
             items.append((u'Load sample (clip)', 'open', lambda: self._mx_add_open('samples')))
+        pad = self._mx_drum_pad_selected(track)
+        if pad is not None:
+            # hit a pad, then load a sample into it
+            items.append((u'Pad %s' % self._mx_pad_label(pad), 'open', lambda: self._mx_pad_open(self._mx_drum_pad_selected(self.song().view.selected_track))))
         if instrument is not None:
             # contextual: the instrument's own parameters
             items.append((u'+Edit %s' % instrument.name, 'sub', lambda: self._mx_menu_params(self._mx_preset_target())))
@@ -2727,7 +2840,7 @@ class MPK249MX(ControlSurface):
     def _mx_menu_new_track(self):
         song = self.song()
 
-        def create(midi):
+        def create(midi, drums=False):
             tracks = list(song.tracks)
             current = song.view.selected_track
             index = tracks.index(current) + 1 if current in tracks else len(tracks)
@@ -2736,10 +2849,14 @@ class MPK249MX(ControlSurface):
             song.view.selected_track = new
             self._mx_menu = [self._mx_menu_main()]       # the menu follows the new track
             self._mx_menu_track = new
-            if midi:
+            if drums:
+                self._mx_new_drum_track()                # empty Drum Rack: then hit a pad and load into it
+                self._mx_menu = [self._mx_menu_main()]
+            elif midi:
                 self._mx_add_open(None)                  # like Push: straight to choosing the instrument
         return self._mx_frame(u'New track', [
             (u'MIDI track', 'open', lambda: create(True)),
+            (u'Drum track', 'open', lambda: create(True, True)),
             (u'Audio track', 'open', lambda: create(False))])
 
     def _mx_menu_devices(self):
@@ -2901,6 +3018,8 @@ class MPK249MX(ControlSurface):
             role = self._mx_roles[bank] if bank < len(self._mx_roles) else -1
             name = self.ROLE_NAMES[role] if 0 <= role < len(self.ROLE_NAMES) else ''
             self._mx_kbd_event('Pad bank %s %s' % ('ABCD'[bank], name.capitalize()))
+            if role == self.ROLE_CHORDS:
+                self._mx_chords_ensure()
         if 0x19 in changed and body[0x19] < 3:
             self._mx_kbd_event('Knob bank %s' % 'ABC'[body[0x19]])
         for address, label in self.KBD_GLOBAL_STATES:
