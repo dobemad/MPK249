@@ -1197,7 +1197,9 @@ class MPK249MX(ControlSurface):
         if moves or nav:
             self._mx_nav_time = now
         for action in nav:
-            if action in ('swap', 'add') and self._mx_nav in ('swap', 'add'):
+            if action == 'swap' and self._mx_nav == 'chain' and self._mx_chain:
+                self._mx_chain_enter()                 # S8 on the chain: OK (swap the device, or add on "+ Effect")
+            elif action in ('swap', 'add') and self._mx_nav in ('swap', 'add'):
                 self._mx_nav_end('Browser closed')   # S7 / S8 again: close, like Push's Add / Swap
             elif action == 'swap':
                 self._mx_swap_open(self._mx_chain_device() or self._mx_preset_target())
@@ -1286,7 +1288,7 @@ class MPK249MX(ControlSurface):
         devices = sum(1 for e in self._mx_chain if e[0] == 'device')
         ordinal = sum(1 for e in self._mx_chain[:self._mx_chain_index + 1] if e[0] == 'device')
         self._mx_disp_browse = name
-        self._mx_disp_event = (u'Device %d/%d Enter=swap' % (ordinal, devices) if entry[0] == 'device'
+        self._mx_disp_event = (u'Device %d/%d S8=swap' % (ordinal, devices) if entry[0] == 'device'
                                else u'Enter = add here', time.time() + 3600)
         self.show_message(u'MPK249MX device: %s   (Enter or S8 = swap, S7 = add)' % name.strip())
 
@@ -1387,6 +1389,23 @@ class MPK249MX(ControlSurface):
         self.log_message('MPK249MX browser: %s not found in the browser (%.1f s)' % (device.name, time.time() - started))
         return [[cats, self._mx_category_index('instruments' if device.type == Live.Device.DeviceType.instrument else 'audio_effects')]]
 
+    def _mx_nav_item_kind(self):
+        """(can open with right arrow, can load with Enter) for the item under the cursor."""
+        item = self._mx_nav_item()
+        if item is None or isinstance(item, tuple):
+            return False, item is not None
+        key = (len(self._mx_dev_levels), self._mx_dev_levels[-1][1], item.name)
+        cached = getattr(self, '_mx_kind_cache', None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        can_load = item.is_loadable and len(self._mx_dev_levels) > 1
+        try:
+            can_open = item.is_folder or len(self._mx_dev_levels) == 1 or len(item.children) > 0
+        except Exception:
+            can_open = False
+        self._mx_kind_cache = (key, (can_open, can_load))
+        return can_open, can_load
+
     def _mx_nav_item(self):
         if not self._mx_dev_levels:
             return None
@@ -1417,13 +1436,20 @@ class MPK249MX(ControlSurface):
     def _mx_nav_action(self, action):
         item = self._mx_nav_item()
         if action in ('up', 'down'):
-            self._mx_nav_move(-1 if action == 'up' else 1, True)
+            self._mx_nav_move(-1 if action == 'up' else 1, False)   # move only: Enter loads
         elif action == 'right':
             if self._mx_nav_open_folder():
                 self._mx_nav_changed()
         elif action == 'left':
             if len(self._mx_dev_levels) > 1:
                 self._mx_dev_levels.pop()
+                self._mx_nav_changed()
+            elif isinstance(item, tuple) and self._mx_swap_target is not None:
+                # a plugin's own programs: back = the list the plugin comes from (change plugin)
+                levels = self._mx_swap_path(self._mx_swap_target)
+                if levels and levels[-1][0] and isinstance(levels[-1][0][0], tuple):
+                    levels = levels[:-1]
+                self._mx_dev_levels = levels or [[self._mx_dev_categories(), self._mx_category_index('plugins')]]
                 self._mx_nav_changed()
             else:
                 self._mx_nav_end('Browser closed')
@@ -2140,7 +2166,8 @@ class MPK249MX(ControlSurface):
             names = [(u'  ' * e[2] + e[1].name) if e[0] == 'device' else u'+ Effect' for e in self._mx_chain]
             index = self._mx_chain_index
             title = u'DEVICE %d/%d' % (index + 1, len(names))
-            hint = u'Enter=swap'
+            # keys: left = leave, Enter/S8 = swap the device or add an effect
+            keys = [127, 32, 32] + self._mx_lcd(u'Swap' if self._mx_chain[index][0] == 'device' else u'Add', 5)
         elif self._mx_nav in ('swap', 'add') and self._mx_dev_levels:
             items, index = self._mx_dev_levels[-1]
             names = []
@@ -2149,20 +2176,26 @@ class MPK249MX(ControlSurface):
                     names.append(item[1])
                 else:
                     folder = len(self._mx_dev_levels) == 1 or not item.is_loadable
-                    names.append(self._mx_base_name(item.name) + (u'/' if folder else u''))
+                    name = self._mx_base_name(item.name)
+                    names.append(u'[%s]' % name if folder else name)   # [folder]
+            depth = min(3, len(self._mx_dev_levels) - 1)
+            names = [u' ' * depth + n for n in names]                  # indented one space per level
             if not names:
                 names = [u'(empty)']
-            title = u'%s %d/%d' % (u'SWAP' if self._mx_nav == 'swap' else u'ADD', index + 1, len(names))
+            label = u'SWAP' if self._mx_nav == 'swap' else u'ADD'
             if len(self._mx_dev_levels) > 1:
                 parent_items, parent_index = self._mx_dev_levels[-2]
                 parent = parent_items[parent_index]
-                hint = parent[1] if isinstance(parent, tuple) else self._mx_base_name(parent.name)
+                title = parent[1] if isinstance(parent, tuple) else self._mx_base_name(parent.name)
             else:
-                hint = u''
+                title = u'%s %d/%d' % (label, index + 1, len(names))
+            # keys for the item under the cursor: left = back, right = open, Enter = load
+            can_open, can_load = self._mx_nav_item_kind()
+            keys = [127, 32] + ([126] if can_open else [32]) + self._mx_lcd(u' Load' if can_load else u'', 5)
         else:
             return None
         # current name on two lines (39 characters, never cut short), the next one below
-        line1 = self._mx_lcd(title, 11) + [32] + self._mx_lcd(hint, 8)
+        line1 = self._mx_lcd(title, 12) + keys[:8]
         name = names[index] if 0 <= index < len(names) else u''
         def other(i):
             return [32] + self._mx_lcd(names[i], 19) if 0 <= i < len(names) else [32] * 20
