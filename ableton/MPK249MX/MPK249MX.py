@@ -1185,7 +1185,8 @@ class MPK249MX(ControlSurface):
     # you are not navigating.
     DEVICE_CATEGORIES = (('Sounds', 'sounds'), ('Drums', 'drums'), ('Instruments', 'instruments'),
                          ('Audio Effects', 'audio_effects'), ('MIDI Effects', 'midi_effects'),
-                         ('Plug-ins', 'plugins'), ('User Library', 'user_library'))
+                         ('Plug-ins', 'plugins'), ('Samples', 'samples'), ('User Library', 'user_library'))
+    SAMPLE_DEVICES = ('OriginalSimpler', 'MultiSampler')   # Swap on these = choose a sample (as on Push)
     CHAIN_TIMEOUT = 15.0          # seconds without turning C8 before the chain cursor goes away
     DEVICE_BROWSE_TIMEOUT = 30.0  # Swap / Add left alone this long closes
 
@@ -1355,7 +1356,11 @@ class MPK249MX(ControlSurface):
         self._mx_swap_target = device
         self._mx_nav, self._mx_nav_track = 'swap', track
         presets = list(getattr(device, 'presets', None) or [])
-        if len(presets) >= 2 and not getattr(device, 'can_have_chains', False):
+        if getattr(device, 'class_name', '') in self.SAMPLE_DEVICES and getattr(self.application().browser, 'samples', None) is not None:
+            # Simpler / Sampler: the samples; Enter puts the sample in the device (left arrow up to the categories)
+            self._mx_dev_levels = [[self._mx_dev_categories(), self._mx_category_index('samples')]]
+            self._mx_nav_open_folder()
+        elif len(presets) >= 2 and not getattr(device, 'can_have_chains', False):
             # a plugin with its own programs: one column of program names
             self._mx_dev_levels = [[[(i, p) for i, p in enumerate(presets)], max(0, device.selected_preset_index)]]
         else:
