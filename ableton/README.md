@@ -88,8 +88,10 @@ The MPK249 Layouts plugin and effects are skipped, even when their window is ope
 - **Saved rack**: the other presets of its folder (User Library, Current Project, Sounds,
   Drums).
 
-Turning knob C8 runs through the names (keyboard screen and Live's status bar) and loads the
-preset once the knob rests for a second. Each folder is looked up once and remembered. To browse the
+Turning knob C8 works like browsing on Push 2: it runs through the names (keyboard screen and
+Live's status bar) and pre-listens the selected preset, without loading it. **Switch 24 loads**
+the selected preset, **switch 23 cancels** (after 20 s without a choice the browse is dropped).
+A plugin's own programs (Sylenth1...) change once the knob rests for a second instead. Each folder is looked up once and remembered. To browse the
 sounds kept inside a plugin's own window (Serum, Diva, u-he, Komplete Kontrol, Analog Lab...),
 save the ones you like as Live presets in a User Library folder. If the rack also holds
 MPK249 Layouts, its layout goes on the keyboard with the sound. The preset name shows in

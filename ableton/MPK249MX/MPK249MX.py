@@ -1004,14 +1004,18 @@ class MPK249MX(ControlSurface):
         # Only remember the direction: the step runs at the next display tick. A browser lookup
         # can take a while, and running one per knob message queued minutes of work (Live froze).
         # Turning only moves through the names (on the screen and in Live's status bar); the
-        # preset loads once the knob rests, like browsing on Push: no load per click.
+        # Like Push 2: turning selects and pre-listens (browser.preview_item), nothing loads
+        # until you confirm with switch 24 (switch 23 cancels). Plugin programs are cheap to
+        # switch, so those still load once the knob rests.
         steps = self._mx_knob_steps('preset', value)
         if steps:
             self._mx_preset_browse = getattr(self, '_mx_preset_browse', 0) + (1 if steps > 0 else -1)
             self._mx_preset_browse_time = time.time()
             self._mx_preset_preview_due = True
 
-    PRESET_REST = 1.0   # seconds without turning before the preset loads
+    PRESET_REST = 1.0      # plugin programs: seconds without turning before the program changes
+    PREHEAR_REST = 0.3     # seconds without turning before the selected preset is pre-listened
+    BROWSE_TIMEOUT = 20.0  # an unconfirmed browse is dropped after this long
 
     def _mx_on_program_pad(self, index, value):
         if value:
@@ -1035,17 +1039,48 @@ class MPK249MX(ControlSurface):
 
     def _mx_run_pending_preset(self):
         step, self._mx_preset_pending = getattr(self, '_mx_preset_pending', 0), 0
+        browse = getattr(self, '_mx_preset_browse', 0)
+        if step and browse and not getattr(self, '_mx_browse_plugin', False):
+            # Switches 23 / 24 while browsing with knob C8: cancel / load the selected preset.
+            self._mx_end_browse()
+            if step > 0:
+                self.log_message('MPK249MX preset: load browsed %+d' % browse)
+                self._mx_preset_step(browse, False)
+            else:
+                self._mx_preset_show('Browse cancelled', 'Cancel')
+            return
         if step:
             self._mx_preset_step(step, getattr(self, '_mx_preset_variations', True))
-        browse = getattr(self, '_mx_preset_browse', 0)
         if not browse:
             return
-        if time.time() - self._mx_preset_browse_time >= self.PRESET_REST:
-            self._mx_preset_browse = 0
-            self._mx_preset_step(browse, False)
-        elif self._mx_preset_preview_due:
+        quiet = time.time() - self._mx_preset_browse_time
+        if self._mx_preset_preview_due:
             self._mx_preset_preview_due = False
             self._mx_preset_preview(browse)
+        if getattr(self, '_mx_browse_plugin', False):
+            if quiet >= self.PRESET_REST:
+                self._mx_end_browse()
+                self._mx_preset_step(browse, False)
+        elif getattr(self, '_mx_prehear_item', None) is not None and quiet >= self.PREHEAR_REST:
+            item, self._mx_prehear_item = self._mx_prehear_item, None
+            browser = self.application().browser
+            try:
+                browser.stop_preview()
+                browser.preview_item(item)
+            except Exception:
+                self.log_message('MPK249MX preview: %s' % traceback.format_exc())
+        elif quiet >= self.BROWSE_TIMEOUT:
+            self._mx_end_browse()
+            self.show_message('MPK249MX: browse dropped (switch 24 loads, switch 23 cancels)')
+
+    def _mx_end_browse(self):
+        self._mx_preset_browse = 0
+        self._mx_prehear_item = None
+        self._mx_browse_plugin = False
+        try:
+            self.application().browser.stop_preview()
+        except Exception:
+            pass
 
     def _mx_preset_preview(self, step):
         device = self._mx_preset_target()
@@ -1053,14 +1088,20 @@ class MPK249MX(ControlSurface):
             return
         presets = list(getattr(device, 'presets', None) or [])
         if len(presets) >= 2:
+            self._mx_browse_plugin = True
             name = presets[(device.selected_preset_index + step) % len(presets)]
+            self.show_message('MPK249MX: > %s (stop turning to load)' % name)
         else:
+            self._mx_browse_plugin = False
             found = self._mx_hotswap_folder(device)
             if not found:
+                self._mx_preset_browse = 0
                 return
             folder, names = found
-            name = names[self._mx_hotswap_index(device.name, names, step)]
-        self.show_message('MPK249MX: > %s (stop turning to load)' % name)
+            index = self._mx_hotswap_index(device.name, names, step)
+            name = names[index]
+            self._mx_prehear_item = folder[index]
+            self.show_message('MPK249MX: > %s   (switch 24 = load, 23 = cancel)' % name)
         self._mx_send_udp(u'MPK249TEXT\t%s' % name)
 
     def _mx_on_grid_page(self, value):
