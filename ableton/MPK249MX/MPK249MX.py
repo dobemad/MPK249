@@ -2196,9 +2196,7 @@ class MPK249MX(ControlSurface):
                 else:
                     folder = len(self._mx_dev_levels) == 1 or not item.is_loadable
                     name = self._mx_base_name(item.name)
-                    names.append(u'[%s]' % name if folder else name)   # [folder]
-            depth = min(3, len(self._mx_dev_levels) - 1)
-            names = [u' ' * depth + n for n in names]                  # indented one space per level
+                    names.append(u'+' + name if folder else name)   # +folder
             if not names:
                 names = [u'(empty)']
             label = u'SWAP' if self._mx_nav == 'swap' else u'ADD'
@@ -2297,7 +2295,7 @@ class MPK249MX(ControlSurface):
 
     # global RAM 0x1E = page shown by the keyboard (seen 6 Dec: 2 home, 23 Edit, 7 Global)
     KBD_PAGE_HOME = 2
-    KBD_PAGE_NAMES = {23: 'EDIT', 7: 'GLOBAL'}
+    KBD_PAGE_NAMES = {23: 'EDIT', 7: 'GLOBAL', 1: 'FACTORY', 3: 'STORE', 4: 'PRESET'}   # 1/3 = panel arrows (6 Dec log)
 
     def _mx_kbd_menu(self):
         state = getattr(self, '_mx_kbd_global', None)
@@ -2305,7 +2303,7 @@ class MPK249MX(ControlSurface):
             return None
         if state[0x1D]:
             return 'PREVIEW'                # Preview held (global 0x1D = 1, seen 6 Dec)
-        if state[0x1E] in (self.KBD_PAGE_HOME, 1, 0):
+        if state[0x1E] in (self.KBD_PAGE_HOME, 0):
             return None
         return self.KBD_PAGE_NAMES.get(state[0x1E], 'KEYBOARD')
 
