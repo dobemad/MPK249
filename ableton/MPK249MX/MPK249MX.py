@@ -1221,6 +1221,10 @@ class MPK249MX(ControlSurface):
             else:
                 self._mx_chain_move(moves)
         for action in nav:
+            if action == 'chain':
+                if not self._mx_nav:
+                    self._mx_chain_move(0)
+                continue
             if action in ('swap', 'add'):
                 continue
             if self._mx_nav == 'chain':
@@ -2467,6 +2471,9 @@ class MPK249MX(ControlSurface):
                 msg = bytearray(binascii.unhexlify(text.split('\t', 1)[1].strip()))
             except Exception:
                 continue
+            if len(msg) == 10 and msg[4] in (0x40, 0x41) and msg[-1] == 0xF7:
+                self._mx_panel_event(msg[4], msg[7], msg[8])   # patched firmware: data knob, click, arrows
+                continue
             if len(msg) < 11 or msg[4] not in (0x30, 0x31) or msg[-1] != 0xF7:
                 continue
             body = bytes(msg[10:-1])
@@ -2481,6 +2488,44 @@ class MPK249MX(ControlSurface):
             self._mx_kbd_time = now
             self._mx_kbd_request(0x20, 0, 64)
             self._mx_kbd_request(0x21, 0, 32)
+
+    # --- Data knob, its click and the panel arrows (firmware patch 2, "sblocco03_manopola") ---
+    # While the display belongs to the script the patched keyboard sends them on port 4 instead of
+    # using them itself: knob F0 47 00 24 41 00 02 14 pos F7 (7-bit position), buttons
+    # F0 47 00 24 40 00 02 id 01/00 F7 (0 click, 4-7 left/right/up/down; 0x30 comes with the click).
+    PANEL_LONG_PRESS = 0.6
+
+    def _mx_panel_event(self, cmd, ident, value):
+        if cmd == 0x41 and ident == 0x14:
+            old, self._mx_panel_pos = getattr(self, '_mx_panel_pos', None), value
+            if old is None:
+                return                                   # the first message is only the reference
+            delta = ((value - old + 64) % 128) - 64
+            if delta:
+                # like K8C: device chain, Swap / Add lists
+                self._mx_preset_browse = getattr(self, '_mx_preset_browse', 0) + delta
+                self._mx_preset_browse_time = time.time()
+                self._mx_preset_preview_due = True
+            return
+        if cmd != 0x40:
+            return
+        if ident == 0:
+            if value:
+                self._mx_panel_click = time.time()
+                return
+            pressed = getattr(self, '_mx_panel_click', None)
+            self._mx_panel_click = None
+            if pressed is None:
+                return
+            if time.time() - pressed >= self.PANEL_LONG_PRESS:
+                self._mx_nav_pending.append('swap')       # long press: Swap on / off (menu to come)
+            elif self._mx_nav or getattr(self, '_mx_preset_browse', 0):
+                self._mx_nav_pending.append('enter')      # click = Enter
+            else:
+                self._mx_nav_pending.append('chain')      # click at rest: the device chain
+            return
+        if value and ident in (4, 5, 6, 7):
+            (self._move_left, self._move_right, self._move_up, self._move_down)[ident - 4](127)
 
     def _mx_kbd_event(self, text):
         self._mx_disp_event = (text, time.time())
