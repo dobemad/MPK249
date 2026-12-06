@@ -2401,6 +2401,7 @@ class MPK249MX(ControlSurface):
             pass
 
     def _mx_release_display(self, press_preset=False):
+        self._mx_panel_pos = 0        # (assumption) the knob count may restart when the script takes the display again
         """Patched firmware only: 02 00 00 gives display and LEDs back; a virtual press of the
         Preset button makes the keyboard redraw its page."""
         self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x02, 0x00, 0x00, 0xF7])
@@ -2507,11 +2508,11 @@ class MPK249MX(ControlSurface):
         at rest a click opens the menu; inside the menu or a browser opened from it the knob
         moves the cursor, click / right arrow go in, left arrow goes back, a long click leaves."""
         if cmd == 0x41 and ident == 0x14:
-            old, self._mx_panel_pos = getattr(self, '_mx_panel_pos', None), value
-            if old is None:
-                return                                   # the first message is only the reference
+            # The firmware counts from 0 (first click right = 1, left = 127): start from 0 so the first
+            # click already moves. A jump bigger than 16 means a stale reference: only take the new one.
+            old, self._mx_panel_pos = getattr(self, '_mx_panel_pos', 0), value
             delta = ((value - old + 64) % 128) - 64
-            if delta:
+            if delta and abs(delta) <= 16:
                 self._mx_panel_turn(delta)
             return
         if cmd != 0x40:
