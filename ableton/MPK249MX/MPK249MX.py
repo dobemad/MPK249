@@ -2096,8 +2096,45 @@ class MPK249MX(ControlSurface):
             return loaded
         return device.name
 
+    def _mx_nav_list_lines(self):
+        """While navigating, the whole display is the list: title, previous, current, next."""
+        if self._mx_nav == 'chain' and self._mx_chain:
+            names = [(u'  ' * e[2] + e[1].name) if e[0] == 'device' else u'+ Effect' for e in self._mx_chain]
+            index = self._mx_chain_index
+            title = u'DEVICE %d/%d' % (index + 1, len(names))
+            hint = u'Enter=swap'
+        elif self._mx_nav in ('swap', 'add') and self._mx_dev_levels:
+            items, index = self._mx_dev_levels[-1]
+            names = []
+            for item in items:
+                if isinstance(item, tuple):
+                    names.append(item[1])
+                else:
+                    folder = len(self._mx_dev_levels) == 1 or not item.is_loadable
+                    names.append(self._mx_base_name(item.name) + (u'/' if folder else u''))
+            if not names:
+                names = [u'(empty)']
+            title = u'%s %d/%d' % (u'SWAP' if self._mx_nav == 'swap' else u'ADD', index + 1, len(names))
+            if len(self._mx_dev_levels) > 1:
+                parent_items, parent_index = self._mx_dev_levels[-2]
+                parent = parent_items[parent_index]
+                hint = parent[1] if isinstance(parent, tuple) else self._mx_base_name(parent.name)
+            else:
+                hint = u''
+        else:
+            return None
+        def row(i, mark):
+            if 0 <= i < len(names):
+                return [mark] + self._mx_lcd(names[i], 19)
+            return [32] * 20
+        line1 = self._mx_lcd(title, 11) + [32] + self._mx_lcd(hint, 8)
+        return line1[:20] + row(index - 1, 32) + row(index, 126) + row(index + 1, 32)
+
     def _mx_display_lines(self):
         now = time.time()
+        listing = self._mx_nav_list_lines()
+        if listing is not None:
+            return listing
         song = self.song()
         track = song.view.selected_track
         device = self._mx_preset_target()
