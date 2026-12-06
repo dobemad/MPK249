@@ -1288,6 +1288,9 @@ class MPK249MX(ControlSurface):
         self.schedule_message(5, self._mx_on_selected_track_changed)
 
     def _mx_dev_close(self, message):
+        if self._mx_dev_levels:
+            self.log_message('MPK249MX browser: close (%s) from %s' % (message, ' < '.join(
+                '%s:%d' % (f[2], f[1]) for f in reversed(traceback.extract_stack()[-4:-1]))))
         self._mx_disp_browse = None
         self._mx_dev_levels = []
         self._mx_dev_prehear_due = False
