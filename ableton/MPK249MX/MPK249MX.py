@@ -1541,6 +1541,7 @@ class MPK249MX(ControlSurface):
             self._mx_swap_target = self.song().appointed_device
 
     def _mx_nav_changed(self):
+        self._mx_nav_time = time.time()   # also when opened from the menu (not through the pending queue)
         names = []
         for items, index in self._mx_dev_levels:
             item = items[index] if items else None
