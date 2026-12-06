@@ -1532,6 +1532,7 @@ class MPK249MX(ControlSurface):
         if isinstance(item, tuple):          # plugin program
             device = self._mx_swap_target
             device.selected_preset_index = item[0]
+            self._mx_nav_end(None)           # a swap closes the browser (Claudio, 6 Dec)
             self._mx_preset_show(u'%s: %s' % (device.name, item[1]), item[1])
             return
         if self._mx_nav == 'swap':
@@ -1546,7 +1547,8 @@ class MPK249MX(ControlSurface):
                 pass
             browser.load_item(item)
             self._mx_swap_target = None
-            self.schedule_message(2, self._mx_swap_retarget)
+            self._mx_nav_end(None)           # a swap closes the browser (Claudio, 6 Dec)
+            self.schedule_message(2, self._mx_end_hotswap)   # and Live's browser leaves hot-swap mode
             self._mx_preset_show(u'Swapped: %s' % self._mx_base_name(item.name), self._mx_base_name(item.name))
         else:
             try:
@@ -1556,7 +1558,7 @@ class MPK249MX(ControlSurface):
             browser.load_item(item)
             self._mx_nav_end(None)
             self._mx_preset_show(u'Added %s on %s' % (self._mx_base_name(item.name), track.name), self._mx_base_name(item.name))
-        self.log_message('MPK249MX browser: %s %s on %s' % (self._mx_nav or 'add', item.name, track.name))
+        self.log_message('MPK249MX browser: loaded %s on %s' % (item.name, track.name))
         self.schedule_message(5, self._mx_on_selected_track_changed)
 
     def _mx_swap_retarget(self):
