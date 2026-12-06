@@ -2123,12 +2123,11 @@ class MPK249MX(ControlSurface):
                 hint = u''
         else:
             return None
-        def row(i, mark):
-            if 0 <= i < len(names):
-                return [mark] + self._mx_lcd(names[i], 19)
-            return [32] * 20
+        # current name on two lines (39 characters, never cut short), the next one below
         line1 = self._mx_lcd(title, 11) + [32] + self._mx_lcd(hint, 8)
-        return line1[:20] + row(index - 1, 32) + row(index, 126) + row(index + 1, 32)
+        current = self._mx_lcd(names[index] if 0 <= index < len(names) else u'', 39)
+        nxt = [32] + self._mx_lcd(names[index + 1], 19) if index + 1 < len(names) else [32] * 20
+        return line1[:20] + [126] + current[:19] + current[19:39] + [32] * (20 - len(current[19:39])) + nxt
 
     def _mx_display_lines(self):
         now = time.time()
