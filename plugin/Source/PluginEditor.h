@@ -4,7 +4,7 @@
 #include "PresetEditor.h"
 
 // Pad scales: tonic, scale, octave, bank and colours, with a preview of the 4x4 pads.
-class ScalePanel : public juce::Component
+class ScalePanel : public juce::Component, private juce::Timer
 {
 public:
     explicit ScalePanel (MPKLayoutsProcessor&);
@@ -13,11 +13,16 @@ public:
 
 private:
     void store();
+    void timerCallback() override;   // shows Live's scale when it changes
+    void refreshLive();
     MPKLayoutsProcessor& proc;
-    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, rootColLabel, scaleColLabel, onColLabel, keysNote;
-    juce::ComboBox root, scale, octave, bank, rootCol, scaleCol, onCol;
+    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, chordLabel, rootColLabel, scaleColLabel, onColLabel, keysNote, liveInfo;
+    juce::ComboBox root, scale, octave, bank, chords, rootCol, scaleCol, onCol;
+    juce::ToggleButton followLive { "Follow Live's scale (needs the MPK249MX script)" };
+    juce::String shownLive;
+    bool shownBlocked = false;
     juce::ToggleButton colours { "Colour the pads (root / other notes)" }, afterLayout { "Add the scale to every layout sent" };
-    juce::TextButton send { "Send scale to pads" };
+    juce::TextButton send { "Send scale to pads" }, drumPads { "Set bank A: chromatic drum pads" };
     juce::Rectangle<int> preview;
 };
 
@@ -48,6 +53,49 @@ private:
                       afterLayout { "Add the arpeggiator to every layout sent" },
                       tempo { "Keyboard tempo follows the DAW (clock Internal: the arp runs without the transport)" };
     juce::TextButton send { "Send to keyboard" };
+};
+
+// Pads: the role of each pad bank (A-D). In Live the MPK249MX script plays Drums, Scale, Chords and
+// Clips; Plugin writes a scale of its own into the bank (any DAW); Preset leaves the layout's notes.
+class PadsPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit PadsPanel (MPKLayoutsProcessor&);
+    void resized() override;
+    void refresh();
+
+private:
+    void timerCallback() override;
+    void store();
+    MPKLayoutsProcessor& proc;
+    juce::Label header[5], bankLabel[4], note, liveInfo;
+    juce::ComboBox role[4], octave[4], root[4], scale[4];
+    juce::TextButton reset { "Default: A drums, B scale, C chords, D clips" };
+    bool shownLive = false;
+};
+
+// Tracks: this plugin as master. Live's selected track (from the MPK249MX script) gets the
+// layout linked to it; links are kept in the project.
+class TracksPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit TracksPanel (MPKLayoutsProcessor&);
+    void resized() override;
+    void refresh();                              // layouts or links changed
+
+private:
+    void timerCallback() override;
+    void rebuildRows();
+    MPKLayoutsProcessor& proc;
+    juce::ToggleButton master { "Master: send the layout linked to the track selected in Live (needs the MPK249MX script)" };
+    juce::Label selected, defaultLabel, note, tableHead;
+    juce::ComboBox defaultBox;
+    // One row per track of the set: its name and the layout linked to it.
+    struct Row { juce::Label name; juce::ComboBox layout; juce::String id, trackName; };
+    juce::OwnedArray<Row> rows;
+    juce::Component rowsHolder;
+    juce::Viewport viewport;
+    juce::String shown, shownRows;
 };
 
 class MPKLayoutsEditor : public juce::AudioProcessorEditor,
@@ -83,15 +131,18 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 
     void showTab (int);
-    juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, arpTab { "Arp" }, helpTab { "Help" };
+    juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, arpTab { "Arp" }, helpTab { "Help" },
+                     tracksTab { "Tracks" }, padsTab { "Pads" };
     ScalePanel scalePanel;
+    TracksPanel tracksPanel;
+    PadsPanel padsPanel;
     ArpPanel arpPanel;
     PresetEditorPanel editPanel;
     juce::TextEditor helpText;
     int tab = 0;
     bool midiOptions = true;
 
-    juce::Label title, portLabel, labelLabel, displayLabel, status, help;
+    juce::Label title, buildLabel, portLabel, labelLabel, displayLabel, status, help;
     juce::ComboBox portBox, channelBox, ccBox;
     juce::TextButton refreshPorts { "Refresh" }, addFile { "Add preset files..." }, addSlot { "Add stored preset..." },
                      remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },

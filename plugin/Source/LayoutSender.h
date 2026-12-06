@@ -48,6 +48,7 @@ public:
     // are written again after every layout or scale, which would otherwise overwrite them.
     static void rememberPadColours (int first, const mpk::Bytes& off, const mpk::Bytes& on);
     static void forgetPadColours();
+    static void forgetPadColours (int first, int count);
     // One line in <user app data>/MPK249 Layouts/log.txt.
     static void writeLog (const juce::String& line);
     int getLastApplied() const noexcept { return lastApplied.load(); }

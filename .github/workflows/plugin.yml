@@ -53,6 +53,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Configure
         shell: bash
+        env:
+          MPK_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if [ "${{ runner.os }}" = "macOS" ]; then EXTRA='-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'; fi
           cmake -S plugin -B build -DCMAKE_BUILD_TYPE=Release "$EXTRA"
