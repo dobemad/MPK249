@@ -2131,8 +2131,8 @@ class MPK249MX(ControlSurface):
         name = names[index] if 0 <= index < len(names) else u''
         def other(i):
             return [32] + self._mx_lcd(names[i], 19) if 0 <= i < len(names) else [32] * 20
-        if len(name) <= 19:      # fits on one line: the next two below it
-            return line1[:20] + [126] + self._mx_lcd(name, 19) + other(index + 1) + other(index + 2)
+        if len(name) <= 19:      # fits on one line: previous, selected in the middle, next
+            return line1[:20] + other(index - 1) + [126] + self._mx_lcd(name, 19) + other(index + 1)
         current = self._mx_lcd(name, 39)
         return line1[:20] + [126] + current[:19] + current[19:39] + other(index + 1)
 
