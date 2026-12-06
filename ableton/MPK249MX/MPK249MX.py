@@ -1967,7 +1967,23 @@ class MPK249MX(ControlSurface):
             line4 = [126] + self._mx_lcd(browse, 19)
         else:
             line4 = self._mx_lcd(self._mx_preset_name(device), 20)
+        menu = self._mx_kbd_menu()
+        if menu:
+            # the keyboard's own menu is open but invisible: say so, loud
+            line2 = self._mx_lcd(u'!! %s MENU !!' % menu, 20)
+            line3 = self._mx_lcd(u'not shown: careful', 20)
+            line4 = self._mx_lcd(u'Preset button = exit', 20)
         return line1[:20] + line2[:20] + line3[:20] + line4[:20]
+
+    # global RAM 0x1E = page shown by the keyboard (seen 6 Dec: 2 home, 23 Edit, 7 Global)
+    KBD_PAGE_HOME = 2
+    KBD_PAGE_NAMES = {23: 'EDIT', 7: 'GLOBAL'}
+
+    def _mx_kbd_menu(self):
+        state = getattr(self, '_mx_kbd_global', None)
+        if state is None or len(state) <= 0x1E or state[0x1E] in (self.KBD_PAGE_HOME, 1, 0):
+            return None
+        return self.KBD_PAGE_NAMES.get(state[0x1E], 'KEYBOARD')
 
     def _mx_draw_display(self):
         if not DISPLAY_FULL:
