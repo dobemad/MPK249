@@ -788,35 +788,35 @@ class MPK249MX(ControlSurface):
     def _mx_on_enter(self, value):
         if not value:
             return
-        if self._mx_nav or getattr(self, '_mx_preset_browse', 0):
+        if (self._mx_nav or getattr(self, '_mx_preset_browse', 0)) and not self._mx_menu:
             self._mx_nav_pending.append('enter')   # navigating: Enter chooses / loads
         else:
             self._on_record_button_pressed(value)
 
     def _move_up(self, value):
         if value > 0:
-            if self._mx_browsing():
+            if self._mx_browsing() and not self._mx_menu:   # a browser opened from the data knob menu leaves the DAW arrows to the clips
                 self._mx_nav_pending.append('up')
             else:
                 self._move_clipslot(True)
 
     def _move_down(self, value):
         if value > 0:
-            if self._mx_browsing():
+            if self._mx_browsing() and not self._mx_menu:
                 self._mx_nav_pending.append('down')
             else:
                 self._move_clipslot(False)
 
     def _move_left(self, value):
         if value > 0:
-            if self._mx_browsing():
+            if self._mx_browsing() and not self._mx_menu:
                 self._mx_nav_pending.append('left')
             else:
                 self._move_track(True)
 
     def _move_right(self, value):
         if value > 0:
-            if self._mx_browsing():
+            if self._mx_browsing() and not self._mx_menu:
                 self._mx_nav_pending.append('right')
             else:
                 self._move_track(False)
@@ -2813,9 +2813,18 @@ class MPK249MX(ControlSurface):
         """The menu on the display: title and keys, then previous / selected / next."""
         if not self._mx_menu:
             return None
-        if time.time() - self._mx_menu_time > self.MENU_TIMEOUT or self.song().view.selected_track != self._mx_menu_track:
+        if time.time() - self._mx_menu_time > self.MENU_TIMEOUT:
             self._mx_menu = []
             return None
+        track = self.song().view.selected_track
+        if track != self._mx_menu_track:
+            # another track (DAW arrows, mouse): the main menu follows it, a deeper page closes
+            if len(self._mx_menu) == 1 and track is not None:
+                self._mx_menu = [self._mx_menu_main()]
+                self._mx_menu_track = track
+            else:
+                self._mx_menu = []
+                return None
         if time.time() - getattr(self, '_mx_menu_drawn', 0) > 0.5:
             self._mx_menu_drawn = time.time()
             self._mx_menu_refresh()                       # states and names may have changed (a load, a click in Live)
