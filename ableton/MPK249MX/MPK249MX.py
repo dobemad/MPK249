@@ -2660,12 +2660,27 @@ class MPK249MX(ControlSurface):
         if devices:
             items.append((u'+Devices (%d)' % len(devices), 'sub', self._mx_menu_devices))
         items.append((u'Add effect', 'open', lambda: self._mx_add_open('audio_effects')))
+        items.append((u'+New track', 'sub', self._mx_menu_new_track))
         items.append((u'+Scale: %s %s' % (self.NOTE_NAMES[song.root_note % 12], song.scale_name), 'sub', self._mx_menu_scale))
-        items.append((u'+Track', 'sub', self._mx_menu_track_items))
-        items.append((u'Tempo: %.1f' % song.tempo, 'sub', self._mx_menu_tempo))
-        items.append((u'Metronome: %s' % self._mx_on_off(song.metronome), 'do',
-                      lambda: setattr(song, 'metronome', not song.metronome)))
         return self._mx_frame(track.name, items, rebuild=self._mx_menu_main)
+
+    def _mx_menu_new_track(self):
+        song = self.song()
+
+        def create(midi):
+            tracks = list(song.tracks)
+            current = song.view.selected_track
+            index = tracks.index(current) + 1 if current in tracks else len(tracks)
+            (song.create_midi_track if midi else song.create_audio_track)(index)
+            new = song.tracks[index]
+            song.view.selected_track = new
+            self._mx_menu = [self._mx_menu_main()]       # the menu follows the new track
+            self._mx_menu_track = new
+            if midi:
+                self._mx_add_open(None)                  # like Push: straight to choosing the instrument
+        return self._mx_frame(u'New track', [
+            (u'MIDI track', 'open', lambda: create(True)),
+            (u'Audio track', 'open', lambda: create(False))])
 
     def _mx_menu_devices(self):
         track = self.song().view.selected_track
