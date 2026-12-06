@@ -1141,7 +1141,7 @@ class MPK249MX(ControlSurface):
     DEVICE_CATEGORIES = (('Sounds', 'sounds'), ('Drums', 'drums'), ('Instruments', 'instruments'),
                          ('Audio Effects', 'audio_effects'), ('MIDI Effects', 'midi_effects'),
                          ('Plug-ins', 'plugins'), ('User Library', 'user_library'))
-    CHAIN_TIMEOUT = 8.0           # seconds without turning C8 before the chain cursor goes away
+    CHAIN_TIMEOUT = 15.0          # seconds without turning C8 before the chain cursor goes away
     DEVICE_BROWSE_TIMEOUT = 30.0  # Swap / Add left alone this long closes
 
     def _mx_run_pending_preset(self):
@@ -1199,9 +1199,7 @@ class MPK249MX(ControlSurface):
 
     # chain level
     def _mx_chain_items(self, track):
-        items = []
-        if track.has_midi_input:
-            items.append(('add', 'midi_effects'))
+        items = []   # no "+" before the instrument: too easy to land on it (S7 / Add puts MIDI effects first anyway)
 
         def walk(devices, depth):
             for device in devices:
@@ -1231,7 +1229,7 @@ class MPK249MX(ControlSurface):
         if self._mx_nav != 'chain':
             self._mx_chain = self._mx_chain_items(track)
             appointed = self.song().appointed_device
-            self._mx_chain_index = 1 if track.has_midi_input else 0
+            self._mx_chain_index = 0
             for i, entry in enumerate(self._mx_chain):
                 if entry[0] == 'device' and appointed is not None and entry[1] == appointed:
                     self._mx_chain_index = i
