@@ -27,6 +27,15 @@ import time
 import unicodedata
 import binascii
 from _Framework.ControlSurface import ControlSurface
+
+
+class _DefaultEntry(object):
+    """First entry inside an instrument or effect in the browser: loads it with no preset."""
+    is_loadable, is_folder, is_device, children = True, False, True, ()
+    name = u'Default'
+
+    def __init__(self, item):
+        self.item = item
 from _Framework.Layer import Layer
 from _Framework.InputControlElement import MIDI_CC_TYPE, MIDI_NOTE_TYPE
 from _Framework.SliderElement import SliderElement
@@ -1382,7 +1391,8 @@ class MPK249MX(ControlSurface):
                         inner = self._mx_children(child)
                         if inner:
                             names = [self._mx_base_name(c.name) for c in inner]
-                            levels.append([inner, names.index(device.name) if device.name in names else 0])
+                            levels.append([[_DefaultEntry(child)] + inner,
+                                           names.index(device.name) + 1 if device.name in names else 0])
                         return levels
                     if (child.is_folder or (device_entry and is_rack)) and child.name not in self.SKIP_FOLDERS and len(path) < 5:
                         queue.append((child, path + [[children, i]]))
@@ -1419,6 +1429,8 @@ class MPK249MX(ControlSurface):
         children = self._mx_children(item)
         if not children:
             return False
+        if item.is_loadable and not item.is_folder:
+            children = [_DefaultEntry(item)] + children   # the instrument itself, no preset
         self._mx_dev_levels.append([children, 0])
         return True
 
@@ -1464,6 +1476,8 @@ class MPK249MX(ControlSurface):
     def _mx_nav_load(self, item):
         track = self.song().view.selected_track
         browser = self.application().browser
+        if isinstance(item, _DefaultEntry):
+            item = item.item
         if isinstance(item, tuple):          # plugin program
             device = self._mx_swap_target
             device.selected_preset_index = item[0]
