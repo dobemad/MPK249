@@ -2502,6 +2502,8 @@ class MPK249MX(ControlSurface):
         return self.KBD_PAGE_NAMES.get(state[0x1E], 'KEYBOARD')
 
     SPLASH_SECONDS = 3.6
+    SPLASH_TITLE = u'MPK249  x  LIVE'      # project name on the welcome screen (max 18 letters)
+    SPLASH_SUBTITLE = u'Remote  Script'    # max 14 letters, between two arrows
     BLOCK = 16   # SysEx 01 turns 0x10 into the LCD's full block
 
     def _mx_splash(self):
@@ -2518,8 +2520,8 @@ class MPK249MX(ControlSurface):
         if t >= cls.SPLASH_SECONDS:
             return None
         b, space = cls.BLOCK, 32
-        title = [b] + cls._mx_lcd(u' MPK249  x  LIVE  ', 18) + [b]
-        sub = [b, 126] + cls._mx_lcd(u' Remote  Script ', 16) + [127, b]
+        title = [b] + cls._mx_lcd(cls.SPLASH_TITLE[:18].center(18), 18) + [b]
+        sub = [b, 126] + cls._mx_lcd(cls.SPLASH_SUBTITLE[:14].center(16), 16) + [127, b]
         if t < 0.8:                                    # blocks sweep in from the left
             n = int(t / 0.8 * 20) + 1
             row = [b] * n + [space] * (20 - n)
