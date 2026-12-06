@@ -1161,7 +1161,9 @@ class MPK249MX(ControlSurface):
         if moves or nav:
             self._mx_nav_time = now
         for action in nav:
-            if action == 'swap':
+            if action in ('swap', 'add') and self._mx_nav in ('swap', 'add'):
+                self._mx_nav_end('Browser closed')   # S7 / S8 again: close, like Push's Add / Swap
+            elif action == 'swap':
                 self._mx_swap_open(self._mx_chain_device() or self._mx_preset_target())
             elif action == 'add':
                 self._mx_add_open(None)
