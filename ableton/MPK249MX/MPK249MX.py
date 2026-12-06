@@ -1454,10 +1454,12 @@ class MPK249MX(ControlSurface):
             else:
                 self._mx_nav_end('Browser closed')
         elif action == 'enter' and item is not None:
-            if isinstance(item, tuple) or (item.is_loadable and len(self._mx_dev_levels) > 1):
-                self._mx_nav_load(item)
-            elif self._mx_nav_open_folder():
+            # Enter opens whatever can be opened (a folder, an instrument's presets) and loads the rest
+            can_open, can_load = self._mx_nav_item_kind()
+            if can_open and self._mx_nav_open_folder():
                 self._mx_nav_changed()
+            elif can_load:
+                self._mx_nav_load(item)
 
     def _mx_nav_load(self, item):
         track = self.song().view.selected_track
@@ -2191,7 +2193,7 @@ class MPK249MX(ControlSurface):
                 title = u'%s %d/%d' % (label, index + 1, len(names))
             # keys for the item under the cursor: left = back, right = open, Enter = load
             can_open, can_load = self._mx_nav_item_kind()
-            keys = [127, 32] + ([126] if can_open else [32]) + self._mx_lcd(u' Load' if can_load else u'', 5)
+            keys = [127, 32] + ([126] if can_open else [32]) + self._mx_lcd(u' Open' if can_open else (u' Load' if can_load else u''), 5)
         else:
             return None
         # current name on two lines (39 characters, never cut short), the next one below
