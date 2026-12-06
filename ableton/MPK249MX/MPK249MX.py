@@ -60,7 +60,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-FIRMWARE_UNLOCK = False
+FIRMWARE_UNLOCK = True   # patched firmware installed on Claudio's keyboard (6 Dec 2026)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
 RECORD_LENGTHS = (1, 2, 4, 8)   # bars
@@ -2174,7 +2174,7 @@ class MPK249MX(ControlSurface):
         except Exception:
             pass
 
-    def _mx_release_display(self, press_preset=True):
+    def _mx_release_display(self, press_preset=False):
         """Patched firmware only: 02 00 00 gives display and LEDs back; a virtual press of the
         Preset button makes the keyboard redraw its page."""
         self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x02, 0x00, 0x00, 0xF7])
