@@ -52,7 +52,7 @@ SIMPLE_RECORD = True            # False: REC works as before (fire the highlight
 # knobs B/C = pan of tracks 1-16, switches = arm tracks 1-24.
 #   Knobs A   (USB A1): parameters of the selected device (a rack: macros 1-8)
 #   Knobs B   (USB A2): macros 9-16 of the rack (other devices: parameters 9-16)
-#   Knobs C   (USB A3): selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; Live's scale: 5 root, 6 scale; 7 drum page, 8 clip grid page
+#   Knobs C   (USB A3): selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; Live's scale: 5 root, 6 scale; 7 pads: drum page on a Drum Rack track, else clip grid by 4 scenes; 8 preset
 #   Faders A / B / C: volume / send A / send B of tracks 1-8
 #   Switches A (USB A2): select track 1-8 (the selected MIDI track is armed: ARM_FOLLOWS_SELECTION);
 #                        press again on the selected track = arm on / off
@@ -928,7 +928,7 @@ class MPK249MX(ControlSurface):
         track = self.song().view.selected_track
         rack = self._mx_drum_rack(track) if track is not None else None
         if rack is None:
-            self._mx_say('no Drum Rack on this track', 'NoDrums')
+            self._mx_grid_page_step(steps)   # no drums here: the knob moves the clip grid instead
             return
         view = rack.view
         view.drum_pads_scroll_position = self._mx_drum_page_step(view.drum_pads_scroll_position, steps)
@@ -1012,8 +1012,10 @@ class MPK249MX(ControlSurface):
 
     def _mx_on_grid_page(self, value):
         steps = self._mx_knob_steps('grid page', value)
-        if not steps:
-            return
+        if steps:
+            self._mx_grid_page_step(steps)
+
+    def _mx_grid_page_step(self, steps):
         song = self.song()
         scenes = list(song.scenes)
         if not scenes:
