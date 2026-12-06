@@ -499,11 +499,12 @@ LiveRole liveRole (const Bytes& dump, Control c, int index)
     if (c == Control::Daw && type == 0 && ch == 0)
         switch (cc)
         {
+            case 90: return { "Enter", "Records like REC; while browsing (knob C8, or an empty track) loads the selected item." };
             case 119: return { "Rec", "Records a clip of the chosen length in the first free slot of the selected track." };
-            case 20: return { "Left", "Previous track." };
-            case 21: return { "Right", "Next track." };
-            case 88: return { "Up", "Previous scene." };
-            case 89: return { "Down", "Next scene." };
+            case 20: return { "Left", "Previous track; while browsing: back (or cancel)." };
+            case 21: return { "Right", "Next track; while browsing: open the folder." };
+            case 88: return { "Up", "Previous scene; while browsing: previous item." };
+            case 89: return { "Down", "Next scene; while browsing: next item." };
             default: break;
         }
     return {};

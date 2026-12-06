@@ -230,7 +230,7 @@ int main (int argc, char** argv)
         // Live roles come from the message: knob C5 is the root; given knob C8's CC it browses presets.
         CHECK (mpk::liveRole (live, mpk::Control::Knob, 20).label == "Root");
         CHECK (mpk::liveRole (live, mpk::Control::Switch, 22).label == "Prev");
-        CHECK (mpk::liveRole (live, mpk::Control::Daw, 0).label == "Rec");
+        CHECK (mpk::liveRole (live, mpk::Control::Daw, 0).label == "Enter");
         auto swapped = live;
         const auto& kf = mpk::controlFields (mpk::Control::Knob);
         mpk::setFieldValue (swapped, mpk::Control::Knob, 20, kf[2], 29);

@@ -65,7 +65,7 @@ For recording without worrying about playing in time:
 - **Loop** (transport): *Capture MIDI*. Play freely, then press Loop: Live makes a clip of
   what you just played and loops it (with the transport stopped it also guesses the tempo).
   In Arrangement view Loop still turns the loop on and off.
-- **REC** (and **Enter** of the DAW keypad, set to CC 119 in the LiveSuit preset): records a
+- **REC** (and **Enter** of the DAW keypad, CC 90 in the LiveSuit preset): records a
   clip of fixed length in the first free slot of the selected track, then it loops on its own.
   Notes are quantized to 1/16 while recording, the metronome is on only while recording.
   Press REC again to stop early. In Arrangement view REC is Live's record button as before.
@@ -91,11 +91,27 @@ The MPK249 Layouts plugin and effects are skipped, even when their window is ope
 Turning knob C8 works like browsing on Push 2: it runs through the names (keyboard screen and
 Live's status bar) and pre-listens the selected preset, without loading it. **Switch 24 loads**
 the selected preset, **switch 23 cancels** (after 20 s without a choice the browse is dropped).
+While browsing, the DAW keypad works on the browser too: **Up / Down** move, **Enter** loads,
+**Left** cancels.
 A plugin's own programs (Sylenth1...) change once the knob rests for a second instead. Each folder is looked up once and remembered. To browse the
 sounds kept inside a plugin's own window (Serum, Diva, u-he, Komplete Kontrol, Analog Lab...),
 save the ones you like as Live presets in a User Library folder. If the rack also holds
 MPK249 Layouts, its layout goes on the keyboard with the sound. The preset name shows in
 Live's status bar and on the keyboard screen (with the plugin's "Ableton script link" on).
+
+## Browser on an empty track (like Push 2)
+
+On a track with no devices, turn knob C8 (or press switch 23 / 24) to open Live's browser:
+Sounds, Drums, Instruments, Audio Effects, MIDI Effects, Plug-ins, User Library.
+
+- **Knob C8** or **Up / Down**: move in the column; loadable items are pre-listened.
+- **Right**: open the folder. **Left**: back (from the categories: close the browser).
+- **Enter**: load the selected item on the track (on a folder: open it).
+- **Switches 23 / 24**: previous / next category.
+
+The path shows in Live's status bar, the item on the keyboard screen. After 30 s without a
+move the browser closes; outside the browser the arrows move between tracks and scenes again.
+Needs the LiveSuit preset with Enter on CC 90 (plugin/templates/LiveSuit_MPK249MX.syx).
 
 ## Test commands
 

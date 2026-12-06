@@ -47,6 +47,9 @@ PRESET_NEXT_CC = 113
 # USB A6; pad n then picks program n of the selected track's instrument. Live does not pass
 # Program Change from the keyboard to plugins, so the pads send notes and the script does it.
 PROGRAM_PAD_CHANNEL = 5
+# Enter of the DAW keypad (LiveSuit preset, Common channel): records like REC, or loads the
+# selected item while browsing (knob C8 or an empty track).
+ENTER_CC = 90
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
 RECORD_LENGTHS = (1, 2, 4, 8)   # bars
@@ -148,6 +151,8 @@ class MPK249MX(ControlSurface):
             
             self._record_button = midimap['Record']
             self._record_button.add_value_listener(self._on_record_button_pressed)
+            self._mx_enter_button = ButtonElement(False, MIDI_CC_TYPE, 0, ENTER_CC, name='Enter')
+            self._mx_enter_button.add_value_listener(self._mx_on_enter)
 
             # --- Simple recording (Session view) ---
             # Loop = Capture MIDI (Arrangement: loop on/off as before); REC / Enter = record a
@@ -196,6 +201,9 @@ class MPK249MX(ControlSurface):
 
         # --- PROGRAM PADS (USB A6): pad n = program n of the instrument ---
         self._mx_program_pending = None
+        self._mx_nav_pending = []      # arrows / Enter while browsing, run at the display tick
+        self._mx_dev_levels = []       # device browser on an empty track: [[items], index] per column
+        self._mx_dev_time = 0
         with self.component_guard():
             self._mx_program_pads = [ButtonElement(True, MIDI_NOTE_TYPE, PROGRAM_PAD_CHANNEL, note, name='Program_Pad_%d' % (i + 1))
                                      for i, note in enumerate(self.GRID_NOTES)]
@@ -664,21 +672,47 @@ class MPK249MX(ControlSurface):
                 tracks.append(track)
         return tracks
         
+    # Arrows and Enter are contextual: while browsing (knob C8, or a device on an empty track)
+    # they move in the browser, like on Push 2; otherwise tracks / scenes and REC as before.
+    def _mx_browsing(self):
+        return bool(self._mx_dev_levels) or (bool(getattr(self, '_mx_preset_browse', 0)) and
+                                             not getattr(self, '_mx_browse_plugin', False))
+
+    def _mx_on_enter(self, value):
+        if not value:
+            return
+        if self._mx_browsing():
+            self._mx_nav_pending.append('enter')
+        else:
+            self._on_record_button_pressed(value)
+
     def _move_up(self, value):
         if value > 0:
-            self._move_clipslot(True)
-            
+            if self._mx_browsing():
+                self._mx_nav_pending.append('up')
+            else:
+                self._move_clipslot(True)
+
     def _move_down(self, value):
         if value > 0:
-            self._move_clipslot(False)
-            
+            if self._mx_browsing():
+                self._mx_nav_pending.append('down')
+            else:
+                self._move_clipslot(False)
+
     def _move_left(self, value):
         if value > 0:
-            self._move_track(True)
-    
+            if self._mx_browsing():
+                self._mx_nav_pending.append('left')
+            else:
+                self._move_track(True)
+
     def _move_right(self, value):
         if value > 0:
-            self._move_track(False)
+            if self._mx_browsing():
+                self._mx_nav_pending.append('right')
+            else:
+                self._move_track(False)
 
     # --- LAYOUT FOLLOW ---------------------------------------------------------
     # When a track is selected, look for the MPK249 Layouts plugin on it and press its
@@ -1038,6 +1072,20 @@ class MPK249MX(ControlSurface):
         self._mx_preset_show('%s  %d/%d: %s' % (device.name, index + 1, len(presets), presets[index]), presets[index])
 
     def _mx_run_pending_preset(self):
+        nav, self._mx_nav_pending = self._mx_nav_pending, []
+        if self._mx_dev_levels or ((getattr(self, '_mx_preset_browse', 0) or getattr(self, '_mx_preset_pending', 0))
+                                   and self._mx_track_is_empty()):
+            self._mx_run_device_browser(nav)
+            return
+        for action in nav:   # browsing presets: up/down = step, Enter = load, left = cancel
+            if action in ('up', 'down'):
+                self._mx_preset_browse = (self._mx_preset_browse or 0) + (-1 if action == 'up' else 1)
+                self._mx_preset_browse_time = time.time()
+                self._mx_preset_preview_due = True
+            elif action == 'enter':
+                self._mx_preset_pending = 1
+            elif action == 'left':
+                self._mx_preset_pending = -1
         step, self._mx_preset_pending = getattr(self, '_mx_preset_pending', 0), 0
         browse = getattr(self, '_mx_preset_browse', 0)
         if step and browse and not getattr(self, '_mx_browse_plugin', False):
@@ -1072,6 +1120,152 @@ class MPK249MX(ControlSurface):
         elif quiet >= self.BROWSE_TIMEOUT:
             self._mx_end_browse()
             self.show_message('MPK249MX: browse dropped (switch 24 loads, switch 23 cancels)')
+
+    # --- Device browser on an empty track (like Push 2's Browse with nothing selected) ---
+    # Columns: categories > folders > items. Knob C8 / up-down: move in the column,
+    # right: open the folder, left: back (from the categories: leave), Enter: load (a folder
+    # opens), switches 23 / 24: previous / next category. Loadable items are pre-listened.
+    DEVICE_CATEGORIES = (('Sounds', 'sounds'), ('Drums', 'drums'), ('Instruments', 'instruments'),
+                         ('Audio Effects', 'audio_effects'), ('MIDI Effects', 'midi_effects'),
+                         ('Plug-ins', 'plugins'), ('User Library', 'user_library'))
+    DEVICE_BROWSE_TIMEOUT = 30.0
+
+    def _mx_track_is_empty(self):
+        track = self.song().view.selected_track
+        return track is not None and track != self.song().master_track and not list(track.devices)
+
+    def _mx_dev_categories(self):
+        browser = self.application().browser
+        items = []
+        for label, attr in self.DEVICE_CATEGORIES:
+            item = getattr(browser, attr, None)
+            if item is not None:
+                items.append(item)
+        return items
+
+    @staticmethod
+    def _mx_children(item, limit=2000):
+        out = []
+        for child in item.children:
+            out.append(child)
+            if len(out) >= limit:
+                break
+        return out
+
+    def _mx_run_device_browser(self, nav):
+        moves = getattr(self, '_mx_preset_browse', 0)
+        self._mx_preset_browse = 0
+        self._mx_preset_preview_due = False
+        pending, self._mx_preset_pending = getattr(self, '_mx_preset_pending', 0), 0
+        now = time.time()
+        if not self._mx_dev_levels:
+            if not self._mx_track_is_empty():
+                return
+            self._mx_dev_levels = [[self._mx_dev_categories(), 0]]
+            self.log_message('MPK249MX browser: start on %s' % self.song().view.selected_track.name)
+            moves = 0   # the first click opens the browser
+            self._mx_dev_changed = True
+        elif not self._mx_track_is_empty():
+            self._mx_dev_close('Browser closed')
+            return
+        if moves or nav or pending:
+            self._mx_dev_time = now
+        actions = []
+        if moves:
+            actions.append(('move', moves))
+        if pending:
+            actions.append(('category', pending))
+        actions += [(a, 1) for a in nav]
+        for action, amount in actions:
+            items, index = self._mx_dev_levels[-1]
+            if action in ('move', 'up', 'down'):
+                step = amount if action == 'move' else (-1 if action == 'up' else 1)
+                if items:
+                    self._mx_dev_levels[-1][1] = (index + step) % len(items)
+                self._mx_dev_changed = True
+            elif action == 'category':
+                cats, cat = self._mx_dev_levels[0]
+                cat = (cat + amount) % len(cats)
+                self._mx_dev_levels = [[cats, cat]]
+                self._mx_dev_open()
+            elif action == 'right':
+                self._mx_dev_open()
+            elif action == 'left':
+                if len(self._mx_dev_levels) == 1:
+                    self._mx_dev_close('Browser closed')
+                    return
+                self._mx_dev_levels.pop()
+                self._mx_dev_changed = True
+            elif action == 'enter':
+                item = items[index] if items else None
+                if item is None:
+                    continue
+                if getattr(item, 'is_loadable', False) and len(self._mx_dev_levels) > 1:
+                    self._mx_dev_load(item)
+                    return
+                self._mx_dev_open()
+        if getattr(self, '_mx_dev_changed', False):
+            self._mx_dev_changed = False
+            self._mx_dev_show()
+            self._mx_dev_prehear_due = True
+        if getattr(self, '_mx_dev_prehear_due', False) and now - self._mx_dev_time >= self.PREHEAR_REST:
+            self._mx_dev_prehear_due = False
+            items, index = self._mx_dev_levels[-1]
+            item = items[index] if items else None
+            browser = self.application().browser
+            try:
+                browser.stop_preview()
+                if item is not None and len(self._mx_dev_levels) > 1 and getattr(item, 'is_loadable', False):
+                    browser.preview_item(item)
+            except Exception:
+                pass
+        if now - self._mx_dev_time >= self.DEVICE_BROWSE_TIMEOUT:
+            self._mx_dev_close('Browser closed (no choice)')
+
+    def _mx_dev_open(self):
+        items, index = self._mx_dev_levels[-1]
+        item = items[index] if items else None
+        if item is None:
+            return
+        children = self._mx_children(item)
+        if children:
+            self._mx_dev_levels.append([children, 0])
+        self._mx_dev_changed = True
+
+    def _mx_dev_show(self):
+        names = []
+        for items, index in self._mx_dev_levels:
+            names.append(items[index].name if items else '(empty)')
+        items, index = self._mx_dev_levels[-1]
+        current = names[-1]
+        folder = items[index] if items else None
+        mark = '' if folder is None or getattr(folder, 'is_loadable', False) or len(self._mx_dev_levels) == 1 else ' >'
+        self.show_message('MPK249MX browser: %s%s   (%d/%d  arrows move, Enter loads)' %
+                          (' > '.join(names), mark, index + 1, len(items)))
+        self._mx_send_udp(u'MPK249TEXT\t%s' % current)
+
+    def _mx_dev_load(self, item):
+        track = self.song().view.selected_track
+        self._mx_dev_close(None)
+        browser = self.application().browser
+        try:
+            browser.hotswap_target = None
+        except RuntimeError:
+            pass
+        browser.load_item(item)
+        self._mx_preset_show('Loaded %s on %s' % (item.name, track.name), item.name)
+        self.schedule_message(5, self._mx_on_selected_track_changed)
+
+    def _mx_dev_close(self, message):
+        self._mx_dev_levels = []
+        self._mx_dev_prehear_due = False
+        try:
+            self.application().browser.stop_preview()
+        except Exception:
+            pass
+        if message:
+            self.show_message('MPK249MX: ' + message)
+            self._mx_send_udp(u'MPK249TEXT\t%s' % 'Browser')
 
     def _mx_end_browse(self):
         self._mx_preset_browse = 0
@@ -1689,6 +1883,7 @@ class MPK249MX(ControlSurface):
             self._mx_socket.close()
             self._mx_socket = None
         self._record_button.remove_value_listener(self._on_record_button_pressed)
+        self._mx_enter_button.remove_value_listener(self._mx_on_enter)
         self._BackButton.remove_value_listener(self._on_arrangement_view_button_pressed)
         self._FwdButton.remove_value_listener(self._on_session_view_button_pressed)
         
