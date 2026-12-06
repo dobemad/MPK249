@@ -58,6 +58,9 @@ ENTER_CC = 90
 # Once written the keyboard keeps showing what the script draws until it is switched off.
 DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
+# True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
+# to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
+FIRMWARE_UNLOCK = False
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
 RECORD_LENGTHS = (1, 2, 4, 8)   # bars
@@ -2008,6 +2011,17 @@ class MPK249MX(ControlSurface):
     def _mx_draw_display(self):
         if not DISPLAY_FULL:
             return
+        if FIRMWARE_UNLOCK:
+            menu = self._mx_kbd_menu()
+            if menu and not getattr(self, '_mx_disp_released', False):
+                self._mx_disp_released = True       # Edit / Global: let the keyboard draw its menu
+                self._mx_release_display(press_preset=False)
+                return
+            if menu:
+                return
+            if getattr(self, '_mx_disp_released', False):
+                self._mx_disp_released = False      # back home: take the display again
+                self._mx_disp_sent = None
         self._mx_disp_tick = getattr(self, '_mx_disp_tick', 0) + 1
         if self._mx_disp_tick % 2:
             return
@@ -2016,6 +2030,23 @@ class MPK249MX(ControlSurface):
             return   # unchanged: only resent every 5 s (keyboard switched off and on)
         self._mx_disp_sent = cells
         self._mx_send_lcd(cells)
+
+    def _mx_send_sysex(self, data):
+        packet = u'MPK249SYSEX\t' + binascii.hexlify(bytes(bytearray(data))).decode('ascii')
+        try:
+            if self._mx_socket is None:
+                self._mx_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self._mx_socket.sendto(packet.encode('ascii'), ('127.0.0.1', DISPLAY_BRIDGE_PORT))
+        except Exception:
+            pass
+
+    def _mx_release_display(self, press_preset=True):
+        """Patched firmware only: 02 00 00 gives display and LEDs back; a virtual press of the
+        Preset button makes the keyboard redraw its page."""
+        self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x02, 0x00, 0x00, 0xF7])
+        if press_preset:
+            self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x08, 0x00, 0x02, 0x00, 0x01, 0xF7])
+            self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x08, 0x00, 0x02, 0x00, 0x00, 0xF7])
 
     def _mx_send_lcd(self, cells):
         message = bytearray([0xF0, 0x47, 0x00, 0x24, 0x01, (len(cells) >> 7) & 0x7F, len(cells) & 0x7F] + cells + [0xF7])
@@ -2170,7 +2201,9 @@ class MPK249MX(ControlSurface):
             except Exception:
                 pass
             self._mx_kbd_socket = None
-        if DISPLAY_FULL:
+        if DISPLAY_FULL and FIRMWARE_UNLOCK:
+            self._mx_release_display()
+        elif DISPLAY_FULL:
             # The keyboard keeps the last picture until it is switched off: say why it froze.
             self._mx_send_lcd(self._mx_lcd('MPK249MX', 20) + self._mx_lcd('Live closed', 20) +
                               self._mx_lcd('Switch the keyboard', 20) + self._mx_lcd('off and on to reset', 20))
