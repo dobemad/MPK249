@@ -826,6 +826,9 @@ class MPK249MX(ControlSurface):
         # Knobs B follow the selected device: macros 9-16 of a rack (parameter 0 is "Device On").
         try:
             device = self.song().appointed_device
+            if device is not None and self._mx_is_ours(device):
+                # The MPK249 Layouts plugin has nothing for the knobs: point them at the instrument.
+                self.schedule_message(1, self._mx_appoint_instrument)
             parameters = list(device.parameters)[9:17] if device is not None else []
             for i, knob in enumerate(self._mx_macro_knobs):
                 knob.release_parameter()
@@ -833,6 +836,18 @@ class MPK249MX(ControlSurface):
                     knob.connect_to(parameters[i])
         except Exception:
             self.log_message('MPK249MX knobs B: %s' % traceback.format_exc())
+
+    def _mx_appoint_instrument(self):
+        try:
+            device = self.song().appointed_device
+            if device is None or not self._mx_is_ours(device):
+                return
+            target = self._mx_preset_target()
+            if target is not None:
+                self.song().view.select_device(target)
+                self.log_message('MPK249MX knobs: %s instead of %s' % (target.name, device.name))
+        except Exception:
+            self.log_message('MPK249MX knobs: %s' % traceback.format_exc())
 
     def _mx_on_groove(self, value):
         # Relative knob (two's complement): 1-63 up, 65-127 down.
