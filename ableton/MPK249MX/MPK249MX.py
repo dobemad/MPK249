@@ -1435,6 +1435,34 @@ class MPK249MX(ControlSurface):
                 break
         return out
 
+    AUDIO_EXTENSIONS = ('.wav', '.aif', '.aiff', '.flac', '.mp3', '.ogg', '.m4a', '.wave')
+
+    def _mx_is_sample(self, item):
+        return not item.is_folder and item.name.lower().endswith(self.AUDIO_EXTENSIONS)
+
+    def _mx_has_samples(self, folder, budget=1500):
+        """Is there an audio file somewhere inside? (cached; a very big folder counts as yes)"""
+        cache = getattr(self, '_mx_samples_cache', None)
+        if cache is None:
+            cache = self._mx_samples_cache = {}
+        key = folder.uri
+        if key in cache:
+            return cache[key]
+        found, queue, seen = False, [folder], 0
+        while queue and not found:
+            for child in queue.pop(0).children:
+                seen += 1
+                if self._mx_is_sample(child):
+                    found = True
+                    break
+                if child.is_folder:
+                    queue.append(child)
+                if seen >= budget:
+                    found = True
+                    break
+        cache[key] = found
+        return found
+
     def _mx_category_index(self, attr):
         names = [a for label, a in self.DEVICE_CATEGORIES if getattr(self.application().browser, a, None) is not None]
         return names.index(attr) if attr in names else 0
@@ -1443,6 +1471,7 @@ class MPK249MX(ControlSurface):
         track = self.song().view.selected_track
         if category is None:
             category = 'sounds' if self._mx_track_is_empty() and track.has_midi_input else 'audio_effects'
+        self._mx_nav_samples = category == 'samples'
         if category == 'samples':
             self._mx_dev_levels = [[self._mx_sample_places(), 0]]   # where samples live: choose, then folders
         else:
@@ -1476,6 +1505,7 @@ class MPK249MX(ControlSurface):
             return
         self._mx_swap_target = device
         self._mx_nav, self._mx_nav_track = 'swap', track
+        self._mx_nav_samples = getattr(device, 'class_name', '') in self.SAMPLE_DEVICES
         presets = list(getattr(device, 'presets', None) or [])
         if getattr(device, 'class_name', '') in self.SAMPLE_DEVICES and getattr(self.application().browser, 'samples', None) is not None:
             # Simpler / Sampler: the samples; Enter puts the sample in the device (left arrow up to the categories)
@@ -1568,6 +1598,9 @@ class MPK249MX(ControlSurface):
         if item is None or isinstance(item, tuple):
             return False
         children = self._mx_children(item)
+        if getattr(self, '_mx_nav_samples', False):
+            # browsing for samples: only audio files and the folders that hold some
+            children = [c for c in children if self._mx_is_sample(c) or (c.is_folder and self._mx_has_samples(c))]
         if not children:
             return False
         if item.is_loadable and not item.is_folder:
@@ -1680,6 +1713,7 @@ class MPK249MX(ControlSurface):
         self._mx_disp_browse = None
         self._mx_disp_event = None
         self._mx_dev_levels = []
+        self._mx_nav_samples = False
         self._mx_chain = []
         self._mx_nav_prehear = False
         try:
@@ -2865,6 +2899,7 @@ class MPK249MX(ControlSurface):
             places = [drums] + places        # Live's drum hits first
         self._mx_swap_target = pad
         self._mx_nav, self._mx_nav_track = 'swap', track
+        self._mx_nav_samples = True       # Drums category: Drum Hits (samples); kits are left out
         self._mx_dev_levels = [[places, 0]]
         self.log_message('MPK249MX browser: pad %s on %s' % (self._mx_pad_label(pad), track.name))
         self._mx_nav_changed()
