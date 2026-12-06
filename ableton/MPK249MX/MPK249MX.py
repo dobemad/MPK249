@@ -2662,7 +2662,25 @@ class MPK249MX(ControlSurface):
         items.append((u'Add effect', 'open', lambda: self._mx_add_open('audio_effects')))
         items.append((u'+New track', 'sub', self._mx_menu_new_track))
         items.append((u'+Scale: %s %s' % (self.NOTE_NAMES[song.root_note % 12], song.scale_name), 'sub', self._mx_menu_scale))
+        items.append((u'+Tempo: %.1f BPM' % song.tempo, 'sub', self._mx_menu_time_items))
         return self._mx_frame(track.name, items, rebuild=self._mx_menu_main)
+
+    def _mx_menu_time_items(self):
+        song = self.song()
+
+        def groove_step(delta):
+            song.groove_amount = max(0.0, min(1.3, round(song.groove_amount * 100 + delta) / 100.0))
+
+        def build():
+            return self._mx_frame(u'Tempo', [
+                (u'Tempo: %.1f BPM' % song.tempo, 'sub', self._mx_menu_tempo),
+                (u'Metronome: %s' % self._mx_on_off(song.metronome), 'do',
+                 lambda: setattr(song, 'metronome', not song.metronome)),
+                (u'Groove: %d%%' % round(song.groove_amount * 100), 'sub',
+                 lambda: {'title': u'Groove amount', 'index': 0, 'rebuild': None,
+                          'value': (lambda: u'%d%%' % round(song.groove_amount * 100), groove_step)}),
+            ], rebuild=build)
+        return build()
 
     def _mx_menu_new_track(self):
         song = self.song()
