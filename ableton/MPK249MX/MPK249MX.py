@@ -549,6 +549,12 @@ class MPK249MX(ControlSurface):
         except Exception:
             self.log_message('MPK249MX preset: %s' % traceback.format_exc())
         try:
+            self._mx_watch_keyboard()
+        except Exception:
+            if not getattr(self, '_mx_kbd_error_logged', False):
+                self._mx_kbd_error_logged = True
+                self.log_message('MPK249MX keyboard state: %s' % traceback.format_exc())
+        try:
             self._mx_poll_test_file()
         except Exception:
             self.log_message('MPK249MX test: %s' % traceback.format_exc())
@@ -1984,6 +1990,126 @@ class MPK249MX(ControlSurface):
             self._mx_socket.sendto(packet.encode('ascii'), ('127.0.0.1', DISPLAY_BRIDGE_PORT))
         except Exception:
             pass
+
+    # --- KEYBOARD STATE ON THE DISPLAY ---
+    # The panel buttons (preset, pad / control bank, arp, latch, note repeat, full level,
+    # 16 level, time division, octave, transpose, tap tempo) send no MIDI, and once the script
+    # writes text the keyboard no longer shows them. So the script reads the keyboard's RAM
+    # every half second through the port 4 bridge (SysEx 0x20 global, 0x21 active preset;
+    # answers come back as "MPK249SYSEXIN\t<hex>" on UDP 47251) and shows what changed.
+    KBD_POLL = 0.5
+    KBD_ANSWER_PORT = 47251
+    TIME_DIVISIONS = ('1/4', '1/4T', '1/8', '1/8T', '1/16', '1/16T', '1/32', '1/32T')
+    # global RAM: 0x01 current preset; live states 0x13-0x1A (hypercube MPK-261 map)
+    KBD_GLOBAL_STATES = ((0x13, 'Arp Latch'), (0x14, 'Arp'), (0x15, 'Full Level'),
+                         (0x16, '16 Level'), (0x17, 'Note Repeat'), (0x1A, 'Time Div'))
+
+    def _mx_kbd_request(self, command, address, count):
+        message = bytearray([0xF0, 0x47, 0x00, 0x24, command, 0x00, 0x03, count,
+                             (address >> 7) & 0x7F, address & 0x7F, 0xF7])
+        packet = u'MPK249SYSEX\t' + binascii.hexlify(bytes(message)).decode('ascii')
+        if self._mx_socket is None:
+            self._mx_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._mx_socket.sendto(packet.encode('ascii'), ('127.0.0.1', DISPLAY_BRIDGE_PORT))
+
+    def _mx_watch_keyboard(self):
+        if not DISPLAY_FULL:
+            return
+        sock = getattr(self, '_mx_kbd_socket', None)
+        if sock is None:
+            if getattr(self, '_mx_kbd_socket_failed', False):
+                return
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                sock.bind(('127.0.0.1', self.KBD_ANSWER_PORT))
+                sock.setblocking(False)
+            except Exception:
+                self._mx_kbd_socket_failed = True
+                self.log_message('MPK249MX keyboard state: UDP %d busy' % self.KBD_ANSWER_PORT)
+                return
+            self._mx_kbd_socket = sock
+            self._mx_kbd_global = None
+            self._mx_kbd_program = None
+            self._mx_kbd_time = 0
+        for _ in range(8):
+            try:
+                data = sock.recv(4096)
+            except Exception:
+                break
+            text = data.decode('ascii', 'replace')
+            if not text.startswith('MPK249SYSEXIN\t'):
+                continue
+            try:
+                msg = bytearray(binascii.unhexlify(text.split('\t', 1)[1].strip()))
+            except Exception:
+                continue
+            if len(msg) < 11 or msg[4] not in (0x30, 0x31) or msg[-1] != 0xF7:
+                continue
+            body = bytes(msg[10:-1])
+            if len(body) != msg[7] or ((msg[8] << 7) | msg[9]) != 0:
+                continue
+            if msg[4] == 0x30:
+                self._mx_kbd_on_global(body)
+            else:
+                self._mx_kbd_on_program(body)
+        now = time.time()
+        if now - self._mx_kbd_time >= self.KBD_POLL:
+            self._mx_kbd_time = now
+            self._mx_kbd_request(0x20, 0, 32)
+            self._mx_kbd_request(0x21, 0, 32)
+
+    def _mx_kbd_event(self, text):
+        self._mx_disp_event = (text, time.time())
+        self.log_message('MPK249MX keyboard: ' + text)
+
+    def _mx_kbd_on_global(self, body):
+        old, self._mx_kbd_global = self._mx_kbd_global, body
+        if old is None or len(old) != len(body):
+            self.log_message('MPK249MX keyboard global: %s' % binascii.hexlify(body).decode('ascii'))
+            return
+        changed = [i for i in range(len(body)) if old[i] != body[i]]
+        if not changed:
+            return
+        self.log_message('MPK249MX keyboard global changed: %s' % ', '.join(
+            '0x%02X %d->%d' % (i, old[i], body[i]) for i in changed))
+        if 0x01 in changed:
+            self._mx_kbd_program = None   # the name comes with the next preset read
+            self._mx_kbd_preset_due = True
+        if 0x18 in changed and body[0x18] < 4:
+            bank = body[0x18]
+            role = self._mx_roles[bank] if bank < len(self._mx_roles) else -1
+            name = self.ROLE_NAMES[role] if 0 <= role < len(self.ROLE_NAMES) else ''
+            self._mx_kbd_event('Pad bank %s %s' % ('ABCD'[bank], name.capitalize()))
+        if 0x19 in changed and body[0x19] < 3:
+            self._mx_kbd_event('Knob bank %s' % 'ABC'[body[0x19]])
+        for address, label in self.KBD_GLOBAL_STATES:
+            if address in changed:
+                self._mx_kbd_event('%s %s' % (label, 'On' if body[address] else 'Off'))
+
+    def _mx_kbd_on_program(self, body):
+        old, self._mx_kbd_program = self._mx_kbd_program, body
+        name = body[0:8].decode('ascii', 'replace').strip()
+        if getattr(self, '_mx_kbd_preset_due', False) or old is None:
+            self._mx_kbd_preset_due = False
+            preset = self._mx_kbd_global[0x01] + 1 if self._mx_kbd_global is not None else 0
+            if old is not None:
+                self._mx_kbd_event('Preset %d %s' % (preset, name))
+            else:
+                self.log_message('MPK249MX keyboard preset %d %s: %s' % (preset, name, binascii.hexlify(body).decode('ascii')))
+            return
+        changed = [i for i in range(len(body)) if old[i] != body[i]]
+        if not changed:
+            return
+        self.log_message('MPK249MX keyboard preset changed: %s' % ', '.join(
+            '0x%02X %d->%d' % (i, old[i], body[i]) for i in changed))
+        if 0x08 in changed or 0x09 in changed:
+            self._mx_kbd_event('Tempo %d BPM' % ((body[0x08] << 7) | body[0x09]))
+        if 0x0D in changed and body[0x0D] < len(self.TIME_DIVISIONS):
+            self._mx_kbd_event('Time Div %s' % self.TIME_DIVISIONS[body[0x0D]])
+        if 0x17 in changed:
+            self._mx_kbd_event('Octave %+d' % (body[0x17] - 4))       # 4 = no shift (to verify)
+        if 0x1C in changed:
+            self._mx_kbd_event('Transpose %+d' % (body[0x1C] - 12))   # 12 = none (to verify)
 
     def _mx_preset_show(self, message, screen):
         self._mx_disp_event = (message, time.time())
