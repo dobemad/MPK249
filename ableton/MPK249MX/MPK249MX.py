@@ -2079,7 +2079,7 @@ class MPK249MX(ControlSurface):
         now = time.time()
         if now - self._mx_kbd_time >= self.KBD_POLL:
             self._mx_kbd_time = now
-            self._mx_kbd_request(0x20, 0, 32)
+            self._mx_kbd_request(0x20, 0, 64)
             self._mx_kbd_request(0x21, 0, 32)
 
     def _mx_kbd_event(self, text):
