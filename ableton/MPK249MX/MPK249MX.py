@@ -70,6 +70,7 @@ DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
 FIRMWARE_UNLOCK = True   # patched firmware installed on Claudio's keyboard (6 Dec 2026)
+KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
 RECORD_LENGTHS = (1, 2, 4, 8)   # bars
@@ -2401,7 +2402,7 @@ class MPK249MX(ControlSurface):
             pass
 
     def _mx_release_display(self, press_preset=False):
-        self._mx_panel_pos = 0        # (assumption) the knob count may restart when the script takes the display again
+        self._mx_panel_stale = True   # the keyboard may turn the knob now: our last count gets old
         """Patched firmware only: 02 00 00 gives display and LEDs back; a virtual press of the
         Preset button makes the keyboard redraw its page."""
         self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x02, 0x00, 0x00, 0xF7])
@@ -2508,11 +2509,19 @@ class MPK249MX(ControlSurface):
         at rest a click opens the menu; inside the menu or a browser opened from it the knob
         moves the cursor, click / right arrow go in, left arrow goes back, a long click leaves."""
         if cmd == 0x41 and ident == 0x14:
-            # The firmware counts from 0 (first click right = 1, left = 127): start from 0 so the first
-            # click already moves. A jump bigger than 16 means a stale reference: only take the new one.
-            old, self._mx_panel_pos = getattr(self, '_mx_panel_pos', 0), value
-            delta = ((value - old + 64) % 128) - 64
-            if delta and abs(delta) <= 16:
+            if KNOB_RELATIVE:
+                delta = value - 128 if value >= 64 else value   # patch "sblocco04": 01 right, 7F left
+            else:
+                # patch 2: the firmware's own counter (from 0 at power on, it keeps counting while the
+                # keyboard uses the knob). After a while with the display at the keyboard the last value
+                # is stale: use the first message only if it is one or two clicks away from it.
+                old, self._mx_panel_pos = getattr(self, '_mx_panel_pos', 0), value
+                delta = ((value - old + 64) % 128) - 64
+                if getattr(self, '_mx_panel_stale', False):
+                    self._mx_panel_stale = False
+                    if abs(delta) > 2:
+                        delta = 0
+            if delta:
                 self._mx_panel_turn(delta)
             return
         if cmd != 0x40:
