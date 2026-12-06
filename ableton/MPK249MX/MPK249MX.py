@@ -2186,7 +2186,9 @@ class MPK249MX(ControlSurface):
         song = self.song()
         track = song.view.selected_track
         device = self._mx_preset_target()
-        line1 = self._mx_lcd_two(track.name if track is not None else '', device.name if device is not None else '-')
+        track_name = track.name if track is not None else u''
+        same = lambda a, b: self._mx_plain(a) == self._mx_plain(b)
+        line1 = self._mx_lcd(track_name, 20)
         param = getattr(self, '_mx_disp_param', None)
         event = getattr(self, '_mx_disp_event', None)
         if event is not None and now - event[1] < 2.5 and (param is None or event[1] >= param[3]):
@@ -2198,16 +2200,36 @@ class MPK249MX(ControlSurface):
             value = self._mx_lcd(text, 6)[:min(len(text), 6)]
             line2 = self._mx_lcd(name, 8) + [32] * (6 - len(value)) + value + [32] + [0x10] * filled + [32] * (5 - filled)
         else:
+            # idle: what the knobs drive, without repeating the track's name
             appointed = song.appointed_device
-            line2 = self._mx_lcd(u'Knobs: %s' % (appointed.name if appointed is not None else u'-'), 20)
+            if appointed is not None and device is not None and appointed != device:
+                text = u'Knobs: %s' % appointed.name
+            elif device is not None:
+                kind = getattr(device, 'class_display_name', u'') or u''
+                text = device.name if not same(device.name, track_name) else kind
+                if kind and text != kind and len(text) + len(kind) < 19:
+                    text = u'%s (%s)' % (text, kind)
+            else:
+                text = u'No instrument'
+            line2 = self._mx_lcd(text, 20)
         root = self.NOTE_NAMES[song.root_note % 12]
-        codes = ''.join(self.ROLE_CODES[r] if 0 <= r < len(self.ROLE_CODES) else '?' for r in self._mx_roles[:4])
-        line3 = self._mx_lcd(u'%s %s' % (root, song.scale_name), 12) + self._mx_lcd(u'Pad ' + codes, 8)
+        kbd = getattr(self, '_mx_kbd_global', None) or ()
+        pad_bank = kbd[0x18] if len(kbd) > 0x19 and 0 <= kbd[0x18] < 4 else None
+        knob_bank = kbd[0x19] if len(kbd) > 0x19 and 0 <= kbd[0x19] < 3 else None
+        if pad_bank is not None:
+            role = self._mx_roles[pad_bank]
+            pads = u'Pad%s %s' % ('ABCD'[pad_bank], self.ROLE_SHORT[role] if 0 <= role < len(self.ROLE_SHORT) else u'?')
+        else:
+            pads = u'Pad ' + ''.join(self.ROLE_CODES[r] if 0 <= r < len(self.ROLE_CODES) else '?' for r in self._mx_roles[:4])
+        line3 = self._mx_lcd(u'%s %s' % (root, song.scale_name), 10) + self._mx_lcd(pads, 10)
         browse = getattr(self, '_mx_disp_browse', None)
+        preset = self._mx_preset_name(device) if device is not None else u''
         if browse:
             line4 = [126] + self._mx_lcd(browse, 19)
+        elif preset and not same(preset, track_name) and not (device is not None and same(preset, device.name)):
+            line4 = self._mx_lcd(u'Preset: %s' % preset if len(preset) <= 12 else preset, 20)
         else:
-            line4 = self._mx_lcd(self._mx_preset_name(device), 20)
+            line4 = self._mx_lcd(u'Knob bank %s' % 'ABC'[knob_bank] if knob_bank is not None else u'', 20)
         menu = self._mx_kbd_menu()
         if menu:
             # the keyboard's own menu is open but invisible: say so, loud
@@ -2216,13 +2238,29 @@ class MPK249MX(ControlSurface):
             line4 = self._mx_lcd(u'Preset button = exit', 20)
         return line1[:20] + line2[:20] + line3[:20] + line4[:20]
 
+    ROLE_SHORT = (u'Drums', u'Scale', u'Chord', u'Clips', u'Plugn', u'Prset')
+
+    @staticmethod
+    def _mx_plain(name):
+        """'1-Vivid Synth Dreams' / 'Vivid Synth Dreams.adg' -> 'vividsynthdreams' (to spot repeated names)."""
+        text = (name or u'').lower()
+        for ext in (u'.adg', u'.adv', u'.fxp', u'.vstpreset'):
+            if text.endswith(ext):
+                text = text[:-len(ext)]
+        text = text.lstrip(u'0123456789').lstrip(u' -_.')
+        return u''.join(c for c in text if c.isalnum())
+
     # global RAM 0x1E = page shown by the keyboard (seen 6 Dec: 2 home, 23 Edit, 7 Global)
     KBD_PAGE_HOME = 2
     KBD_PAGE_NAMES = {23: 'EDIT', 7: 'GLOBAL'}
 
     def _mx_kbd_menu(self):
         state = getattr(self, '_mx_kbd_global', None)
-        if state is None or len(state) <= 0x1E or state[0x1E] in (self.KBD_PAGE_HOME, 1, 0):
+        if state is None or len(state) <= 0x1E:
+            return None
+        if state[0x1D]:
+            return 'PREVIEW'                # Preview held (global 0x1D = 1, seen 6 Dec)
+        if state[0x1E] in (self.KBD_PAGE_HOME, 1, 0):
             return None
         return self.KBD_PAGE_NAMES.get(state[0x1E], 'KEYBOARD')
 
