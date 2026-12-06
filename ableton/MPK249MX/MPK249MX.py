@@ -2501,6 +2501,43 @@ class MPK249MX(ControlSurface):
             return None
         return self.KBD_PAGE_NAMES.get(state[0x1E], 'KEYBOARD')
 
+    SPLASH_SECONDS = 3.6
+    BLOCK = 16   # SysEx 01 turns 0x10 into the LCD's full block
+
+    def _mx_splash(self):
+        """Welcome screen when the script starts (5 frames a second): blocks sweep in, the
+        title types itself, the top and bottom rows run like a marquee, then it all sweeps away."""
+        now = time.time()
+        start = getattr(self, '_mx_splash_start', None)
+        if start is None:
+            start = self._mx_splash_start = now
+        return self._mx_splash_frame(now - start)
+
+    @classmethod
+    def _mx_splash_frame(cls, t):
+        if t >= cls.SPLASH_SECONDS:
+            return None
+        b, space = cls.BLOCK, 32
+        title = [b] + cls._mx_lcd(u' MPK249  x  LIVE  ', 18) + [b]
+        sub = [b, 126] + cls._mx_lcd(u' Remote  Script ', 16) + [127, b]
+        if t < 0.8:                                    # blocks sweep in from the left
+            n = int(t / 0.8 * 20) + 1
+            row = [b] * n + [space] * (20 - n)
+            return row * 4
+        if t < 1.6:                                    # the title types itself in
+            n = int((t - 0.8) / 0.8 * 18) + 1
+            line2 = title[:1 + n] + [space] * (18 - n) + [b]
+            line3 = sub[:1 + n] + [space] * (18 - n) + [b]
+            return [b] * 20 + line2[:20] + line3[:20] + [b] * 20
+        if t < 3.0:                                    # marquee: top runs right, bottom runs left
+            step = int((t - 1.6) * 5)
+            top = [b if (i - step) % 4 < 2 else space for i in range(20)]
+            bottom = [b if (i + step) % 4 < 2 else space for i in range(20)]
+            return top + title + sub + bottom
+        n = int((t - 3.0) / 0.6 * 20) + 1              # and away, to the right
+        frame = [b] * 20 + title + sub + [b] * 20
+        return sum(([space] * n + frame[r * 20 + n:r * 20 + 20] for r in range(4)), [])
+
     def _mx_draw_display(self):
         if not DISPLAY_FULL:
             return
@@ -2518,6 +2555,11 @@ class MPK249MX(ControlSurface):
                 self._mx_disp_sent = None
         self._mx_disp_tick = getattr(self, '_mx_disp_tick', 0) + 1
         if self._mx_disp_tick % 2:
+            return
+        cells = self._mx_splash()
+        if cells is not None:
+            self._mx_disp_sent = None
+            self._mx_send_lcd(cells)
             return
         cells = self._mx_display_lines()
         if cells == getattr(self, '_mx_disp_sent', None) and self._mx_disp_tick % 50:
