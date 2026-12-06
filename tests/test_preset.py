@@ -44,3 +44,15 @@ def test_blank_end_table_is_repaired():
     assert repair_tail(good) == good
     other_model = bytearray(old); other_model[3] = 0x25
     assert not tail_is_blank(other_model)
+
+
+def test_program_change_bytes():
+    # Program Change keeps its number where Program Bank does (pads byte 6, switches/DAW byte 4),
+    # not in the note/CC byte: verified on the keyboard (6 Dec 2026, pads showed 000 before).
+    p = MPK2Preset(data=make_dump())
+    p.set_pad(49, type="ProgramChange", program=5)
+    block = p.sysex_data[0x3D + 48 * 11:0x3D + 49 * 11]
+    assert block[0] == 1 and block[6] == 5 and p.get_pad(49)["program"] == 5
+    p.set_switch(3, type="ProgChange", program=7)
+    block = p.sysex_data[0x465 + 2 * 13:0x465 + 3 * 13]
+    assert block[0] == 2 and block[4] == 7 and p.get_switch(3)["program"] == 7
