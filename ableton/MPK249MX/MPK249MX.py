@@ -43,6 +43,10 @@ PRESET_CHANNEL = 3
 PRESET_PREV_CC = 112
 PRESET_NEXT_CC = 113
 # Recording length button: switch 22 (bank C, USB A4, CC 37). It no longer arms track 22.
+# Program pads: a synth preset (e.g. Sylenth1 on memory 1) can set pad bank D to notes on
+# USB A6; pad n then picks program n of the selected track's instrument. Live does not pass
+# Program Change from the keyboard to plugins, so the pads send notes and the script does it.
+PROGRAM_PAD_CHANNEL = 5
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
 RECORD_LENGTHS = (1, 2, 4, 8)   # bars
@@ -189,6 +193,14 @@ class MPK249MX(ControlSurface):
         self._mx_error_logged = False
         self._mx_watch_error_logged = False
         self._mx_grid_error_logged = False
+
+        # --- PROGRAM PADS (USB A6): pad n = program n of the instrument ---
+        self._mx_program_pending = None
+        with self.component_guard():
+            self._mx_program_pads = [ButtonElement(True, MIDI_NOTE_TYPE, PROGRAM_PAD_CHANNEL, note, name='Program_Pad_%d' % (i + 1))
+                                     for i, note in enumerate(self.GRID_NOTES)]
+            for i, pad in enumerate(self._mx_program_pads):
+                pad.add_value_listener(lambda value, i=i: self._mx_on_program_pad(i, value))
 
         # --- PAD BANKS: a role for each bank (see _mx_update_banks) ---
         self._mx_bank_pads, self._mx_bank_matrix = [], []
@@ -493,6 +505,10 @@ class MPK249MX(ControlSurface):
             self._mx_watch_recording()
         except Exception:
             pass
+        try:
+            self._mx_run_pending_program()
+        except Exception:
+            self.log_message('MPK249MX program pad: %s' % traceback.format_exc())
         try:
             self._mx_run_pending_preset()
         except Exception:
@@ -996,6 +1012,26 @@ class MPK249MX(ControlSurface):
             self._mx_preset_preview_due = True
 
     PRESET_REST = 1.0   # seconds without turning before the preset loads
+
+    def _mx_on_program_pad(self, index, value):
+        if value:
+            self._mx_program_pending = index   # done in update_display, never in the MIDI callback
+
+    def _mx_run_pending_program(self):
+        index, self._mx_program_pending = self._mx_program_pending, None
+        if index is None:
+            return
+        device = self._mx_preset_target()
+        if device is None:
+            self._mx_say('no instrument on this track', True)
+            return
+        presets = list(getattr(device, 'presets', None) or [])
+        if index >= len(presets):
+            self._mx_say('%s: no program %d' % (device.name, index + 1), True)
+            return
+        device.selected_preset_index = index
+        self.log_message('MPK249MX program pad %d on %s' % (index + 1, device.name))
+        self._mx_preset_show('%s  %d/%d: %s' % (device.name, index + 1, len(presets), presets[index]), presets[index])
 
     def _mx_run_pending_preset(self):
         step, self._mx_preset_pending = getattr(self, '_mx_preset_pending', 0), 0
