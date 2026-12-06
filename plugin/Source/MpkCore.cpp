@@ -366,7 +366,7 @@ const std::vector<Field>& controlFields (Control c)
         { "Type", 0, 0, 2, opts ({ "Note", "Program Change", "Program Bank" }), {} },
         { "Channel", 1, 0, 0, channelOptions(), {} },
         { "Note", 2, 0, 0, noteOptions(), { 0 } },
-        { "Program", 2, 0, 127, {}, { 1 } },
+        { "Program", 6, 0, 127, {}, { 1 } },   // Program Change and Program Bank share byte 6
         { "Program", 6, 0, 127, {}, { 2 } },
         { "Bank MSB", 7, 0, 127, {}, { 2 } },
         { "Bank LSB", 8, 0, 127, {}, { 2 } },
@@ -401,7 +401,7 @@ const std::vector<Field>& controlFields (Control c)
         { "Invert", 5, 0, 1, offOn(), { 0 } },
         { "Note", 8, 0, 0, noteOptions(), { 1 } },
         { "Velocity", 9, 0, 127, {}, { 1 } },
-        { "Program", 2, 0, 127, {}, { 2 } },
+        { "Program", 4, 0, 127, {}, { 2 } },   // Program Change and Program Bank share byte 4
         { "Program", 4, 0, 127, {}, { 3 } },
         { "Bank MSB", 5, 0, 127, {}, { 3 } },
         { "Bank LSB", 6, 0, 127, {}, { 3 } },

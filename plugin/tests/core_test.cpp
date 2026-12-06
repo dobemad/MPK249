@@ -123,6 +123,9 @@ int main (int argc, char** argv)
     CHECK (value (Control::Switch, 1, "CC") == 33 && value (Control::Switch, 1, "Mode") == 1);
     CHECK (value (Control::Daw, 0, "Type") == 4 && value (Control::Daw, 0, "Key") == 0x31);
     CHECK (mpk::noteName (60) == "C4" && mpk::noteName (36) == "C2");
+    // Program Change: pads byte 6, switches/DAW byte 4 (shared with Program Bank), checked on the keyboard.
+    CHECK (field (Control::Pad, "Program", 1).offset == 6 && field (Control::Pad, "Program", 2).offset == 6);
+    CHECK (field (Control::Switch, "Program", 2).offset == 4 && field (Control::Switch, "Program", 3).offset == 4);
     // Editing a field and its one-byte RAM write.
     auto edited = dump;
     mpk::setFieldValue (edited, Control::Knob, 0, field (Control::Knob, "CC", 0), 70);
