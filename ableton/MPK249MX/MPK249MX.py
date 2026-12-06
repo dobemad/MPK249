@@ -483,6 +483,22 @@ class MPK249MX(ControlSurface):
     )
     DRUM_OTHER, DRUM_EMPTY, DRUM_HIT = 10, 0, 16   # other sounds (fx...) purple, empty pads off, grey when hit
 
+    def _mx_note_name(self, note):
+        return '%s%d' % (self.NOTE_NAMES[note % 12], note // 12 - 2)
+
+    def _mx_watch_drum_pad(self):
+        """Pad hit on a Drum Rack: Live selects the pad you play (Auto Select in the Drum Rack),
+        so the script shows its note and name on the display."""
+        track = self.song().view.selected_track
+        rack = self._mx_drum_rack(track) if track is not None else None
+        pad = rack.view.selected_drum_pad if rack is not None else None
+        note = pad.note if pad is not None else None
+        old_rack, old_note = getattr(self, '_mx_drum_sel', (None, None))
+        self._mx_drum_sel = (rack, note)
+        if pad is None or old_rack is None or old_rack != rack or old_note == note:
+            return
+        self._mx_disp_event = (u'%s %s' % (self._mx_note_name(pad.note), pad.name), time.time())
+
     def _mx_drum_rack(self, track):
         """The Drum Rack on the track (also one level inside an Instrument Rack), or None."""
         devices = list(getattr(track, 'devices', ()) or ())
@@ -548,6 +564,10 @@ class MPK249MX(ControlSurface):
             self._mx_run_pending_preset()
         except Exception:
             self.log_message('MPK249MX preset: %s' % traceback.format_exc())
+        try:
+            self._mx_watch_drum_pad()
+        except Exception:
+            pass
         try:
             self._mx_watch_keyboard()
         except Exception:
