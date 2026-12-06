@@ -99,6 +99,19 @@ save the ones you like as Live presets in a User Library folder. If the rack als
 MPK249 Layouts, its layout goes on the keyboard with the sound. The preset name shows in
 Live's status bar and on the keyboard screen (with the plugin's "Ableton script link" on).
 
+## Keyboard display (4 lines x 20)
+
+The script draws the whole display (SysEx 01 of firmware 1.02, sent through MPK249MX_Port4):
+
+1. selected track and its instrument
+2. the knob just turned (name, value, bar) or the last message; otherwise tempo and Play/Stop
+3. Live's scale and the pad banks (D drums, S scale, C chords, G clip grid, P plugin, N preset notes)
+4. the instrument's preset (while browsing: the selected item, after an arrow)
+
+Once the script has written it, the keyboard keeps showing the script's picture until it is
+switched off (no command gives the screen back). When Live closes the screen says so.
+`DISPLAY_FULL = False` at the top of MPK249MX.py keeps the keyboard's own screen.
+
 ## Browser on an empty track (like Push 2)
 
 On a track with no devices, turn knob C8 (or press switch 23 / 24) to open Live's browser:

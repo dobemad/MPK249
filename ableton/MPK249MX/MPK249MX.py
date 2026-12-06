@@ -24,6 +24,8 @@ import traceback
 import colorsys
 import random
 import time
+import unicodedata
+import binascii
 from _Framework.ControlSurface import ControlSurface
 from _Framework.Layer import Layer
 from _Framework.InputControlElement import MIDI_CC_TYPE, MIDI_NOTE_TYPE
@@ -50,6 +52,12 @@ PROGRAM_PAD_CHANNEL = 5
 # Enter of the DAW keypad (LiveSuit preset, Common channel): records like REC, or loads the
 # selected item while browsing (knob C8 or an empty track).
 ENTER_CC = 90
+# Full keyboard display (4 lines x 20, SysEx 01 found in firmware 1.02, sent through MPK249MX_Port4):
+#   1 track | instrument   2 knob turned (value, bar) or last message   3 scale | pad banks
+#   4 preset of the instrument (while browsing: the selected item). False = the keyboard's own screen.
+# Once written the keyboard keeps showing what the script draws until it is switched off.
+DISPLAY_FULL = True
+DISPLAY_BRIDGE_PORT = 47250
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
 RECORD_LENGTHS = (1, 2, 4, 8)   # bars
@@ -527,6 +535,12 @@ class MPK249MX(ControlSurface):
         except Exception:
             pass
         try:
+            self._mx_draw_display()
+        except Exception:
+            if not getattr(self, '_mx_disp_error_logged', False):
+                self._mx_disp_error_logged = True
+                self.log_message('MPK249MX display: %s' % traceback.format_exc())
+        try:
             self._mx_run_pending_program()
         except Exception:
             self.log_message('MPK249MX program pad: %s' % traceback.format_exc())
@@ -601,6 +615,7 @@ class MPK249MX(ControlSurface):
         self._mx_send_display(parameter.name, value_text, value127)
 
     def _mx_send_display(self, name, value_text, value127):
+        self._mx_disp_param = (name, value_text, value127, time.time())
         # One small UDP packet to the plugin: "MPK249PARAM\t<name>\t<value text>\t<0-127>".
         self._mx_send_udp(u'MPK249PARAM\t%s\t%s\t%d' % (name, value_text, value127))
 
@@ -1256,6 +1271,8 @@ class MPK249MX(ControlSurface):
         self.show_message('MPK249MX browser: %s%s   (%d/%d  arrows move, Enter loads)' %
                           (' > '.join(names), mark, index + 1, len(items)))
         self._mx_send_udp(u'MPK249TEXT\t%s' % current)
+        self._mx_disp_browse = current + ('' if not mark else '/')
+        self._mx_disp_event = (' > '.join(names[-2:]) if len(names) > 1 else 'Browser: ' + names[0], time.time())
 
     def _mx_dev_load(self, item):
         track = self.song().view.selected_track
@@ -1270,6 +1287,7 @@ class MPK249MX(ControlSurface):
         self.schedule_message(5, self._mx_on_selected_track_changed)
 
     def _mx_dev_close(self, message):
+        self._mx_disp_browse = None
         self._mx_dev_levels = []
         self._mx_dev_prehear_due = False
         try:
@@ -1281,6 +1299,7 @@ class MPK249MX(ControlSurface):
             self._mx_send_udp(u'MPK249TEXT\t%s' % 'Browser')
 
     def _mx_end_browse(self):
+        self._mx_disp_browse = None
         self._mx_preset_browse = 0
         self._mx_prehear_item = None
         self._mx_browse_plugin = False
@@ -1309,6 +1328,7 @@ class MPK249MX(ControlSurface):
             name = names[index]
             self._mx_prehear_item = folder[index]
             self.show_message('MPK249MX: > %s   (switch 24 = load, 23 = cancel)' % name)
+        self._mx_disp_browse = name
         self._mx_send_udp(u'MPK249TEXT\t%s' % name)
 
     def _mx_on_grid_page(self, value):
@@ -1521,6 +1541,7 @@ class MPK249MX(ControlSurface):
         self._mx_say('Recording length: %d bar%s' % (bars, '' if bars == 1 else 's'), 'Rec %d bar' % bars)
 
     def _mx_say(self, message, screen):
+        self._mx_disp_event = (message, time.time())
         self.log_message('MPK249MX say: ' + message)
         self.show_message('MPK249MX: ' + message)
         self._mx_send_udp(u'MPK249TEXT\t%s' % screen)
@@ -1866,12 +1887,112 @@ class MPK249MX(ControlSurface):
                 self._mx_test_out('! %s\n%s' % (line, traceback.format_exc()))
         self._mx_test_out('done')
 
+    # --- Full display (4 x 20) ---
+    ROLE_CODES = 'DSCGPN'   # drums, scale, chords, grid (clips), plugin, preset notes
+
+    @staticmethod
+    def _mx_lcd(text, width):
+        # The display's font: ASCII 32-125 (no backslash: it shows a yen sign), nothing above 127.
+        text = unicodedata.normalize('NFKD', u'%s' % text)
+        out = []
+        for ch in text:
+            if unicodedata.combining(ch):
+                continue
+            code = ord(ch)
+            if ch == '\\':
+                code = ord('/')
+            elif code == 126 or code < 32 or code > 125:
+                code = ord('-') if ch in u'~\u2013\u2014' else ord('?')
+            out.append(code)
+            if len(out) >= width:
+                break
+        return out + [32] * (width - len(out))
+
+    def _mx_lcd_two(self, left, right, width=20, left_max=10):
+        right = u'%s' % right
+        left = u'%s' % left
+        if not right:
+            return self._mx_lcd(left, width)
+        # The right part gets what is left once the left part has up to left_max cells.
+        r = min(len(right), width - 1 - min(len(left), left_max))
+        l = width - 1 - r
+        return self._mx_lcd(left, l) + [32] + self._mx_lcd(right, r)
+
+    def _mx_preset_name(self, device):
+        if device is None:
+            return ''
+        presets = getattr(device, 'presets', None)
+        if presets and len(presets) > 1:
+            index = device.selected_preset_index
+            if 0 <= index < len(presets):
+                return presets[index]
+        loaded = getattr(self, '_mx_preset_loaded', None)
+        if loaded and self.song().view.selected_track == getattr(self, '_mx_preset_track', None):
+            return loaded
+        return device.name
+
+    def _mx_display_lines(self):
+        now = time.time()
+        song = self.song()
+        track = song.view.selected_track
+        device = self._mx_preset_target()
+        line1 = self._mx_lcd_two(track.name if track is not None else '', device.name if device is not None else '-')
+        param = getattr(self, '_mx_disp_param', None)
+        event = getattr(self, '_mx_disp_event', None)
+        if event is not None and now - event[1] < 2.5 and (param is None or event[1] >= param[3]):
+            line2 = self._mx_lcd(event[0], 20)
+        elif param is not None and now - param[3] < 3.0:
+            name, value_text, value127 = param[:3]
+            filled = int(round(5 * max(0, min(127, value127)) / 127.0))
+            text = u'%s' % value_text.strip()
+            value = self._mx_lcd(text, 6)[:min(len(text), 6)]
+            line2 = self._mx_lcd(name, 8) + [32] * (6 - len(value)) + value + [32] + [0x10] * filled + [32] * (5 - filled)
+        else:
+            line2 = self._mx_lcd(u'%.1f BPM  %s' % (song.tempo, 'Play' if song.is_playing else 'Stop'), 20)
+        root = self.NOTE_NAMES[song.root_note % 12]
+        codes = ''.join(self.ROLE_CODES[r] if 0 <= r < len(self.ROLE_CODES) else '?' for r in self._mx_roles[:4])
+        line3 = self._mx_lcd(u'%s %s' % (root, song.scale_name), 12) + self._mx_lcd(u'Pad ' + codes, 8)
+        browse = getattr(self, '_mx_disp_browse', None)
+        if browse:
+            line4 = [126] + self._mx_lcd(browse, 19)
+        else:
+            line4 = self._mx_lcd(self._mx_preset_name(device), 20)
+        return line1[:20] + line2[:20] + line3[:20] + line4[:20]
+
+    def _mx_draw_display(self):
+        if not DISPLAY_FULL:
+            return
+        self._mx_disp_tick = getattr(self, '_mx_disp_tick', 0) + 1
+        if self._mx_disp_tick % 2:
+            return
+        cells = self._mx_display_lines()
+        if cells == getattr(self, '_mx_disp_sent', None) and self._mx_disp_tick % 50:
+            return   # unchanged: only resent every 5 s (keyboard switched off and on)
+        self._mx_disp_sent = cells
+        self._mx_send_lcd(cells)
+
+    def _mx_send_lcd(self, cells):
+        message = bytearray([0xF0, 0x47, 0x00, 0x24, 0x01, (len(cells) >> 7) & 0x7F, len(cells) & 0x7F] + cells + [0xF7])
+        packet = u'MPK249SYSEX\t' + binascii.hexlify(bytes(message)).decode('ascii')
+        try:
+            if self._mx_socket is None:
+                self._mx_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self._mx_socket.sendto(packet.encode('ascii'), ('127.0.0.1', DISPLAY_BRIDGE_PORT))
+        except Exception:
+            pass
+
     def _mx_preset_show(self, message, screen):
+        self._mx_disp_event = (message, time.time())
+        self._mx_disp_browse = None
         self.log_message('MPK249MX preset: ' + message)
         self.show_message('MPK249MX: ' + message)
         self._mx_send_udp(u'MPK249TEXT\t%s' % screen)
 
     def disconnect(self):
+        if DISPLAY_FULL:
+            # The keyboard keeps the last picture until it is switched off: say why it froze.
+            self._mx_send_lcd(self._mx_lcd('MPK249MX', 20) + self._mx_lcd('Live closed', 20) +
+                              self._mx_lcd('Switch the keyboard', 20) + self._mx_lcd('off and on to reset', 20))
         self.song().view.remove_selected_track_listener(self._mx_on_selected_track_changed)
         if TRACK_MAP:
             self.song().remove_appointed_device_listener(self._mx_on_device_changed)
