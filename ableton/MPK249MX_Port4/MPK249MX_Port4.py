@@ -1,6 +1,7 @@
 # Bridge between UDP on this computer and the MPK249's port 4.
 #   "MPK249PING"                       -> answers "MPK249PONG" to the sender (the plugin checks the bridge)
 #   "MPK249SYSEX\t<hex>\t<hex>..."     -> each hex string is one SysEx message (F0 ... F7), sent in order
+#   "MPK249GOODBYE\t<hex>..."         -> SysEx kept and sent when Live closes (MPK249MX: give the display back)
 # SysEx coming from the keyboard on port 4 goes to UDP 47251 as "MPK249SYSEXIN\t<hex>".
 from __future__ import absolute_import, print_function, unicode_literals
 import socket
@@ -18,6 +19,7 @@ class MPK249MX_Port4(ControlSurface):
     def __init__(self, c_instance):
         super(MPK249MX_Port4, self).__init__(c_instance)
         self._queue = []
+        self._goodbye = []
         self._sent = 0
         self._socket = None
         try:
@@ -31,6 +33,16 @@ class MPK249MX_Port4(ControlSurface):
         self.show_message('MPK249MX Port 4: SysEx bridge ready')
 
     def disconnect(self):
+        # Live is closing: no more ticks, so what is waiting and the goodbye go out now.
+        try:
+            self._read_socket()
+            for message in self._queue + self._goodbye:
+                self._send_midi(message)
+            if self._goodbye:
+                self.log_message('MPK249MX Port 4: goodbye sent')
+        except Exception:
+            pass
+        self._queue = []
         if self._socket is not None:
             try:
                 self._socket.close()
@@ -65,7 +77,10 @@ class MPK249MX_Port4(ControlSurface):
                     self._socket.sendto(b'MPK249PONG', sender)
                 except Exception:
                     pass
-            elif text.startswith('MPK249SYSEX\t'):
+            elif text.startswith('MPK249SYSEX\t') or text.startswith('MPK249GOODBYE\t'):
+                goodbye = text.startswith('MPK249GOODBYE\t')
+                if goodbye:
+                    self._goodbye = []
                 for item in text.split('\t')[1:]:
                     item = item.strip()
                     if not item:
@@ -73,7 +88,7 @@ class MPK249MX_Port4(ControlSurface):
                     message = tuple(bytearray(binascii.unhexlify(item)))
                     if len(message) >= 2 and message[0] == 0xF0 and message[-1] == 0xF7 \
                             and all(b < 0x80 for b in message[1:-1]):
-                        self._queue.append(message)
+                        (self._goodbye if goodbye else self._queue).append(message)
                     else:
                         self.log_message('MPK249MX Port 4: not a SysEx message, dropped')
 
@@ -84,4 +99,4 @@ class MPK249MX_Port4(ControlSurface):
                 text = 'MPK249SYSEXIN\t' + binascii.hexlify(bytearray(midi_bytes)).decode('ascii')
                 self._socket.sendto(text.encode('ascii'), ('127.0.0.1', ANSWER_PORT))
         except Exception:
-            pass
+            pass

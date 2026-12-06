@@ -2310,6 +2310,7 @@ class MPK249MX(ControlSurface):
     def _mx_draw_display(self):
         if not DISPLAY_FULL:
             return
+        self._mx_send_goodbye()
         if FIRMWARE_UNLOCK:
             menu = self._mx_kbd_menu()
             if menu and not getattr(self, '_mx_disp_released', False):
@@ -2342,6 +2343,27 @@ class MPK249MX(ControlSurface):
             if self._mx_socket is None:
                 self._mx_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self._mx_socket.sendto(packet.encode('ascii'), ('127.0.0.1', DISPLAY_BRIDGE_PORT))
+        except Exception:
+            pass
+
+    def _mx_send_goodbye(self):
+        """The port 4 bridge keeps this and sends it when Live closes (the script's own last
+        message may come after the bridge has gone): display and LEDs back to the keyboard."""
+        now = time.time()
+        if now - getattr(self, '_mx_goodbye_time', 0) < 5.0:
+            return
+        self._mx_goodbye_time = now
+        if FIRMWARE_UNLOCK:
+            hexes = [u'f0470024020000f7']
+        else:
+            cells = (self._mx_lcd('MPK249MX', 20) + self._mx_lcd('Live closed', 20) +
+                     self._mx_lcd('Switch the keyboard', 20) + self._mx_lcd('off and on to reset', 20))
+            message = bytearray([0xF0, 0x47, 0x00, 0x24, 0x01, 0, len(cells)] + cells + [0xF7])
+            hexes = [binascii.hexlify(bytes(message)).decode('ascii')]
+        try:
+            if self._mx_socket is None:
+                self._mx_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self._mx_socket.sendto((u'MPK249GOODBYE\t' + u'\t'.join(hexes)).encode('ascii'), ('127.0.0.1', DISPLAY_BRIDGE_PORT))
         except Exception:
             pass
 
