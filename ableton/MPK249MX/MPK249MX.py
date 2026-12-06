@@ -2017,16 +2017,24 @@ class MPK249MX(ControlSurface):
             return
         sock = getattr(self, '_mx_kbd_socket', None)
         if sock is None:
-            if getattr(self, '_mx_kbd_socket_failed', False):
+            if time.time() < getattr(self, '_mx_kbd_retry', 0):
                 return
             try:
                 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 sock.bind(('127.0.0.1', self.KBD_ANSWER_PORT))
                 sock.setblocking(False)
             except Exception:
-                self._mx_kbd_socket_failed = True
-                self.log_message('MPK249MX keyboard state: UDP %d busy' % self.KBD_ANSWER_PORT)
+                # Live often starts the script twice: the old instance may still hold the port
+                if not getattr(self, '_mx_kbd_busy_logged', False):
+                    self._mx_kbd_busy_logged = True
+                    self.log_message('MPK249MX keyboard state: UDP %d busy, retrying' % self.KBD_ANSWER_PORT)
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+                self._mx_kbd_retry = time.time() + 2.0
                 return
+            self.log_message('MPK249MX keyboard state: listening on UDP %d' % self.KBD_ANSWER_PORT)
             self._mx_kbd_socket = sock
             self._mx_kbd_global = None
             self._mx_kbd_program = None
@@ -2119,6 +2127,13 @@ class MPK249MX(ControlSurface):
         self._mx_send_udp(u'MPK249TEXT\t%s' % screen)
 
     def disconnect(self):
+        sock = getattr(self, '_mx_kbd_socket', None)
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
+            self._mx_kbd_socket = None
         if DISPLAY_FULL:
             # The keyboard keeps the last picture until it is switched off: say why it froze.
             self._mx_send_lcd(self._mx_lcd('MPK249MX', 20) + self._mx_lcd('Live closed', 20) +
