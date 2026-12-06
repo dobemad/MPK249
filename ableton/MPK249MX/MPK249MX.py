@@ -2138,7 +2138,9 @@ class MPK249MX(ControlSurface):
     @staticmethod
     def _mx_lcd(text, width):
         # The display's font: ASCII 32-125 (no backslash: it shows a yen sign), nothing above 127.
-        text = unicodedata.normalize('NFKD', u'%s' % text)
+        text = u'%s' % text
+        text = text.replace(u'\u266f', u'#').replace(u'\u266d', u'b').replace(u'\u266e', u'')   # Live writes C\u266f, D\u266d
+        text = unicodedata.normalize('NFKD', text)
         out = []
         for ch in text:
             if unicodedata.combining(ch):
