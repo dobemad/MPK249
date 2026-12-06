@@ -183,7 +183,10 @@ class MPK249MX(ControlSurface):
             self._loop_button.add_value_listener(self._mx_on_loop)
             self._length_button = ButtonElement(False, MIDI_CC_TYPE, LENGTH_CHANNEL, LENGTH_CC, name='Record_Length')
             self._length_button.add_value_listener(self._mx_on_length)
-            self._mx_record_bars = 2
+            self._mx_record_bars = 2          # 0 = free length (REC again to stop)
+            self._mx_rec_quant = 'rec_q_sixtenth'   # input quantize while recording ('rec_q_no_q' = off)
+            self._mx_rec_click = True         # metronome on while recording
+            self._mx_clip_quant = ('rec_q_sixtenth', 1.0)   # S2C / menu: grid and amount for an existing clip
             self._mx_recording_slot = None
             self._mx_record_ticks = 0
             self._mx_metronome_was = None
@@ -1832,8 +1835,10 @@ class MPK249MX(ControlSurface):
         if clip is None or not clip.is_midi_clip:
             self._mx_say('Select a MIDI clip to quantize', 'No clip')
             return
-        clip.quantize(Live.Song.RecordingQuantization.rec_q_sixtenth, 1.0)
-        self._mx_say('Quantized %s to 1/16' % clip.name, 'Q 1/16')
+        grid, amount = self._mx_clip_quant
+        clip.quantize(getattr(Live.Song.RecordingQuantization, grid), amount)
+        label = dict(self.QUANT_GRIDS).get(grid, grid)
+        self._mx_say('Quantized %s to %s %d%%' % (clip.name, label, round(amount * 100)), 'Q %s' % label)
 
     def _mx_fn_duplicate(self, value):
         if not value:
@@ -1963,7 +1968,7 @@ class MPK249MX(ControlSurface):
         bars = RECORD_LENGTHS[(RECORD_LENGTHS.index(self._mx_record_bars) + 1) % len(RECORD_LENGTHS)] \
             if self._mx_record_bars in RECORD_LENGTHS else 2
         self._mx_record_bars = bars
-        self._mx_say('Recording length: %d bar%s' % (bars, '' if bars == 1 else 's'), 'Rec %d bar' % bars)
+        self._mx_say('Recording length: %s' % self._mx_bars_label(bars), 'Rec %d bar' % bars)
 
     def _mx_say(self, message, screen):
         self._mx_disp_event = (message, time.time())
@@ -1998,17 +2003,24 @@ class MPK249MX(ControlSurface):
                 song.create_scene(-1)
                 free = len(list(track.clip_slots)) - 1
             slot = track.clip_slots[free]
-            song.midi_recording_quantization = Live.Song.RecordingQuantization.rec_q_sixtenth
-            if self._mx_metronome_was is None:
-                self._mx_metronome_was = song.metronome
-            song.metronome = True
-            beats = self._mx_record_bars * song.signature_numerator * 4.0 / song.signature_denominator
-            slot.fire(record_length=beats)
+            song.midi_recording_quantization = getattr(Live.Song.RecordingQuantization, self._mx_rec_quant)
+            if self._mx_rec_click:
+                if self._mx_metronome_was is None:
+                    self._mx_metronome_was = song.metronome
+                song.metronome = True
+            if self._mx_record_bars:
+                beats = self._mx_record_bars * song.signature_numerator * 4.0 / song.signature_denominator
+                slot.fire(record_length=beats)
+            else:
+                slot.fire()                  # free length: REC again stops and loops
             self._mx_recording_slot = slot
             self._mx_record_ticks = 0
             song.view.selected_scene = song.scenes[free]
-            self._mx_say('Recording %d bar%s on %s' % (self._mx_record_bars, '' if self._mx_record_bars == 1 else 's', track.name),
-                         'REC %d' % self._mx_record_bars)
+            if self._mx_record_bars:
+                self._mx_say('Recording %d bar%s on %s' % (self._mx_record_bars, '' if self._mx_record_bars == 1 else 's', track.name),
+                             'REC %d' % self._mx_record_bars)
+            else:
+                self._mx_say('Recording on %s (REC = stop)' % track.name, 'REC')
         except Exception:
             self.log_message('MPK249MX record: %s' % traceback.format_exc())
 
@@ -2947,8 +2959,56 @@ class MPK249MX(ControlSurface):
         items.append((u'Add effect', 'open', lambda: self._mx_add_open('audio_effects')))
         items.append((u'+New track', 'sub', self._mx_menu_new_track))
         items.append((u'+Scale: %s %s' % (self.NOTE_NAMES[song.root_note % 12], song.scale_name), 'sub', self._mx_menu_scale))
+        items.append((u'+Record: %s' % self._mx_bars_label(self._mx_record_bars), 'sub', self._mx_menu_record))
         items.append((u'+Tempo: %.1f BPM' % song.tempo, 'sub', self._mx_menu_time_items))
         return self._mx_frame(track.name, items, rebuild=self._mx_menu_main)
+
+    QUANT_GRIDS = (('rec_q_no_q', 'Off'), ('rec_q_quarter', '1/4'), ('rec_q_eight', '1/8'),
+                   ('rec_q_eight_triplet', '1/8T'), ('rec_q_sixtenth', '1/16'),
+                   ('rec_q_sixtenth_triplet', '1/16T'), ('rec_q_thirtysecond', '1/32'))
+    REC_BARS = (1, 2, 4, 8, 16, 0)
+
+    @staticmethod
+    def _mx_bars_label(bars):
+        return u'%d bar%s' % (bars, u'' if bars == 1 else u's') if bars else u'Free'
+
+    def _mx_menu_record(self):
+        """Recording (REC / Enter): length, input quantize, click; and quantize the clip afterwards."""
+        grids = [g for g in self.QUANT_GRIDS if hasattr(Live.Song.RecordingQuantization, g[0])]
+        names = dict(grids)
+
+        def set_attr(name, value):
+            return lambda: setattr(self, name, value)
+
+        def quantize_now():
+            self._mx_fn_quantize(127)
+
+        def build():
+            grid, amount = self._mx_clip_quant
+
+            def amount_step(delta):
+                g, a = self._mx_clip_quant
+                self._mx_clip_quant = (g, max(0.05, min(1.0, round(a * 100 + delta * 5) / 100.0)))
+
+            return self._mx_frame(u'Record', [
+                (u'+Length: %s' % self._mx_bars_label(self._mx_record_bars), 'sub', lambda: self._mx_frame(
+                    u'Length', [(self._mx_bars_label(b), 'pick', set_attr('_mx_record_bars', b)) for b in self.REC_BARS],
+                    index=self.REC_BARS.index(self._mx_record_bars) if self._mx_record_bars in self.REC_BARS else 1)),
+                (u'+Rec quantize: %s' % names.get(self._mx_rec_quant, '?'), 'sub', lambda: self._mx_frame(
+                    u'Rec quantize', [(label, 'pick', set_attr('_mx_rec_quant', g)) for g, label in grids],
+                    index=[g for g, l in grids].index(self._mx_rec_quant) if self._mx_rec_quant in names else 0)),
+                (u'Click when rec: %s' % self._mx_on_off(self._mx_rec_click), 'do',
+                 lambda: setattr(self, '_mx_rec_click', not self._mx_rec_click)),
+                (u'Quantize clip now', 'do', quantize_now),
+                (u'+Grid: %s' % names.get(grid, '?'), 'sub', lambda: self._mx_frame(
+                    u'Quantize grid', [(label, 'pick', (lambda g=g: setattr(self, '_mx_clip_quant', (g, self._mx_clip_quant[1]))))
+                                       for g, label in grids if g != 'rec_q_no_q'])),
+                (u'+Amount: %d%%' % round(amount * 100), 'sub', lambda: {
+                    'title': u'Quantize amount', 'index': 0, 'rebuild': None,
+                    'value': (lambda: u'%d%%' % round(self._mx_clip_quant[1] * 100), amount_step)}),
+                (u'Undo', 'do', lambda: self._mx_fn_undo(127)),
+            ], rebuild=build)
+        return build()
 
     def _mx_menu_time_items(self):
         song = self.song()
