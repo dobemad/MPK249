@@ -2183,7 +2183,8 @@ class MPK249MX(ControlSurface):
             index = self._mx_chain_index
             title = u'DEVICE %d/%d' % (index + 1, len(names))
             # keys: left = leave, Enter/S8 = swap the device or add an effect
-            keys = [127, 32, 32] + self._mx_lcd(u'Swap' if self._mx_chain[index][0] == 'device' else u'Add', 5)
+            keys = [32, 32, 32] + self._mx_lcd(u'Swap' if self._mx_chain[index][0] == 'device' else u'Add', 5)
+            back = False
         elif self._mx_nav in ('swap', 'add') and self._mx_dev_levels:
             items, index = self._mx_dev_levels[-1]
             names = []
@@ -2203,15 +2204,18 @@ class MPK249MX(ControlSurface):
                 parent_items, parent_index = self._mx_dev_levels[-2]
                 parent = parent_items[parent_index]
                 title = parent[1] if isinstance(parent, tuple) else self._mx_base_name(parent.name)
+                back = True      # left arrow = back to this parent folder
             else:
                 title = u'%s %d/%d' % (label, index + 1, len(names))
+                back = False     # top level: left arrow closes
             # keys for the item under the cursor: left = back, right = open, Enter = load
             can_open, can_load = self._mx_nav_item_kind()
-            keys = [127, 32] + ([126] if can_open else [32]) + self._mx_lcd(u' Open' if can_open else (u' Load' if can_load else u''), 5)
+            keys = [32, 32] + ([126] if can_open else [32]) + self._mx_lcd(u' Open' if can_open else (u' Load' if can_load else u''), 5)
         else:
             return None
         # current name on two lines (39 characters, never cut short), the next one below
-        line1 = self._mx_lcd(title, 12) + keys[:8]
+        # "<Parent" = there is a folder above, left arrow goes back to it
+        line1 = ([127] + self._mx_lcd(title, 11) if back else self._mx_lcd(title, 12)) + keys[:8]
         name = names[index] if 0 <= index < len(names) else u''
         def other(i):
             return [32] + self._mx_lcd(names[i], 19) if 0 <= i < len(names) else [32] * 20
