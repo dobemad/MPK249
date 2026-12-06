@@ -421,18 +421,31 @@ class MPK249MX(ControlSurface):
         return nearest(((0, 1), (20, 2), (38, 3), (58, 4), (120, 5), (150, 6), (180, 7), (205, 8),
                         (235, 9), (275, 10), (320, 11), (340, 12), (360, 1)))
 
+    PAD_PLAYING, PAD_RECORDING = 5, 1   # green, red
+    GRID_BLINK_TICKS = 4                # a starting clip blinks every 0.4 s
+
     def _mx_grid_colours(self, grid):
-        """(off, on) colours of a Clips bank: the clip colours; playing or starting clips blink."""
-        blink_on = (self._mx_grid_tick // 3) % 2 == 0
+        """(off, on) colours of a Clips bank, steady so the keyboard gets few messages:
+        a stopped clip shows its colour, a playing one green, a recording one red; only a clip
+        about to start or stop blinks (each blink is a colour write through port 4)."""
+        blink_on = (self._mx_grid_tick // self.GRID_BLINK_TICKS) % 2 == 0
         off, on = [], []
         for pad in range(16):
             slot = self._mx_grid_slot(pad, grid)
             if slot is None or not slot.has_clip:
                 off.append(self.PAD_OFF); on.append(self.PAD_GREY)
                 continue
-            colour = self._mx_pad_colour(slot.clip.color)
-            active = slot.clip.is_playing or slot.clip.is_triggered
-            off.append(colour if (blink_on or not active) else self.PAD_OFF)
+            clip = slot.clip
+            colour = self._mx_pad_colour(clip.color)
+            if clip.is_recording:
+                shown = self.PAD_RECORDING
+            elif clip.is_triggered:
+                shown = (self.PAD_PLAYING if not clip.is_playing else colour) if blink_on else self.PAD_OFF
+            elif clip.is_playing:
+                shown = self.PAD_PLAYING
+            else:
+                shown = colour
+            off.append(shown)
             on.append(colour)
         return (tuple(off), tuple(on))
 

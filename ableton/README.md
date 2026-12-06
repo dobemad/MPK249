@@ -53,7 +53,7 @@ translating the pads' notes inside Live, as Push does, so changing role or scale
 - **Chords**: pads 1-7 triads, 9-15 sevenths, 8 and 16 the root chord, for the *MPK249 Scala e
   Accordi* rack.
 - **Clips 4x4**: the clips of 4 tracks x 4 scenes from the selected track and scene (move with the
-  arrows one step at a time, or with knob C7 by 4 scenes on a track without a Drum Rack), in their colours; playing clips blink. A second Clips bank shows the next 4 tracks.
+  arrows one step at a time, or with knob C7 by 4 scenes on a track without a Drum Rack), in their colours; a playing clip is green, a recording one red, one about to start or stop blinks. A second Clips bank shows the next 4 tracks.
 - **Scale written by the plugin** and **Preset notes**: the script leaves the bank alone.
 
 Keep preset 25 (LiveSuit) on the keyboard: the script expects its pad notes.
