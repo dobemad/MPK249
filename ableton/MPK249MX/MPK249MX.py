@@ -2511,7 +2511,7 @@ class MPK249MX(ControlSurface):
                 self._mx_disp_released = True       # Edit / Global: let the keyboard draw its menu
                 self._mx_release_display(press_preset=False)
                 return
-            if menu:
+            if menu or time.time() < getattr(self, '_mx_disp_hold_until', 0):
                 return
             if getattr(self, '_mx_disp_released', False):
                 self._mx_disp_released = False      # back home: take the display again
@@ -2574,6 +2574,16 @@ class MPK249MX(ControlSurface):
         if press_preset:
             self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x08, 0x00, 0x02, 0x00, 0x01, 0xF7])
             self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x08, 0x00, 0x02, 0x00, 0x00, 0xF7])
+
+    def _mx_keyboard_press(self, ident):
+        """Give the display back and press a panel button for real (SysEx 08): the keyboard
+        then opens its own page (Store, Factory...). The script waits for that page to show."""
+        self._mx_disp_released = True
+        self._mx_disp_hold_until = time.time() + 1.5     # until the RAM read sees the new page
+        self._mx_release_display(press_preset=False)
+        self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x08, 0x00, 0x02, ident, 0x01, 0xF7])
+        self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x08, 0x00, 0x02, ident, 0x00, 0xF7])
+        self.log_message('MPK249MX panel: arrow %d given to the keyboard' % ident)
 
     def _mx_send_lcd(self, cells):
         message = bytearray([0xF0, 0x47, 0x00, 0x24, 0x01, (len(cells) >> 7) & 0x7F, len(cells) & 0x7F] + cells + [0xF7])
@@ -2730,6 +2740,9 @@ class MPK249MX(ControlSurface):
                 if self._mx_nav:
                     self._mx_nav_end(None)                # the K8C chain cursor gives way to the menu
                 self._mx_menu_open_main()
+            elif key in ('left', 'right') and FIRMWARE_UNLOCK and not self._mx_nav:
+                # at rest the arrows keep their own job: left = Factory settings, right = Store preset
+                self._mx_keyboard_press(4 if key == 'left' else 5)
             return
         if key in ('up', 'down'):
             self._mx_menu_turn(-1 if key == 'up' else 1)
