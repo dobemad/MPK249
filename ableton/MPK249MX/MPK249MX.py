@@ -928,7 +928,9 @@ class MPK249MX(ControlSurface):
         track = self.song().view.selected_track
         rack = self._mx_drum_rack(track) if track is not None else None
         if rack is None:
-            self._mx_grid_page_step(steps)   # no drums here: the knob moves the clip grid instead
+            # No drums here: the knob moves the clip grid, if a pad bank shows it.
+            if self.ROLE_CLIPS in self._mx_roles:
+                self._mx_grid_page_step(steps)
             return
         view = rack.view
         view.drum_pads_scroll_position = self._mx_drum_page_step(view.drum_pads_scroll_position, steps)
