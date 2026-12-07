@@ -70,6 +70,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
+SCRIPT_VERSION = u'0.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on Claudio's keyboard (6 Dec 2026)
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
@@ -113,6 +114,7 @@ class MPK249MX(ControlSurface):
     def __init__(self, *a, **k):
         super(MPK249MX, self).__init__(*a, **k)
         self.show_message("----------= MPK249 HYBRID (Refactored + Nav) + LAYOUT FOLLOW LOADING =----------")
+        self.log_message('MPK249MX: MPK Reborn script v%s' % SCRIPT_VERSION)
         
         self._is_arrangement_view_active = False
 
@@ -2507,7 +2509,7 @@ class MPK249MX(ControlSurface):
     SPLASH_LOGO = (u'#   # ### # #       ',   # big MPK in full blocks (#), the rest is text, 4 x 20
                    u'## ## # # ##  REBORN',
                    u'# # # ### ##  ======',
-                   u'#   # #   # #       ')
+                   u'#   # #   # #  v%s')   # %s = SCRIPT_VERSION
     BLOCK = 16   # SysEx 01 turns 0x10 into the LCD's full block
 
     def _mx_splash(self):
@@ -2524,7 +2526,11 @@ class MPK249MX(ControlSurface):
         if t >= cls.SPLASH_SECONDS:
             return None
         b, space = cls.BLOCK, 32
-        logo = [b if ch == u'#' else cls._mx_lcd(ch, 1)[0] for row in cls.SPLASH_LOGO for ch in (row + u' ' * 20)[:20]]
+        rows = [row % SCRIPT_VERSION if u'%s' in row else row for row in cls.SPLASH_LOGO]
+        logo = [b if ch == u'#' else cls._mx_lcd(ch, 1)[0] for row in rows for ch in (row + u' ' * 20)[:20]]
+        text = (u' v%s ' % SCRIPT_VERSION)[:10]
+        version = cls._mx_lcd(text, len(text))
+        bottom_frame = [b] * (19 - len(version)) + version + [b]
         title = [b] + cls._mx_lcd(cls.SPLASH_TITLE[:18].center(18), 18) + [b]
         sub = [b, 126] + cls._mx_lcd(cls.SPLASH_SUBTITLE[:14].center(16), 16) + [127, b]
         if t < 0.6:                                    # blocks sweep in from the left
@@ -2540,12 +2546,12 @@ class MPK249MX(ControlSurface):
         if t < 3.8:                                    # name in its frame: first it runs, then it stands
             step = int((t - 2.6) * 5) if t < 3.2 else 0
             if t >= 3.2:
-                return [b] * 20 + title + sub + [b] * 20
+                return [b] * 20 + title + sub + bottom_frame
             top = [b if (i - step) % 4 < 2 else space for i in range(20)]
             bottom = [b if (i + step) % 4 < 2 else space for i in range(20)]
             return top + title + sub + bottom
         n = int((t - 3.8) / 0.6 * 20) + 1              # and away, to the right
-        frame = [b] * 20 + title + sub + [b] * 20
+        frame = [b] * 20 + title + sub + bottom_frame
         return sum(([space] * n + frame[r * 20 + n:r * 20 + 20] for r in range(4)), [])
 
     def _mx_draw_display(self):
