@@ -30,6 +30,7 @@ The MPK225 and MPK261 use the same preset format and should work too, but they a
 - [Running from source, tests and builds](#running-from-source-tests-and-builds)
 - [Command-line scripts](#command-line-scripts)
 - [Credits, trademarks](#credits-and-trademarks)
+- [License](#license)
 
 ## Download
 
@@ -251,4 +252,14 @@ These projects and notes made this editor possible:
 - https://github.com/hypercube-software/Audio-Workshops (protocol notes and memory map of the MPK261: stored-preset request, global settings, identity reply)
 - https://cdn.inmusicbrands.com/akai/attachments/MPK249/MPK2_Series_Bitwig_Scripts_v1.0.8.zip
 
-This is an independent community project, not affiliated with or endorsed by Akai Professional or inMusic. Akai, MPK and MPK249 are trademarks of inMusic Brands; Ableton and Live are trademarks of Ableton AG. The names are used only to say what the software works with. The SysEx commands were found by testing a keyboard we own, for interoperability; no Akai firmware or software is included, and the app draws the keyboard as vector graphics, without Akai photos or logos.
+This is an independent community project, not affiliated with or endorsed by Akai Professional or inMusic. Akai, MPK and MPK249 are trademarks of inMusic Brands; Ableton and Live are trademarks of Ableton AG; VST® is a registered trademark of Steinberg Media Technologies GmbH; Audio Units is a trademark of Apple Inc. The names are used only to say what the software works with. The SysEx commands were found by testing a keyboard we own, for interoperability; no Akai firmware or software is included, and the app draws the keyboard as vector graphics, without Akai photos or logos.
+
+## License
+
+This project is released under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)).
+
+- The MPK249 Layouts plugin is built with [JUCE](https://juce.com), used under its open-source AGPLv3 option.
+- The VST 3 SDK (Steinberg Media Technologies GmbH), included through JUCE, is released under the MIT License since version 3.8.
+- The Windows and macOS builds of the app bundle Python and some open-source libraries (python-rtmidi, CustomTkinter, Pillow and others), each under its own license.
+
+The full list, with versions and licenses, is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
