@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "AbletonScript.h"
+#include "AbletonPort4.h"
 
 namespace
 {
@@ -20,7 +21,7 @@ Layouts - the list. Number N is the layout that goes on the keyboard when the La
   Send to keyboard (or double-click a row): sends that layout now and sets the Layout parameter to it.
   Send the layout when the project opens: the project brings its keyboard back.
   Program Change / CC (AU and Standalone only; the VST3 receives neither): select a layout from MIDI messages.
-Edit - the preset editor. Pick a layout, click a control on the drawing, change its fields below it. A-D (pads) and A-C (knobs, faders, switches) change bank. Click the keys for the keyboard's own MIDI channel and octave: every live layout sends them too, so each track can play the keys on its own channel. With "Keyboard follows the edits" each change goes to the keyboard at once (only the changed byte, so it is instant). New layout: start from a template (Ableton + MPK249MX = your LiveSuit, or Generic, a plain MIDI CC layout) or copy the current one. Save as .syx: a file you can load in the editor app or send to a keyboard slot. Stored presets can't be edited here: the plugin has no copy of them.
+Edit - the preset editor. Pick a layout, click a control on the drawing, change its fields below it. "Show what each control does in Live" writes on the drawing the job each knob, fader and switch has with the MPK249MX script (from the CC and channel it sends: give a control another one's CC and it takes over that job); with no layout the drawing shows LiveSuit (preset 25). A-D (pads) and A-C (knobs, faders, switches) change bank. Click the keys for the keyboard's own MIDI channel and octave: every live layout sends them too, so each track can play the keys on its own channel. With "Keyboard follows the edits" each change goes to the keyboard at once (only the changed byte, so it is instant). New layout: start from a template (Ableton + MPK249MX = your LiveSuit, or Generic, a plain MIDI CC layout) or copy the current one. Save as .syx: a file you can load in the editor app or send to a keyboard slot. Save preset: saves the layout on the keyboard as one of its 30 presets, for good (asks first; 25 is the LiveSuit the Ableton script needs). Stored presets can't be edited here: the plugin has no copy of them.
 Pad scales - root, scale or mode (major, minor, dorian, phrygian, lydian, mixolydian, locrian, pentatonics, blues, chromatic), lowest octave, bank and colours. "Add the scale to every layout sent" folds the scale into each live layout. The keys can't be remapped by a preset: for them use the DAW's scale tool (Live: Scale MIDI effect).
 
 PARAMETERS (seen by the DAW)
@@ -63,6 +64,7 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
     setup (scaleLabel, "Scale:", scale);
     setup (octaveLabel, "Lowest octave:", octave);
     setup (bankLabel, "Pads:", bank);
+    setup (chordLabel, "Chord pads:", chords);
     setup (rootColLabel, "Root colour:", rootCol);
     setup (scaleColLabel, "Other notes:", scaleCol);
     setup (onColLabel, "When hit:", onCol);
@@ -71,12 +73,21 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
     for (int o = -1; o <= 8; ++o) octave.addItem ("C" + juce::String (o) + "  (note " + juce::String (12 * (o + 1)) + ")", o + 2);
     const char* banks[] = { "Bank A", "Bank B", "Bank C", "Bank D", "All banks (A to D, going up)" };
     for (int b = 0; b < 5; ++b) bank.addItem (banks[b], b + 1);
+    chords.addItem ("Off", 1);
+    for (int b = 0; b < 4; ++b) chords.addItem (juce::String ("Bank ") + (char) ('A' + b) + "  (1-7 triads, 9-15 sevenths)", b + 2);
     for (auto* box : { &rootCol, &scaleCol, &onCol })
         for (int c = 0; c < 17; ++c) box->addItem (mpk::kPadColours[c], c + 1);
     root.setSelectedId (ps.root + 1, juce::dontSendNotification);
     scale.setSelectedId (ps.scale + 1, juce::dontSendNotification);
     octave.setSelectedId (ps.octave + 2, juce::dontSendNotification);
     bank.setSelectedId (ps.bank + 1, juce::dontSendNotification);
+    chords.setSelectedId (ps.chordBank + 2, juce::dontSendNotification);
+    followLive.setToggleState (proc.followLiveScale.load(), juce::dontSendNotification);
+    followLive.onClick = [this] { proc.followLiveScale = followLive.getToggleState(); refreshLive(); repaint(); };
+    liveInfo.setColour (juce::Label::textColourId, textDim);
+    liveInfo.setFont (juce::FontOptions (12.5f));
+    addAndMakeVisible (followLive);
+    addAndMakeVisible (liveInfo);
     rootCol.setSelectedId (ps.rootColour + 1, juce::dontSendNotification);
     scaleCol.setSelectedId (ps.scaleColour + 1, juce::dontSendNotification);
     onCol.setSelectedId (ps.onColour + 1, juce::dontSendNotification);
@@ -85,15 +96,60 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
     colours.onClick = [this] { store(); };
     afterLayout.onClick = [this] { proc.scaleAfterLayout = afterLayout.getToggleState(); };
     send.onClick = [this] { proc.sendPadScale(); };
+    // Drum pads with plain notes 36-51 (C1-D#2 in Live): the 16 pads of a Drum Rack in any DAW,
+    // without the MPK249MX script's pad translation. Then Send.
+    drumPads.setTooltip ("Bank A, chromatic from note 36: pad 1 = note 36 ... pad 16 = note 51, like a Drum Rack. Press Send after.");
+    drumPads.onClick = [this] {
+        followLive.setToggleState (false, juce::dontSendNotification);
+        proc.followLiveScale = false;
+        root.setSelectedId (1, juce::dontSendNotification);
+        for (size_t i = 0; i < mpk::scales().size(); ++i)
+            if (juce::String (mpk::scales()[i].name) == "Chromatic") scale.setSelectedId ((int) i + 1, juce::dontSendNotification);
+        octave.setSelectedId (2 + 2, juce::dontSendNotification);   // octave 2 = note 36
+        bank.setSelectedId (1, juce::dontSendNotification);
+        chords.setSelectedId (1, juce::dontSendNotification);
+        store();
+        refreshLive();
+    };
     send.setColour (juce::TextButton::buttonColourId, accent);
     keysNote.setText ("Only the pads: the keyboard does not let presets remap its keys. For the keys use your DAW's "
-                      "scale tool (in Live: the Scale MIDI effect). The scale is written into the active preset's RAM: "
-                      "instant, not saved on the keyboard.", juce::dontSendNotification);
+                      "scale tool (in Live: the Scale MIDI effect with Use Current Scale). Chord pads need a rack in Live "
+                      "(see the plugin README). Written into the active preset's RAM: instant, not saved on the keyboard.",
+                      juce::dontSendNotification);
     keysNote.setColour (juce::Label::textColourId, textDim);
     keysNote.setFont (juce::FontOptions (12.5f));
     keysNote.setJustificationType (juce::Justification::topLeft);
-    for (auto* c : std::initializer_list<juce::Component*> { &colours, &afterLayout, &send, &keysNote })
+    for (auto* c : std::initializer_list<juce::Component*> { &colours, &afterLayout, &send, &drumPads, &keysNote })
         addAndMakeVisible (c);
+    refreshLive();
+    startTimer (500);
+}
+
+void ScalePanel::refreshLive()
+{
+    int r = 0;
+    std::vector<int> steps;
+    juce::String name;
+    const bool known = MPKLayoutsProcessor::getLiveScale (r, steps, name);
+    const bool follow = followLive.getToggleState();
+    root.setEnabled (! (follow && known));
+    scale.setEnabled (! (follow && known));
+    shownLive = known ? juce::String (mpk::kNoteNames[r]) + " " + name : juce::String();
+    shownBlocked = proc.scaleBlockedOnBankA();
+    liveInfo.setText (shownBlocked ? juce::String ("In Live the MPK249MX script plays the pads: bank A Drum Rack, B scale, C chords (knobs C5 / C6).")
+                      : ! follow ? juce::String ("Root and scale chosen here.")
+                      : known ? "Live's scale: " + shownLive + " (change it in Live or with knobs C5 / C6)"
+                              : juce::String ("Waiting for Live's scale from the MPK249MX script..."),
+                      juce::dontSendNotification);
+}
+
+void ScalePanel::timerCallback()
+{
+    int r = 0;
+    std::vector<int> steps;
+    juce::String name;
+    const auto now = MPKLayoutsProcessor::getLiveScale (r, steps, name) ? juce::String (mpk::kNoteNames[r]) + " " + name : juce::String();
+    if (now != shownLive || proc.scaleBlockedOnBankA() != shownBlocked) { refreshLive(); repaint(); }
 }
 
 void ScalePanel::store()
@@ -103,6 +159,8 @@ void ScalePanel::store()
     p.scale = scale.getSelectedId() - 1;
     p.octave = octave.getSelectedId() - 2;
     p.bank = bank.getSelectedId() - 1;
+    p.chordBank = chords.getSelectedId() - 2;
+    p.chordColour = proc.getPadScale().chordColour;
     p.colours = colours.getToggleState();
     p.rootColour = rootCol.getSelectedId() - 1;
     p.scaleColour = scaleCol.getSelectedId() - 1;
@@ -123,9 +181,10 @@ static juce::Colour padColour (int code)
 void ScalePanel::paint (juce::Graphics& g)
 {
     // Preview: the 16 pads of the chosen bank (bank A when all banks), pad 1 bottom left.
-    const auto p = proc.getPadScale();
+    const auto p = proc.effectivePadScale();
     const int bankIndex = p.bank >= 4 ? 0 : p.bank;
-    const auto notes = mpk::scaleNotes (p.root, p.scale, p.octave, p.bank >= 4 ? 64 : 16);
+    const auto notes = p.steps.empty() ? mpk::scaleNotes (p.root, p.scale, p.octave, p.bank >= 4 ? 64 : 16)
+                                       : mpk::scaleNotes (p.root, p.steps, p.octave, p.bank >= 4 ? 64 : 16);
     g.setColour (textDim);
     g.setFont (juce::FontOptions (12.5f));
     g.drawText ("Preview: bank " + juce::String::charToString ((juce::juce_wchar) ('A' + bankIndex)),
@@ -153,8 +212,12 @@ void ScalePanel::resized()
     r.removeFromBottom (6);
     auto right = r.removeFromRight (juce::jmin (260, r.getWidth() / 2));
     right.removeFromTop (22);
-    const int side = juce::jmin (right.getWidth(), right.getHeight());
+    // The button sits under the preview, so it keeps its size however small the window is.
+    const int side = juce::jmax (0, juce::jmin (right.getWidth(), right.getHeight() - 76));
     preview = right.withSizeKeepingCentre (side, side).withY (right.getY());
+    const int buttonWidth = juce::jmin (right.getWidth(), juce::jmax (side, 180));
+    send.setBounds (juce::Rectangle<int> (side >= buttonWidth ? preview.getX() : right.getX(), preview.getBottom() + 12, buttonWidth, 32));
+    drumPads.setBounds (send.getBounds().translated (0, 38).withHeight (26));
     r.removeFromRight (16);
     auto line = [&r] (juce::Label& l, juce::Component& c) {
         auto row = r.removeFromTop (28);
@@ -166,14 +229,16 @@ void ScalePanel::resized()
     line (scaleLabel, scale);
     line (octaveLabel, octave);
     line (bankLabel, bank);
+    line (chordLabel, chords);
+    followLive.setBounds (r.removeFromTop (24));
+    liveInfo.setBounds (r.removeFromTop (20));
+    r.removeFromTop (4);
     colours.setBounds (r.removeFromTop (26));
     r.removeFromTop (4);
     line (rootColLabel, rootCol);
     line (scaleColLabel, scaleCol);
     line (onColLabel, onCol);
     afterLayout.setBounds (r.removeFromTop (26));
-    r.removeFromTop (8);
-    send.setBounds (r.removeFromTop (32).removeFromLeft (200));
 }
 
 // --- Arpeggiator ----------------------------------------------------------------
@@ -233,8 +298,10 @@ ArpPanel::ArpPanel (MPKLayoutsProcessor& p) : proc (p), arp (p.getArp())
 void ArpPanel::timerCallback()
 {
     const int bpm = proc.hostBpm.load();
+    // The keyboard's clock is Internal while this is on: the DAW's MIDI clock (Clock External) is ignored.
     tempoInfo.setText (! proc.tempoFollowsHost.load() ? juce::String()
-                       : bpm > 0 ? "Keyboard tempo: " + juce::String (bpm) + " BPM (from the DAW)"
+                       : MPKLayoutsProcessor::scriptActive() ? juce::String ("Warning: in Live the keyboard follows Live's MIDI clock (Clock External). Switch this off.")
+                       : bpm > 0 ? "Keyboard tempo: " + juce::String (bpm) + " BPM (clock Internal: the DAW's MIDI clock is ignored)"
                                  : "Waiting for the DAW's tempo (the standalone app has none)", juce::dontSendNotification);
 }
 
@@ -328,11 +395,149 @@ void ArpPanel::resized()
     note.setBounds (rest);
 }
 
+// --- Tracks (master) ------------------------------------------------------------
+TracksPanel::TracksPanel (MPKLayoutsProcessor& p) : proc (p)
+{
+    master.setToggleState (proc.masterMode.load(), juce::dontSendNotification);
+    master.onClick = [this] { proc.masterMode = master.getToggleState(); shown = {}; shownRows = {}; };
+    defaultLabel.setText ("Other tracks:", juce::dontSendNotification);
+    selected.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+    tableHead.setText ("Tracks of the set (from the MPK249MX script): choose the layout of each one", juce::dontSendNotification);
+    tableHead.setColour (juce::Label::textColourId, textDim);
+    defaultBox.onChange = [this] { proc.masterDefault = juce::jmax (0, defaultBox.getSelectedId() - 1); };
+    viewport.setViewedComponent (&rowsHolder, false);
+    viewport.setScrollBarsShown (true, false);
+    note.setText ("Put one MPK249 Layouts with all your layouts on any track and switch Master on, then choose a layout "
+                  "for each track below: selecting that track in Live sends its layout. The link stays with the track "
+                  "when you rename or move it (saved in the Live Set), and a duplicated track keeps it. A track with its "
+                  "own MPK249 Layouts sends its own layout.",
+                  juce::dontSendNotification);
+    note.setColour (juce::Label::textColourId, textDim);
+    note.setFont (juce::FontOptions (12.5f));
+    note.setJustificationType (juce::Justification::topLeft);
+    for (auto* c : std::initializer_list<juce::Component*> { &master, &selected, &tableHead, &viewport, &defaultLabel, &defaultBox, &note })
+        addAndMakeVisible (c);
+    refresh();
+    startTimer (300);
+}
+
+void TracksPanel::refresh()
+{
+    const auto list = proc.getLayouts();
+    defaultBox.clear (juce::dontSendNotification);
+    defaultBox.addItem ("Leave the keyboard as it is", 1);
+    for (int i = 0; i < list.size(); ++i)
+        defaultBox.addItem ("Layout " + juce::String (i + 1) + "  " + list[i].label, i + 2);
+    defaultBox.setSelectedId (proc.masterDefault.load() <= list.size() ? proc.masterDefault.load() + 1 : 1, juce::dontSendNotification);
+    shown = {};
+    shownRows = {};
+}
+
+void TracksPanel::rebuildRows()
+{
+    const auto tracks = MPKLayoutsProcessor::getTrackList();
+    const auto layoutList = proc.getLayouts();
+    mpk::SelectedTrack sel;
+    const bool known = MPKLayoutsProcessor::getSelectedTrack (sel);
+    const juce::String selectedId (juce::CharPointer_UTF8 (sel.id.c_str()));
+    const bool on = master.getToggleState();
+    rows.clear();
+    rowsHolder.removeAllChildren();
+    for (const auto& t : tracks)
+    {
+        auto* row = rows.add (new Row());
+        row->id = juce::String (juce::CharPointer_UTF8 (t.id.c_str()));
+        row->trackName = juce::String (juce::CharPointer_UTF8 (t.name.c_str()));
+        const bool isSelected = known && row->id == selectedId;
+        row->name.setText (row->trackName, juce::dontSendNotification);
+        row->name.setFont (juce::FontOptions (14.0f, isSelected ? juce::Font::bold : juce::Font::plain));
+        if (isSelected) row->name.setColour (juce::Label::textColourId, accent.brighter (0.6f));
+        if (t.own)
+        {
+            row->layout.addItem ("Has its own MPK249 Layouts", 1);
+            row->layout.setSelectedId (1, juce::dontSendNotification);
+            row->layout.setEnabled (false);
+        }
+        else
+        {
+            row->layout.addItem ("No link (other tracks)", 1);
+            for (int i = 0; i < layoutList.size(); ++i)
+                row->layout.addItem (juce::String (i + 1) + "  " + layoutList[i].label, i + 2);
+            row->layout.setSelectedId (proc.linkedLayout (row->id) + 1, juce::dontSendNotification);
+            row->layout.setEnabled (on && row->id.isNotEmpty());
+            row->layout.onChange = [this, row] { proc.linkTrack (row->id, row->trackName, row->layout.getSelectedId() - 1); shownRows = {}; };
+        }
+        rowsHolder.addAndMakeVisible (row->name);
+        rowsHolder.addAndMakeVisible (row->layout);
+    }
+    resized();
+}
+
+void TracksPanel::timerCallback()
+{
+    mpk::SelectedTrack t;
+    const bool known = MPKLayoutsProcessor::getSelectedTrack (t);
+    const juce::String id (juce::CharPointer_UTF8 (t.id.c_str())), name (juce::CharPointer_UTF8 (t.name.c_str()));
+    const auto layoutList = proc.getLayouts();
+    const int linked = known ? proc.linkedLayout (id) : 0;
+    const juce::String text = ! known ? juce::String ("Selected track: waiting for the MPK249MX script...")
+                                      : "Selected track: " + name
+                                            + (t.own ? juce::String ("  (has its own MPK249 Layouts)")
+                                               : linked > 0 && linked <= layoutList.size() ? "  ->  layout " + juce::String (linked) + " " + layoutList[linked - 1].label
+                                                                                           : juce::String ("  (no link)"));
+    if (text != shown) { shown = text; selected.setText (text, juce::dontSendNotification); }
+    // Rebuild the table when the tracks, their links or the layouts change (not while a menu is open).
+    juce::String key = (master.getToggleState() ? "1|" : "0|") + id + "|";
+    for (const auto& tr : MPKLayoutsProcessor::getTrackList())
+    {
+        const juce::String tid (juce::CharPointer_UTF8 (tr.id.c_str()));
+        key << tid << "/" << juce::String (juce::CharPointer_UTF8 (tr.name.c_str())) << "/" << (tr.own ? 1 : 0) << "/" << proc.linkedLayout (tid) << ";";
+    }
+    for (const auto& l : layoutList) key << l.label << ";";
+    for (auto* row : rows)
+        if (row->layout.isPopupActive()) return;   // not while a menu is open
+    if (key == shownRows) return;
+    shownRows = key;
+    rebuildRows();
+}
+
+void TracksPanel::resized()
+{
+    auto r = getLocalBounds();
+    master.setBounds (r.removeFromTop (26));
+    r.removeFromTop (8);
+    selected.setBounds (r.removeFromTop (26));
+    r.removeFromTop (6);
+    auto row = r.removeFromTop (28);
+    defaultLabel.setBounds (row.removeFromLeft (110));
+    defaultBox.setBounds (row);
+    r.removeFromTop (8);
+    note.setBounds (r.removeFromBottom (54));
+    r.removeFromBottom (6);
+    tableHead.setBounds (r.removeFromTop (22));
+    viewport.setBounds (r);
+    const int w = juce::jmax (200, viewport.getWidth() - viewport.getScrollBarThickness());
+    rowsHolder.setSize (w, rows.size() * 30);
+    for (int i = 0; i < rows.size(); ++i)
+    {
+        auto line = juce::Rectangle<int> (0, i * 30, w, 28);
+        rows[i]->name.setBounds (line.removeFromLeft (w * 2 / 5));
+        rows[i]->layout.setBounds (line.reduced (4, 0));
+    }
+}
+
 // --- Editor ---------------------------------------------------------------------
-MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), arpPanel (p), editPanel (p)
+MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), tracksPanel (p), padsPanel (p), coloursPanel (p), arpPanel (p), editPanel (p)
 {
     title.setText ("MPK249 Layouts", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+   #ifndef MPK_BUILD
+    #define MPK_BUILD "dev"
+   #endif
+    buildLabel.setText (juce::String ("build ") + MPK_BUILD, juce::dontSendNotification);
+    buildLabel.setColour (juce::Label::textColourId, textDim);
+    buildLabel.setFont (juce::FontOptions (11.0f));
+    buildLabel.setJustificationType (juce::Justification::bottomLeft);
     help.setText ("Layout N goes on the keyboard when the Layout parameter is N (automation, clip envelope), "
                   "or on Program Change N. Live layouts are written into the active preset's RAM: instant, not saved.",
                   juce::dontSendNotification);
@@ -344,7 +549,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     displayLabel.setText ("Screen (8):", juce::dontSendNotification);
     status.setColour (juce::Label::textColourId, textDim);
 
-    for (auto* c : std::initializer_list<juce::Component*> { &title, &help, &portLabel, &portBox, &refreshPorts, &list, &addFile,
+    for (auto* c : std::initializer_list<juce::Component*> { &title, &buildLabel, &help, &portLabel, &portBox, &refreshPorts, &list, &addFile,
                                                              &addSlot, &remove, &up, &down, &tryButton, &editable, &labelLabel, &labelEdit,
                                                              &displayLabel, &displayEdit, &pcToggle, &channelBox, &ccBox,
                                                              &loadToggle, &paramToggle, &installScript, &status })
@@ -355,7 +560,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
     }
-    for (auto* t : { &editTab, &arpTab, &helpTab })
+    for (auto* t : { &editTab, &arpTab, &helpTab, &tracksTab, &padsTab, &coloursTab })
     {
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
@@ -365,7 +570,13 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     scalesTab.onClick = [this] { showTab (1); };
     helpTab.onClick = [this] { showTab (3); };
     arpTab.onClick = [this] { showTab (4); };
+    tracksTab.onClick = [this] { tracksPanel.refresh(); showTab (5); };
+    padsTab.onClick = [this] { padsPanel.refresh(); showTab (6); };
+    coloursTab.onClick = [this] { coloursPanel.refresh(); showTab (7); };
+    addChildComponent (padsPanel);
+    addChildComponent (coloursPanel);
     addChildComponent (scalePanel);
+    addChildComponent (tracksPanel);
     addChildComponent (arpPanel);
     addChildComponent (editPanel);
     addChildComponent (helpText);
@@ -433,6 +644,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         if (safe == nullptr) return;
         safe->refresh();
         safe->editPanel.reload();
+        safe->tracksPanel.refresh();
     };
     // The VST3 gets no Program Change or CC (see CMakeLists.txt): use the Layout parameter there.
     midiOptions = p.wrapperType != juce::AudioProcessor::wrapperType_VST3 && p.acceptsMidi();
@@ -441,7 +653,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     showTab (0);
     setResizable (true, true);
     setResizeLimits (720, 480, 1800, 1400);
-    setSize (1000, 620);
+    setSize (1000, 680);
     startTimerHz (5);
 }
 
@@ -461,12 +673,18 @@ void MPKLayoutsEditor::showTab (int t)
     editPanel.setVisible (t == 2);
     helpText.setVisible (t == 3);
     arpPanel.setVisible (t == 4);
+    tracksPanel.setVisible (t == 5);
+    padsPanel.setVisible (t == 6);
+    coloursPanel.setVisible (t == 7);
+    coloursTab.setColour (juce::TextButton::buttonColourId, t == 7 ? accent : panel);
+    padsTab.setColour (juce::TextButton::buttonColourId, t == 6 ? accent : panel);
     if (t == 0) refresh();
     layoutsTab.setColour (juce::TextButton::buttonColourId, t == 0 ? accent : panel);
     scalesTab.setColour (juce::TextButton::buttonColourId, t == 1 ? accent : panel);
     editTab.setColour (juce::TextButton::buttonColourId, t == 2 ? accent : panel);
     helpTab.setColour (juce::TextButton::buttonColourId, t == 3 ? accent : panel);
     arpTab.setColour (juce::TextButton::buttonColourId, t == 4 ? accent : panel);
+    tracksTab.setColour (juce::TextButton::buttonColourId, t == 5 ? accent : panel);
 }
 
 void MPKLayoutsEditor::fillPorts()
@@ -606,12 +824,19 @@ void MPKLayoutsEditor::resized()
     top.removeFromRight (6);
     arpTab.setBounds (top.removeFromRight (60));
     top.removeFromRight (6);
+    tracksTab.setBounds (top.removeFromRight (70));
+    top.removeFromRight (6);
+    coloursTab.setBounds (top.removeFromRight (70));
+    top.removeFromRight (6);
+    padsTab.setBounds (top.removeFromRight (60));
+    top.removeFromRight (6);
     scalesTab.setBounds (top.removeFromRight (100));
     top.removeFromRight (6);
     editTab.setBounds (top.removeFromRight (70));
     top.removeFromRight (6);
     layoutsTab.setBounds (top.removeFromRight (90));
-    title.setBounds (top);
+    title.setBounds (top.removeFromLeft (170));
+    buildLabel.setBounds (top.withTrimmedBottom (4));
     r.removeFromTop (4);
     auto helpArea = r.removeFromTop (36);
     help.setBounds (helpArea);
@@ -625,6 +850,9 @@ void MPKLayoutsEditor::resized()
 
     status.setBounds (r.removeFromBottom (24));
     scalePanel.setBounds (r);
+    tracksPanel.setBounds (r);
+    padsPanel.setBounds (r);
+    coloursPanel.setBounds (r);
     arpPanel.setBounds (r);
     editPanel.setBounds (r);
     helpText.setBounds (r);
@@ -663,6 +891,233 @@ void MPKLayoutsEditor::resized()
     down.setBounds (buttons.reduced (2, 0));
     r.removeFromBottom (8);
     list.setBounds (r);
+}
+
+//==============================================================================
+// Pads tab
+static const char* const kRoleNames[] = { "Drums (Live)", "Live's scale (Live)", "Chords (Live)", "Clips 4x4 (Live)",
+                                           "Scale written by the plugin", "Preset notes (untouched)" };
+
+PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p)
+{
+    const char* heads[] = { "Bank", "Role", "From octave", "Root", "Scale" };
+    for (int i = 0; i < 5; ++i)
+    {
+        header[i].setText (heads[i], juce::dontSendNotification);
+        header[i].setColour (juce::Label::textColourId, textDim);
+        addAndMakeVisible (header[i]);
+    }
+    for (int b = 0; b < 4; ++b)
+    {
+        bankLabel[b].setText (juce::String ("Bank ") + "ABCD"[b], juce::dontSendNotification);
+        bankLabel[b].setFont (juce::FontOptions (15.0f, juce::Font::bold));
+        addAndMakeVisible (bankLabel[b]);
+        for (int r = 0; r < mpk::kRoleCount; ++r) role[b].addItem (kRoleNames[r], r + 1);
+        for (int o = -1; o <= 7; ++o) octave[b].addItem ("C" + juce::String (o) + " (note " + juce::String (12 * (o + 2)) + ")", o + 2);
+        for (int n = 0; n < 12; ++n) root[b].addItem (mpk::kNoteNames[n], n + 1);
+        for (size_t s = 0; s < mpk::scales().size(); ++s) scale[b].addItem (mpk::scales()[s].name, (int) s + 1);
+        for (auto* c : { &role[b], &octave[b], &root[b], &scale[b] })
+        {
+            addAndMakeVisible (c);
+            c->onChange = [this] { store(); };
+        }
+    }
+    reset.onClick = [this]
+    {
+        auto b = proc.getBanks();
+        const int roles[4] = { mpk::kRoleDrums, mpk::kRoleScale, mpk::kRoleChords, mpk::kRoleClips };
+        const int octaves[4] = { 2, 1, 1, 1 };
+        for (int i = 0; i < 4; ++i) { b[(size_t) i].role = roles[i]; b[(size_t) i].octave = octaves[i]; }
+        proc.setBanks (b);
+        refresh();
+    };
+    addAndMakeVisible (reset);
+    note.setText ("(Live) roles: the MPK249MX script plays the bank in Live, in Live's scale (knobs C5 / C6), and colours it: "
+                  "Drum Rack pads by sound (on a track without a Drum Rack: Live's scale), clips by clip colour. "
+                  "Several Clips banks = the next 4 tracks each. Keep preset 25 (LiveSuit) on the keyboard.\n"
+                  "Scale written by the plugin: its own root and scale, in any DAW, written into the keyboard with every layout. "
+                  "Preset notes: the layout's own pads.\n"
+                  "In Live the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts in the set.",
+                  juce::dontSendNotification);
+    note.setColour (juce::Label::textColourId, textDim);
+    note.setJustificationType (juce::Justification::topLeft);
+    addAndMakeVisible (note);
+    liveInfo.setColour (juce::Label::textColourId, accent);
+    addAndMakeVisible (liveInfo);
+    refresh();
+    startTimer (1000);
+}
+
+void PadsPanel::refresh()
+{
+    const auto b = proc.getBanks();
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto& s = b[(size_t) i];
+        role[i].setSelectedId (s.role + 1, juce::dontSendNotification);
+        octave[i].setSelectedId (s.octave + 2, juce::dontSendNotification);
+        root[i].setSelectedId (s.root + 1, juce::dontSendNotification);
+        scale[i].setSelectedId (s.scale + 1, juce::dontSendNotification);
+        const bool own = s.role == mpk::kRolePlugin;
+        octave[i].setEnabled (own || s.role == mpk::kRoleScale || s.role == mpk::kRoleDrums);
+        root[i].setEnabled (own);
+        scale[i].setEnabled (own);
+    }
+    shownLive = MPKLayoutsProcessor::scriptActive();
+    liveInfo.setText (shownLive ? "MPK249MX script running: the (Live) roles are active."
+                                : "No MPK249MX script: only \"Scale written by the plugin\" and \"Preset notes\" do something.",
+                      juce::dontSendNotification);
+}
+
+void PadsPanel::store()
+{
+    auto b = proc.getBanks();
+    for (int i = 0; i < 4; ++i)
+    {
+        auto& s = b[(size_t) i];
+        s.role = juce::jmax (0, role[i].getSelectedId() - 1);
+        s.octave = octave[i].getSelectedId() - 2;
+        s.root = juce::jmax (0, root[i].getSelectedId() - 1);
+        s.scale = juce::jmax (0, scale[i].getSelectedId() - 1);
+    }
+    proc.setBanks (b);
+    refresh();
+}
+
+void PadsPanel::timerCallback()
+{
+    if (MPKLayoutsProcessor::scriptActive() != shownLive) refresh();
+}
+
+void PadsPanel::resized()
+{
+    auto r = getLocalBounds();
+    const int widths[] = { 70, 230, 150, 70, 200 };
+    auto row = r.removeFromTop (22);
+    for (int i = 0; i < 5; ++i) { header[i].setBounds (row.removeFromLeft (widths[i])); row.removeFromLeft (8); }
+    for (int b = 0; b < 4; ++b)
+    {
+        r.removeFromTop (6);
+        row = r.removeFromTop (28);
+        juce::Component* cells[] = { &bankLabel[b], &role[b], &octave[b], &root[b], &scale[b] };
+        for (int i = 0; i < 5; ++i) { cells[i]->setBounds (row.removeFromLeft (widths[i])); row.removeFromLeft (8); }
+    }
+    r.removeFromTop (10);
+    reset.setBounds (r.removeFromTop (28).removeFromLeft (340));
+    r.removeFromTop (8);
+    liveInfo.setBounds (r.removeFromTop (22));
+    note.setBounds (r.removeFromTop (110));
+}
+
+//==============================================================================
+// Colours tab
+ColoursPanel::ColoursPanel (MPKLayoutsProcessor& p) : proc (p)
+{
+    const auto& keys = mpk::colourKeys();
+    juce::String group;
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        if (group != keys[i].group)
+        {
+            group = keys[i].group;
+            auto* h = heads.add (new juce::Label ({}, group));
+            h->setFont (juce::FontOptions (15.0f, juce::Font::bold));
+            h->getProperties().set ("first", (int) i);
+            addAndMakeVisible (h);
+        }
+        auto* l = labels.add (new juce::Label ({}, keys[i].label));
+        addAndMakeVisible (l);
+        auto* box = boxes.add (new juce::ComboBox());
+        if (keys[i].clipColour) box->addItem ("Clip colour", 100);
+        for (int c = 0; c < 17; ++c) box->addItem (mpk::kPadColours[c], c + 1);
+        box->onChange = [this] { store(); };
+        addAndMakeVisible (box);
+    }
+    reset.onClick = [this] { proc.setColours (mpk::defaultColours()); refresh(); };
+    addAndMakeVisible (reset);
+    note.setText ("Pad colours of the (Live) roles of the Pads tab, used by the MPK249MX script in Ableton Live. "
+                  "Drum Rack pads take the colour of their sound, read from the pad names. "
+                  "Pad hit = colour while the pad is held. Saved in the set; the script gets them within 2 s.",
+                  juce::dontSendNotification);
+    note.setColour (juce::Label::textColourId, textDim);
+    note.setJustificationType (juce::Justification::topLeft);
+    addAndMakeVisible (note);
+    refresh();
+}
+
+void ColoursPanel::refresh()
+{
+    const auto c = proc.getColours();
+    for (int i = 0; i < boxes.size() && i < (int) c.size(); ++i)
+        boxes[i]->setSelectedId (c[(size_t) i] == mpk::kClipColour ? 100 : c[(size_t) i] + 1, juce::dontSendNotification);
+    repaint();
+}
+
+void ColoursPanel::store()
+{
+    std::vector<int> c;
+    for (auto* box : boxes)
+    {
+        const int id = box->getSelectedId();
+        c.push_back (id == 100 ? mpk::kClipColour : juce::jmax (0, id - 1));
+    }
+    proc.setColours (c);
+    repaint();
+}
+
+void ColoursPanel::paint (juce::Graphics& g)
+{
+    // A swatch left of each box: the colour the pad gets (striped for "clip colour").
+    for (auto* box : boxes)
+    {
+        const auto r = box->getBounds().withWidth (18).translated (-24, 0).reduced (0, 4).toFloat();
+        const int id = box->getSelectedId();
+        if (id == 100)
+        {
+            g.setGradientFill (juce::ColourGradient (padColour (1), r.getTopLeft(), padColour (9), r.getBottomRight(), false));
+            g.fillRoundedRectangle (r, 3.0f);
+        }
+        else
+        {
+            g.setColour (padColour (juce::jmax (0, id - 1)));
+            g.fillRoundedRectangle (r, 3.0f);
+        }
+    }
+}
+
+void ColoursPanel::resized()
+{
+    // Four columns: Scale + Chords, Drums (two columns), Clips.
+    auto r = getLocalBounds();
+    note.setBounds (r.removeFromBottom (44));
+    const int colW = r.getWidth() / 4, rowH = 28;
+    const auto& keys = mpk::colourKeys();
+    auto placeRow = [&] (juce::Rectangle<int>& col, int i)
+    {
+        auto row = col.removeFromTop (rowH).reduced (0, 2);
+        labels[i]->setBounds (row.removeFromLeft (juce::jmin (120, colW / 2)));
+        row.removeFromLeft (26);
+        boxes[i]->setBounds (row.removeFromLeft (juce::jmin (130, row.getWidth() - 8)));
+    };
+    juce::Rectangle<int> cols[4];
+    for (int c = 0; c < 4; ++c) cols[c] = juce::Rectangle<int> (r.getX() + c * colW, r.getY(), colW, r.getHeight());
+    int drumRow = 0, drumCount = 0;
+    for (const auto& k : keys) if (juce::String (k.group) == "Drums") ++drumCount;
+    int h = 0;
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        const juce::String group (keys[i].group);
+        int c = group == "Scale" || group == "Chords" ? 0 : group == "Clips" ? 3 : (drumRow++ < (drumCount + 1) / 2 ? 1 : 2);
+        if (h < heads.size() && (int) heads[h]->getProperties()["first"] == (int) i)
+        {
+            if (c == 0 && group == "Chords") cols[0].removeFromTop (10);
+            heads[h++]->setBounds (cols[c].removeFromTop (24));
+            if (c == 1) cols[2].removeFromTop (24);
+        }
+        placeRow (cols[c], (int) i);
+    }
+    cols[3].removeFromTop (14);
+    reset.setBounds (cols[3].removeFromTop (28).removeFromLeft (juce::jmin (160, colW - 10)));
 }
 
 //==============================================================================
@@ -718,12 +1173,42 @@ void MPKLayoutsEditor::installAbletonScript()
         return;
     }
     juce::Component::SafePointer<MPKLayoutsEditor> safe (this);
+    // Never replace a newer script with the older copy inside this plugin without asking.
+    juce::String message = "The MPK249MX scripts will be copied to:\n" + target.getFullPathName()
+                           + "\n(MPK249MX and MPK249MX_Port4)\n\nAn older copy there is replaced.";
+    auto icon = juce::MessageBoxIconType::QuestionIcon;
+    juce::String install = "Install";
+    const auto installed = target.getChildFile ("MPK249MX").getChildFile ("MPK249MX.py");
+    int size = 0;
+    const auto* data = AbletonScript::getNamedResource ("MPK249MX_py", size);
+    juce::MemoryBlock current;
+    if (installed.existsAsFile() && data != nullptr && installed.loadFileAsData (current)
+        && current.getSize() == (size_t) size && std::memcmp (current.getData(), data, (size_t) size) == 0)
+    {
+        message = "The MPK249MX script in:\n" + target.getFullPathName() + "\nis already the same as the one in this plugin.\n\n"
+                  "Install again anyway (also MPK249MX_Port4)?";
+    }
+   #ifdef MPK_BUILD_ISO
+    else if (installed.existsAsFile())
+    {
+        const auto built = juce::Time::fromISO8601 (MPK_BUILD_ISO);
+        const auto changed = installed.getLastModificationTime();
+        if (built.toMilliseconds() > 0 && changed > built)
+        {
+            icon = juce::MessageBoxIconType::WarningIcon;
+            install = "Replace with the older one";
+            message = "The MPK249MX script already installed is NEWER than the one in this plugin:\n\n"
+                      "installed: changed " + changed.formatted ("%Y-%m-%d %H:%M") + "\n"
+                      "in this plugin: build " + built.formatted ("%Y-%m-%d %H:%M") + "\n\n"
+                      "Installing would put an older script back. Usually: Cancel, and update this plugin instead.";
+        }
+    }
+   #endif
     juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                      .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                      .withIconType (icon)
                                       .withTitle ("Install the Ableton script")
-                                      .withMessage ("The MPK249MX script will be copied to:\n" + target.getChildFile ("MPK249MX").getFullPathName()
-                                                    + "\n\nAn older copy there is replaced.")
-                                      .withButton ("Install")
+                                      .withMessage (message)
+                                      .withButton (install)
                                       .withButton ("Other folder...")
                                       .withButton ("Cancel"),
                                   [safe, target] (int result)
@@ -757,21 +1242,43 @@ void MPKLayoutsEditor::chooseRemoteScriptsFolder()
                           });
 }
 
+template <typename Resources>
+static juce::String writeScriptFolder (juce::File folder, Resources)
+{
+    if (! folder.createDirectory())
+        return "Could not create " + folder.getFullPathName();
+    folder.getChildFile ("__pycache__").deleteRecursively();   // Live rebuilds it from the new .py
+    for (int i = 0; i < Resources::count(); ++i)
+    {
+        int size = 0;
+        auto* data = Resources::get (i, size);
+        auto file = folder.getChildFile (Resources::name (i));
+        if (data == nullptr || ! file.replaceWithData (data, (size_t) size))
+            return "Could not write " + file.getFullPathName();
+    }
+    return {};
+}
+
+struct MainScript
+{
+    static int count() { return AbletonScript::namedResourceListSize; }
+    static const char* get (int i, int& size) { return AbletonScript::getNamedResource (AbletonScript::namedResourceList[i], size); }
+    static const char* name (int i) { return AbletonScript::getNamedResourceOriginalFilename (AbletonScript::namedResourceList[i]); }
+};
+
+struct Port4Script
+{
+    static int count() { return AbletonPort4::namedResourceListSize; }
+    static const char* get (int i, int& size) { return AbletonPort4::getNamedResource (AbletonPort4::namedResourceList[i], size); }
+    static const char* name (int i) { return AbletonPort4::getNamedResourceOriginalFilename (AbletonPort4::namedResourceList[i]); }
+};
+
 void MPKLayoutsEditor::writeAbletonScript (juce::File remoteScripts)
 {
     auto folder = remoteScripts.getChildFile ("MPK249MX");
-    juce::String error;
-    if (! folder.createDirectory())
-        error = "Could not create " + folder.getFullPathName();
-    folder.getChildFile ("__pycache__").deleteRecursively();   // Live rebuilds it from the new .py
-    for (int i = 0; error.isEmpty() && i < AbletonScript::namedResourceListSize; ++i)
-    {
-        int size = 0;
-        auto* data = AbletonScript::getNamedResource (AbletonScript::namedResourceList[i], size);
-        auto file = folder.getChildFile (AbletonScript::getNamedResourceOriginalFilename (AbletonScript::namedResourceList[i]));
-        if (data == nullptr || ! file.replaceWithData (data, (size_t) size))
-            error = "Could not write " + file.getFullPathName();
-    }
+    juce::String error = writeScriptFolder (folder, MainScript());
+    if (error.isEmpty())
+        error = writeScriptFolder (remoteScripts.getChildFile ("MPK249MX_Port4"), Port4Script());
     if (error.isNotEmpty())
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Install the Ableton script",
@@ -784,8 +1291,8 @@ void MPKLayoutsEditor::writeAbletonScript (juce::File remoteScripts)
         "In Ableton Live:\n"
         "1. Restart Live (or open it).\n"
         "2. Settings (Preferences) > Link, Tempo & MIDI.\n"
-        "3. In a free Control Surface row choose MPK249MX, Input: MPK249, Output: MPK249 "
-        "(the first MPK249 port, not port 4: port 4 stays with this plugin).\n"
-        "4. Put this plugin on a track and turn on \"Ableton script link\" to see the knob you turn on the "
-        "keyboard screen and the clip colours on pad bank D.");
+        "3. In a free Control Surface row choose MPK249MX, Input: MPK249, Output: MPK249 (the first MPK249 port).\n"
+        "4. In another row choose MPK249MX_Port4, Input and Output: MPK249 (Port 4). It holds port 4 in Live; "
+        "this plugin sends its layouts through it.\n"
+        "5. Load preset 25 (LiveSuit) on the keyboard.");
 }

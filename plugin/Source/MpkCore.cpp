@@ -150,7 +150,12 @@ const char* const kPadColours[17] = { "Off", "Red", "Orange", "Amber", "Yellow",
 
 std::vector<int> scaleNotes (int root, int scaleIndex, int octave, int count)
 {
-    const auto& steps = scales()[(size_t) std::clamp (scaleIndex, 0, (int) scales().size() - 1)].steps;
+    return scaleNotes (root, scales()[(size_t) std::clamp (scaleIndex, 0, (int) scales().size() - 1)].steps, octave, count);
+}
+
+std::vector<int> scaleNotes (int root, const std::vector<int>& stepsIn, int octave, int count)
+{
+    const std::vector<int> steps = stepsIn.empty() ? std::vector<int> { 0 } : stepsIn;
     const int base = 12 * (octave + 1) + std::clamp (root, 0, 11);
     std::vector<int> notes;
     for (int i = 0; i < count; ++i)
@@ -179,13 +184,27 @@ Bytes keysMessage (const Bytes& dump)
     return ramWrite (dump[3], 0x016, { dump[0x1D], dump[0x1E] });
 }
 
+std::vector<int> chordPadNotes (int root, const std::vector<int>& stepsIn)
+{
+    const std::vector<int> steps = stepsIn.empty() ? std::vector<int> { 0 } : stepsIn;
+    std::vector<int> notes;
+    for (int zone : { kTriadZoneLow, kSeventhZoneLow })
+    {
+        for (int i = 0; i < 7; ++i)
+            notes.push_back (zone + (std::clamp (root, 0, 11) + steps[(size_t) i % steps.size()]) % 12);
+        notes.push_back (notes[notes.size() - 7]);
+    }
+    return notes;
+}
+
 std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t model)
 {
     // Pad fields in RAM, one array of 64 per field (see mpk2_rammap.py).
     constexpr int TYPE = 0x33C, NOTE = 0x3BC, OFF_COLOUR = 0x57C, ON_COLOUR = 0x5BC;
     const bool all = p.bank >= 4;
     const int first = all ? 0 : 16 * std::clamp (p.bank, 0, 3), count = all ? 64 : 16;
-    const auto notes = scaleNotes (p.root, p.scale, p.octave, count);
+    const auto notes = p.steps.empty() ? scaleNotes (p.root, p.scale, p.octave, count)
+                                       : scaleNotes (p.root, p.steps, p.octave, count);
     Bytes type ((size_t) count, 0), note, off, on ((size_t) count, (uint8_t) std::clamp (p.onColour, 0, 16));
     for (int i = 0; i < count; ++i)
     {
@@ -199,7 +218,114 @@ std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t model)
         msgs.push_back (ramWrite (model, OFF_COLOUR + first, off));
         msgs.push_back (ramWrite (model, ON_COLOUR + first, on));
     }
+    if (p.chordBank >= 0 && p.chordBank <= 3 && (all ? false : p.chordBank != p.bank))
+    {
+        const int cfirst = 16 * p.chordBank;
+        const auto& steps = p.steps.empty() ? scales()[(size_t) std::clamp (p.scale, 0, (int) scales().size() - 1)].steps : p.steps;
+        const auto cnotes = chordPadNotes (p.root, steps);
+        Bytes ctype (16, 0), cnote, coff, con (16, (uint8_t) std::clamp (p.onColour, 0, 16));
+        for (int i = 0; i < 16; ++i)
+        {
+            cnote.push_back ((uint8_t) cnotes[(size_t) i]);
+            const bool isRoot = i % 8 == 0 || i % 8 == 7;
+            coff.push_back ((uint8_t) std::clamp (isRoot ? p.rootColour : (i < 8 ? p.scaleColour : p.chordColour), 0, 16));
+        }
+        msgs.push_back (ramWrite (model, TYPE + cfirst, ctype));
+        msgs.push_back (ramWrite (model, NOTE + cfirst, cnote));
+        if (p.colours)
+        {
+            msgs.push_back (ramWrite (model, OFF_COLOUR + cfirst, coff));
+            msgs.push_back (ramWrite (model, ON_COLOUR + cfirst, con));
+        }
+    }
     return msgs;
+}
+
+std::vector<Bytes> padBankMessages (const Bytes& dump, int bank)
+{
+    // RAM arrays of 64 (one byte per pad): type, channel, note, off colour, on colour.
+    constexpr int fields[] = { 0x33C, 0x37C, 0x3BC, 0x57C, 0x5BC };
+    std::vector<Bytes> msgs;
+    if (dump.size() < 8) return msgs;
+    const int first = 16 * std::clamp (bank, 0, 3);
+    const auto& m = ramMap();
+    for (int field : fields)
+    {
+        Bytes data;
+        for (int i = 0; i < 16; ++i)
+        {
+            const auto it = m.find (field + first + i);
+            if (it == m.end() || (size_t) it->second >= dump.size()) return {};
+            data.push_back ((uint8_t) (dump[(size_t) it->second] & 0x7F));
+        }
+        msgs.push_back (ramWrite (dump[3], field + first, data));
+    }
+    return msgs;
+}
+
+std::string rolesPacket (const int roles[4], const int octaves[4])
+{
+    std::string text = "MPK249ROLES\t";
+    for (int b = 0; b < 4; ++b) text += (b ? "," : "") + std::to_string (std::clamp (roles[b], 0, kRoleCount - 1));
+    text += "\t";
+    for (int b = 0; b < 4; ++b) text += (b ? "," : "") + std::to_string (std::clamp (octaves[b], -1, 8));
+    return text;
+}
+
+const std::vector<ColourKey>& colourKeys()
+{
+    // Same defaults as the colours the script used before (MPK249MX.py).
+    static const std::vector<ColourKey> k = {
+        { "scale_root", "Root notes", "Scale", 1, false },
+        { "scale_note", "Other notes", "Scale", 9, false },
+        { "scale_hit", "Pad hit", "Scale", 16, false },
+        { "chord_root", "Root chord", "Chords", 1, false },
+        { "chord_triad", "Triads", "Chords", 9, false },
+        { "chord_seventh", "Sevenths", "Chords", 10, false },
+        { "chord_hit", "Pad hit", "Chords", 16, false },
+        { "drum_kick", "Kick", "Drums", 1, false },
+        { "drum_snare", "Snare / rim", "Drums", 2, false },
+        { "drum_clap", "Clap / snap", "Drums", 3, false },
+        { "drum_hat_closed", "Closed hat", "Drums", 8, false },
+        { "drum_hat_open", "Open hat", "Drums", 7, false },
+        { "drum_cymbal", "Crash / ride", "Drums", 9, false },
+        { "drum_tom", "Toms", "Drums", 5, false },
+        { "drum_perc", "Perc", "Drums", 4, false },
+        { "drum_bell", "Cowbell / bell", "Drums", 11, false },
+        { "drum_shaker", "Shaker / maraca", "Drums", 14, false },
+        { "drum_hand", "Conga / bongo", "Drums", 6, false },
+        { "drum_tamb", "Tambourine", "Drums", 12, false },
+        { "drum_wood", "Clave / block", "Drums", 13, false },
+        { "drum_other", "Other (fx...)", "Drums", 10, false },
+        { "drum_empty", "Empty pad", "Drums", 0, false },
+        { "drum_hit", "Pad hit", "Drums", 16, false },
+        { "clip_stopped", "Stopped clip", "Clips", kClipColour, true },
+        { "clip_playing", "Playing", "Clips", 5, true },
+        { "clip_recording", "Recording", "Clips", 1, true },
+        { "clip_empty", "Empty slot", "Clips", 0, false },
+        { "clip_hit", "Pad hit", "Clips", kClipColour, true },
+    };
+    return k;
+}
+
+std::vector<int> defaultColours()
+{
+    std::vector<int> v;
+    for (const auto& k : colourKeys()) v.push_back (k.def);
+    return v;
+}
+
+std::string coloursPacket (const std::vector<int>& values)
+{
+    std::string text = "MPK249COLOURS\t";
+    const auto& keys = colourKeys();
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        int v = i < values.size() ? values[i] : keys[i].def;
+        v = std::clamp (v, keys[i].clipColour ? kClipColour : 0, 16);
+        text += (i ? "," : "") + std::string (keys[i].key) + "=" + std::to_string (v);
+    }
+    return text;
 }
 
 // --- Preset editing ----------------------------------------------------------
@@ -296,7 +422,7 @@ const std::vector<Field>& controlFields (Control c)
         { "Type", 0, 0, 2, opts ({ "Note", "Program Change", "Program Bank" }), {} },
         { "Channel", 1, 0, 0, channelOptions(), {} },
         { "Note", 2, 0, 0, noteOptions(), { 0 } },
-        { "Program", 2, 0, 127, {}, { 1 } },
+        { "Program", 6, 0, 127, {}, { 1 } },   // Program Change and Program Bank share byte 6
         { "Program", 6, 0, 127, {}, { 2 } },
         { "Bank MSB", 7, 0, 127, {}, { 2 } },
         { "Bank LSB", 8, 0, 127, {}, { 2 } },
@@ -331,7 +457,7 @@ const std::vector<Field>& controlFields (Control c)
         { "Invert", 5, 0, 1, offOn(), { 0 } },
         { "Note", 8, 0, 0, noteOptions(), { 1 } },
         { "Velocity", 9, 0, 127, {}, { 1 } },
-        { "Program", 2, 0, 127, {}, { 2 } },
+        { "Program", 4, 0, 127, {}, { 2 } },   // Program Change and Program Bank share byte 4
         { "Program", 4, 0, 127, {}, { 3 } },
         { "Bank MSB", 5, 0, 127, {}, { 3 } },
         { "Bank LSB", 6, 0, 127, {}, { 3 } },
@@ -365,6 +491,95 @@ int fieldValue (const Bytes& dump, Control c, int index, const Field& f)
 {
     const size_t at = (size_t) (controlOffset (c, index) + f.offset);
     return at < dump.size() ? dump[at] : 0;
+}
+
+LiveRole liveRole (const Bytes& dump, Control c, int index)
+{
+    if (dump.size() < kDumpSize || c == Control::Pad || c == Control::Keys) return {};
+    const auto& f = controlFields (c);
+    const int type = fieldValue (dump, c, index, f[0]);
+    int channelField = -1, cc = -1;
+    for (const auto& field : f)
+    {
+        if (! fieldShown (field, type)) continue;
+        if (field.label == "Channel") channelField = fieldValue (dump, c, index, field);
+        if (field.label == "CC") cc = fieldValue (dump, c, index, field);
+    }
+    if (cc < 0 || channelField < 0 || channelField > 16) return {};   // not a CC on USB A (or Common)
+    const int ch = channelField == 0 ? 0 : channelField - 1;            // MIDI channel 0-15 (Common = 1)
+    const auto n = [] (int i) { return std::to_string (i); };
+    if (c == Control::Knob && cc >= 22 && cc <= 29)
+    {
+        const int k = cc - 22;
+        if (ch == 0) return { "Dev " + n (k + 1), "Parameter " + n (k + 1) + " of the selected device (a rack: macro " + n (k + 1) + ")." };
+        if (ch == 1) return { "Mac " + n (k + 9), "Macro " + n (k + 9) + " of the selected rack (other devices: parameter " + n (k + 9) + ")." };
+        if (ch == 2)
+        {
+            static const LiveRole roles[8] = {
+                { "Pan", "Pan of the selected track." },
+                { "Send A", "Send A of the selected track." },
+                { "Send B", "Send B of the selected track." },
+                { "Groove", "Groove amount of the Live set." },
+                { "Root", "Root note of Live's scale (the pads and the Scale devices follow it)." },
+                { "Scale", "Kind of Live's scale: Major, Minor, Dorian..." },
+                { "Pads", "On a track with a Drum Rack: pages of 16 drum pads. Elsewhere: moves the clip grid by 4 scenes (when a pad bank shows clips)." },
+                { "Preset", "Presets of the selected track's instrument: turn to read the names, stop to load." } };
+            return roles[k];
+        }
+    }
+    if (c == Control::Fader && cc >= 12 && cc <= 19 && ch <= 2)
+    {
+        const int t = cc - 11;
+        if (ch == 0) return { "Vol " + n (t), "Volume of track " + n (t) + "." };
+        if (ch == 1) return { "SndA " + n (t), "Send A of track " + n (t) + "." };
+        return { "SndB " + n (t), "Send B of track " + n (t) + "." };
+    }
+    if (c == Control::Switch && type == 0)
+    {
+        if (cc >= 32 && cc <= 39 && ch == 1) return { "Trk " + n (cc - 31), "Selects track " + n (cc - 31) + "; press again: record arm on / off." };
+        if (cc >= 32 && cc <= 39 && ch == 2) return { "Mute " + n (cc - 31), "Mute of track " + n (cc - 31) + "." };
+        if (ch == 3)
+            switch (cc)
+            {
+                case 32: return { "Undo", "Undo." };
+                case 33: return { "Quant", "Quantizes the selected clip." };
+                case 34: return { "Dupl", "Duplicates the loop of the selected clip." };
+                case 35: return { "Metro", "Metronome on / off." };
+                case 36: return { "Scale", "Live's Scale mode on / off (and the keys' Scale device)." };
+                case 37: return { "Length", "Length of the next recording: 1, 2, 4 or 8 bars." };
+                case 112: return { "Prev", "Previous preset of the instrument (a rack with variations: previous variation)." };
+                case 113: return { "Next", "Next preset of the instrument (a rack with variations: next variation)." };
+                default: break;
+            }
+    }
+    if (c == Control::Daw && type == 0 && ch == 0)
+        switch (cc)
+        {
+            case 90: return { "Enter", "Records like REC; while browsing (knob C8, or an empty track) loads the selected item." };
+            case 119: return { "Rec", "Records a clip of the chosen length in the first free slot of the selected track." };
+            case 20: return { "Left", "Previous track; while browsing: back (or cancel)." };
+            case 21: return { "Right", "Next track; while browsing: open the folder." };
+            case 88: return { "Up", "Previous scene; while browsing: previous item." };
+            case 89: return { "Down", "Next scene; while browsing: next item." };
+            default: break;
+        }
+    return {};
+}
+
+std::vector<std::string> changedControls (const Bytes& dump, const Bytes& reference)
+{
+    std::vector<std::string> changed;
+    const std::pair<Control, const char*> kinds[] = { { Control::Knob, "knob" }, { Control::Fader, "fader" },
+                                                      { Control::Switch, "switch" }, { Control::Daw, "DAW button" } };
+    for (const auto& [c, word] : kinds)
+        for (int i = 0; i < controlCount (c); ++i)
+            for (const auto& f : controlFields (c))
+                if (fieldValue (dump, c, i, f) != fieldValue (reference, c, i, f))
+                {
+                    changed.push_back (std::string (word) + " " + std::to_string (i + 1));
+                    break;
+                }
+    return changed;
 }
 
 void setFieldValue (Bytes& dump, Control c, int index, const Field& f, int value)
@@ -503,6 +718,45 @@ bool parseParameterPacket (const std::string& packet, std::string& name, std::st
     return true;
 }
 
+bool parseScalePacket (const std::string& packet, int& root, std::vector<int>& steps, std::string& name)
+{
+    static const std::string head = "MPK249SCALE\t";
+    if (packet.compare (0, head.size(), head) != 0) return false;
+    std::vector<std::string> parts;
+    size_t start = head.size();
+    while (true)
+    {
+        const size_t tab = packet.find ('\t', start);
+        parts.push_back (packet.substr (start, tab == std::string::npos ? std::string::npos : tab - start));
+        if (tab == std::string::npos) break;
+        start = tab + 1;
+    }
+    if (parts.size() < 2 || parts[0].empty()) return false;
+    int r = 0;
+    std::vector<int> st;
+    try
+    {
+        r = std::stoi (parts[0]);
+        size_t pos = 0;
+        while (pos < parts[1].size())
+        {
+            const size_t comma = parts[1].find (',', pos);
+            const auto item = parts[1].substr (pos, comma == std::string::npos ? std::string::npos : comma - pos);
+            if (! item.empty()) st.push_back (std::stoi (item));
+            if (comma == std::string::npos) break;
+            pos = comma + 1;
+        }
+    }
+    catch (...) { return false; }
+    if (r < 0 || r > 11 || st.empty() || st.size() > 12) return false;
+    for (int x : st)
+        if (x < 0 || x > 11) return false;
+    root = r;
+    steps = st;
+    name = parts.size() > 2 ? parts[2] : std::string();
+    return true;
+}
+
 bool parseTextPacket (const std::string& packet, std::string& text)
 {
     static const std::string head = "MPK249TEXT\t";
@@ -579,6 +833,32 @@ static std::vector<std::string> splitString (const std::string& text, char sep)
     }
 }
 
+bool parseTrackPacket (const std::string& packet, SelectedTrack& track)
+{
+    const auto parts = splitString (packet, '\t');
+    if (parts.size() < 4 || parts[0] != "MPK249TRACK") return false;
+    if (parts[1].empty() && parts[2].empty()) return false;
+    track.id = parts[1];
+    track.name = parts[2];
+    track.own = parts[3] == "1";
+    track.copyOf = parts.size() > 4 ? parts[4] : std::string();
+    return true;
+}
+
+bool parseTrackListPacket (const std::string& packet, int& index, int& count, SelectedTrack& track)
+{
+    const auto parts = splitString (packet, '\t');
+    if (parts.size() < 6 || parts[0] != "MPK249TRACKLIST") return false;
+    try { index = std::stoi (parts[1]); count = std::stoi (parts[2]); }
+    catch (...) { return false; }
+    if (count < 1 || count > 1000 || index < 0 || index >= count) return false;
+    track.id = parts[3];
+    track.name = parts[4];
+    track.own = parts[5] == "1";
+    track.copyOf.clear();
+    return true;
+}
+
 bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, Bytes& on)
 {
     const auto parts = splitString (packet, '\t');
@@ -588,6 +868,7 @@ bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, B
         for (const auto& item : splitString (list, ','))
         {
             int v = 0;
+            if (item == "x") { out.push_back (kForgetPadColour); continue; }
             try { v = std::stoi (item); } catch (...) { return false; }
             if (v < 0 || v > 16) return false;
             out.push_back ((uint8_t) v);
@@ -596,6 +877,11 @@ bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, B
     };
     try { first = std::stoi (parts[1]); } catch (...) { return false; }
     if (! colours (parts[2], off) || ! colours (parts[3], on)) return false;
+    // "x" means "forget": all of a packet or none of it.
+    if (off.empty() || off.size() != on.size()) return false;
+    const bool forget = off[0] == kForgetPadColour;
+    for (size_t i = 0; i < off.size() && i < on.size(); ++i)
+        if ((off[i] == kForgetPadColour) != forget || (on[i] == kForgetPadColour) != forget) return false;
     return first >= 0 && ! off.empty() && off.size() == on.size() && first + (int) off.size() <= 64;
 }
 

@@ -5,20 +5,58 @@ MPK249 with its preset **LiveSuit** (slot 25).
 
 | Control | Does |
 | --- | --- |
-| Transport Play / Stop / Loop (CC 118 / 117 / 114, ch 1) | Play, stop, loop |
-| Record (CC 119) | Arrangement: record. Session: launch the selected slot, then overdub on / off |
+| Transport Play / Stop / Loop (CC 118 / 117 / 114, ch 1) | Play, stop, loop (Session view: Loop = Capture MIDI) |
+| Record (CC 119) | Arrangement: record. Session: fixed-length recording (see below) |
 | Back / Forward (CC 116 / 115) | Show Arrangement / Session |
 | DAW Up / Down (CC 88 / 89), Left / Right (CC 20 / 21) | Previous / next scene, previous / next track |
-| Faders, banks A-C (CC 12-19, ch 1-3) | Volume of tracks 1-24 |
-| Knobs, banks A-C (CC 22-29, ch 2-4, relative) | Pan of tracks 1-24 |
-| Switches, banks A-C (CC 32-39, ch 2-4) | Arm tracks 1-24 |
-| Knobs on ch 1 (CC 22-29, relative) | Parameters of the selected device |
-| Pads, bank A (notes on ch 2) | Drum Rack |
+| Knobs bank A (CC 22-29, ch 1, relative) | Parameters of the selected device: a rack's macros 1-8 |
+| Knobs bank B (CC 22-29, ch 2, relative) | Macros 9-16 of the selected rack (other devices: parameters 9-16) |
+| Knobs bank C (CC 22-29, ch 3, relative) | Selected track: 1 pan, 2 send A, 3 send B, 4 groove amount; Live's scale: 5 root note, 6 scale; 7 Drum Rack page (16 pads up / down), 8 previous / next preset of the instrument (like switches 23 / 24) |
+| Faders bank A / B / C (CC 12-19, ch 1 / 2 / 3) | Volume / send A / send B of tracks 1-8 |
+| Switches bank A (CC 32-39, ch 2) | Select track 1-8 (the selected MIDI track is armed, as on Push); press again = arm on / off |
+| Switches bank B (CC 32-39, ch 3) | Mute tracks 1-8 |
+| Switches 17-21 (CC 32-36, ch 4) | Undo, Quantize the clip to 1/16, Duplicate the clip's loop, Metronome on / off, Live's Scale mode on / off (with the track's Scale devices) |
+| Switch 22 (CC 37, ch 4) | Recording length 1 / 2 / 4 / 8 bars |
+| Switches 23 / 24 (CC 112 / 113, ch 4) | Preset - / + |
+| Pads, banks A-D (notes 60-86 on ch 2-5) | A role for each bank, chosen in the plugin's **Pads** tab (default: A Drums, B Scale from C1, C Chords, D Clips). See *Pad banks* below |
+
+**Drum pad colours.** With a Drum Rack on the selected track, the script reads the names of its 16 visible pads and colours bank A by kind of sound: kick red, snare and rim orange, clap amber, closed hi-hat light blue, open hi-hat aqua, other cymbals blue, toms green, cowbell pink, shakers light green, congas and bongos green-blue, tambourine hot pink, claves and blocks light purple, other percussion yellow, anything else purple; empty pads off, grey when hit. It needs MPK249 Layouts in the set (it writes the colours). `DRUM_COLOURS = False` turns it off; `DRUM_GROUPS` holds the words and colours.
+
+**Track-centred map.** Everything follows the selected track: it is armed when you select it
+(the track armed before by the script is disarmed), the knobs follow its instrument, the keyboard
+gets its layout. To go back to the old map (faders = volume of tracks 1-24, knobs = pan, switches
+= arm tracks 1-24) set `TRACK_MAP = False` at the top of `MPK249MX.py`; `ARM_FOLLOWS_SELECTION =
+False` keeps the switches and knobs but stops the automatic arm.
+
+**Scale on the keys** (switch 21) turns on and off every Live *Scale* MIDI effect on the selected
+track, also inside a rack: put one before the synth and turn on its *Use Current Scale* to keep the keys
+in Live's scale, which knobs C5 (root) and C6 (scale) change. Pads of banks B and C follow the
+same scale at once: the script changes which note each pad plays inside Live (like Push), so
+nothing is written to the keyboard while you play. Keep the pads of preset 25 as they are; in Live
+the MPK249 Layouts plugin no longer writes pad notes.
+**Quantize** and **Duplicate loop** work on the clip shown in the clip view (or the selected slot).
 
 **New: layout follow.** When you select a track that holds the **MPK249 Layouts** plugin
 (see [../plugin/README.md](../plugin/README.md)), the script presses the plugin's
 *Send now* parameter and the plugin puts that track's layout on the keyboard. Tracks
 without the plugin leave the keyboard as it is.
+
+## Pad banks
+
+Each pad bank has a role, set in the **Pads** tab of the MPK249 Layouts plugin (the master's, or
+the first plugin in the set) and saved in the Live Set. The script plays the Live roles by
+translating the pads' notes inside Live, as Push does, so changing role or scale is instant:
+
+- **Drums**: the selected track's Drum Rack (16 visible pads, knob C7 pages), each pad coloured by
+  its sound. On a track without a Drum Rack the bank plays Live's scale instead.
+- **Live's scale**: from the octave chosen in the tab, root red, other notes blue.
+- **Chords**: pads 1-7 triads, 9-15 sevenths, 8 and 16 the root chord, for the *MPK249 Scala e
+  Accordi* rack.
+- **Clips 4x4**: the clips of 4 tracks x 4 scenes from the selected track and scene (move with the
+  arrows one step at a time, or with knob C7 by 4 scenes on a track without a Drum Rack), in their colours; a playing clip is green, a recording one red, one about to start or stop blinks. A second Clips bank shows the next 4 tracks.
+- **Scale written by the plugin** and **Preset notes**: the script leaves the bank alone.
+
+Keep preset 25 (LiveSuit) on the keyboard: the script expects its pad notes.
 
 ## Simple recording (Session view)
 
@@ -27,7 +65,7 @@ For recording without worrying about playing in time:
 - **Loop** (transport): *Capture MIDI*. Play freely, then press Loop: Live makes a clip of
   what you just played and loops it (with the transport stopped it also guesses the tempo).
   In Arrangement view Loop still turns the loop on and off.
-- **REC** (and **Enter** of the DAW keypad, set to CC 119 in the LiveSuit preset): records a
+- **REC** (and **Enter** of the DAW keypad, CC 90 in the LiveSuit preset): records a
   clip of fixed length in the first free slot of the selected track, then it loops on its own.
   Notes are quantized to 1/16 while recording, the metronome is on only while recording.
   Press REC again to stop early. In Arrangement view REC is Live's record button as before.
@@ -36,23 +74,73 @@ For recording without worrying about playing in time:
 
 Then move to the next track (Left / Right) and record the next instrument.
 
-## Preset - / + (switches 23 and 24)
+## Preset - / + (switches 23 and 24, knob C8)
 
-Switches 23 and 24 (bank C, CC 112 and 113 on USB A4 in the LiveSuit preset) step through
-the sounds of the selected track, like the preset buttons of Push:
+Switches 23 and 24 (bank C, CC 112 and 113 on USB A4 in the LiveSuit preset) and knob C8
+step through the sounds of the selected track's instrument, like the preset buttons of Push.
+The MPK249 Layouts plugin and effects are skipped, even when their window is open.
 
 - **Rack with macro variations**: they recall the previous / next variation.
-- **Anything else**: the script finds the device's preset in Live's browser (User Library
-  first, then Live's own instruments and sounds) and loads the previous / next preset of the
-  same folder in its place.
+- **Live instrument** (Wavetable, Drift, Operator...): the presets under it in the browser
+  (Instruments > Wavetable > ...), subfolders included.
+- **Plugin** (VST/AU): the plugin's own program list; if it has none, the presets under it
+  in Plug-ins.
+- **Saved rack**: the other presets of its folder (User Library, Current Project, Sounds,
+  Drums).
 
-To browse plugin sounds (Serum, Diva, u-he, Komplete Kontrol, Analog Lab...), save the ones
-you like as Live presets in a User Library folder (the plugin in an Instrument Rack, or
-*Save Preset* on the device). If the rack also holds MPK249 Layouts, its layout goes on the
-keyboard with the sound. The preset name shows in Live's status bar and on the keyboard
-screen (with the plugin's "Ableton script link" on).
+Turning knob C8 works like browsing on Push 2: it runs through the names (keyboard screen and
+Live's status bar) and pre-listens the selected preset, without loading it. **Switch 24 loads**
+the selected preset, **switch 23 cancels** (after 20 s without a choice the browse is dropped).
+While browsing, the DAW keypad works on the browser too: **Up / Down** move, **Enter** loads,
+**Left** cancels.
+A plugin's own programs (Sylenth1...) change once the knob rests for a second instead. Each folder is looked up once and remembered. To browse the
+sounds kept inside a plugin's own window (Serum, Diva, u-he, Komplete Kontrol, Analog Lab...),
+save the ones you like as Live presets in a User Library folder. If the rack also holds
+MPK249 Layouts, its layout goes on the keyboard with the sound. The preset name shows in
+Live's status bar and on the keyboard screen (with the plugin's "Ableton script link" on).
+
+## Keyboard display (4 lines x 20)
+
+The script draws the whole display (SysEx 01 of firmware 1.02, sent through MPK249MX_Port4):
+
+1. selected track and its instrument
+2. the knob just turned (name, value, bar) or the last message; otherwise tempo and Play/Stop
+3. Live's scale and the pad banks (D drums, S scale, C chords, G clip grid, P plugin, N preset notes)
+4. the instrument's preset (while browsing: the selected item, after an arrow)
+
+Once the script has written it, the keyboard keeps showing the script's picture until it is
+switched off (no command gives the screen back). When Live closes the screen says so.
+`DISPLAY_FULL = False` at the top of MPK249MX.py keeps the keyboard's own screen.
+
+## Browser on an empty track (like Push 2)
+
+On a track with no devices, turn knob C8 (or press switch 23 / 24) to open Live's browser:
+Sounds, Drums, Instruments, Audio Effects, MIDI Effects, Plug-ins, User Library.
+
+- **Knob C8** or **Up / Down**: move in the column; loadable items are pre-listened.
+- **Right**: open the folder. **Left**: back (from the categories: close the browser).
+- **Enter**: load the selected item on the track (on a folder: open it).
+- **Switches 23 / 24**: previous / next category.
+
+The path shows in Live's status bar, the item on the keyboard screen. After 30 s without a
+move the browser closes; outside the browser the arrows move between tracks and scenes again.
+Needs the LiveSuit preset with Enter on CC 90 (plugin/templates/LiveSuit_MPK249MX.syx).
+
+## Test commands
+
+For checking the script without touching the keyboard: write a `test_commands.txt` file
+next to `MPK249MX.py`. Within a second the script runs its lines, deletes the file and writes
+the answers to `test_results.txt` (and to Live's Log.txt). Lines: `midi b3 1d 01` (bytes as
+if sent by the keyboard on port 1), `wait 10` (about one second), `state` (selected track,
+its instrument, preset folder, scale, pad bank roles). Without the file nothing happens.
 
 ## Install
+
+**Port 4 bridge (optional, recommended with MPK249 Layouts).** `MPK249MX_Port4` is a second, tiny
+control surface: put it in another Control Surface row with Input and Output on the MPK249's port 4.
+Live then holds port 4 and every MPK249 Layouts plugin sends its SysEx through it (UDP 47250 on this
+computer), so port 4 is never busy or "not found". Without it the plugin opens port 4 itself, as in
+other DAWs.
 
 Get `MPK249MX-for-Ableton-Live.zip` from the [release](https://github.com/dobemad/MPK249/releases)
 (only Ableton Live users need it), or press **Install Ableton script...** in the MPK249 Layouts

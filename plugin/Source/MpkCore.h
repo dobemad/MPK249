@@ -43,17 +43,49 @@ extern const char* const kPadColours[17];   // same order as the keyboard's colo
 // MIDI notes for `count` pads: scale `scaleIndex` from root (0 = C) in `octave` (-1..8; as in the editor app, C4 = 60, so octave 2 starts at 36).
 std::vector<int> scaleNotes (int root, int scaleIndex, int octave, int count);
 
+// The same with the scale's steps given directly (e.g. Live's current scale).
+std::vector<int> scaleNotes (int root, const std::vector<int>& steps, int octave, int count);
+
 struct PadScale
 {
     int root = 0, scale = 0, octave = 2;
     int bank = 0;                 // 0-3 = A-D, 4 = all banks (the scale goes on across A..D)
     bool colours = true;
     int rootColour = 1, scaleColour = 9, onColour = 0x10;   // red, blue, grey
+    std::vector<int> steps;       // not empty: these steps instead of scales()[scale] (Live's scale)
+    std::string stepsName;        // the name of those steps, e.g. "Dorian"
+    int chordBank = -1;           // 0-3 = chord pads on bank A-D (see chordPadNotes), -1 = none
+    int chordColour = 10;         // sevenths row colour (purple); triads use rootColour / scaleColour
 };
+
+// Chord pads: 16 notes that a Live rack turns into chords. Pads 1-7 = degrees I-VII of the
+// scale as notes 96-107 (C7-B7, pitch class only), pad 8 = pad 1; pads 9-15 = the same degrees
+// as notes 108-119 (C8-B8), pad 16 = pad 9. A rack chain with key zone 96-107, Pitch -48 and
+// Chord +4 +7 makes triads; a chain with zone 108-119, Pitch -60 and Chord +4 +7 +11 makes
+// sevenths. With the Chord device's "Use current scale" on, the added notes fall in the scale.
+std::vector<int> chordPadNotes (int root, const std::vector<int>& steps);
+constexpr int kTriadZoneLow = 96, kSeventhZoneLow = 108;
 
 // SysEx cmd 0x31 messages that put the scale on the pads of the active preset (RAM, not saved):
 // pad type = Note, the notes, and (optionally) off colours (root / other notes) and on colour.
 std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t modelId = kMpk249);
+
+// The 16 pads of one bank (0-3 = A-D) as they are in `dump`: type, channel, note and colours
+// (RAM writes). Puts a bank back after a scale was written on it.
+std::vector<Bytes> padBankMessages (const Bytes& dump, int bank);
+
+// Pad bank roles (Pads tab), sent to the MPK249MX script: "MPK249ROLES\t0,1,2,3\t2,1,1,1".
+enum BankRole { kRoleDrums, kRoleScale, kRoleChords, kRoleClips, kRolePlugin, kRolePreset, kRoleCount };
+std::string rolesPacket (const int roles[4], const int octaves[4]);
+
+// Pad colours the MPK249MX script uses in Live (Colours tab), sent with the roles:
+// "MPK249COLOURS\tscale_root=1,scale_note=9,...". Value = keyboard colour code 0-16, or
+// kClipColour (-1) = the clip's own colour (clip keys only).
+constexpr int kClipColour = -1;
+struct ColourKey { const char* key; const char* label; const char* group; int def; bool clipColour; };
+const std::vector<ColourKey>& colourKeys();
+std::vector<int> defaultColours();
+std::string coloursPacket (const std::vector<int>& values);
 
 // Folds RAM writes (0x31) of `extra` into the RAM writes of `base` that already cover
 // the same addresses, so a layout and a pad scale arrive together. Writes not covered
@@ -79,6 +111,9 @@ bool fieldShown (const Field&, int type);
 int fieldValue (const Bytes& dump, Control, int index, const Field&);
 void setFieldValue (Bytes& dump, Control, int index, const Field&, int value);
 std::string optionLabel (const Field&, int value);   // the option's label, or the number
+// Knobs, faders, switches and DAW buttons whose settings differ from `reference` (e.g. "knob 3"):
+// in Live the MPK249MX script expects the LiveSuit controls.
+std::vector<std::string> changedControls (const Bytes& dump, const Bytes& reference);
 std::string noteName (int note);                     // 60 -> "C4"
 extern const char* const kDawNames[5];               // Enter, Left, Right, Up, Down (dump order)
 
@@ -132,18 +167,34 @@ Bytes clockSourceMessage (bool external, uint8_t modelId = kMpk249);
 bool parseParameterPacket (const std::string& packet, std::string& name, std::string& valueText, int& value127);
 // 8 characters for the keyboard's screen: the name shortened to 5, then the value 0-127.
 std::string parameterScreenText (const std::string& name, int value127);
+// "MPK249SCALE\t<root 0-11>\t<steps a,b,c...>\t<name>": Live's current scale, from the Ableton script.
+bool parseScalePacket (const std::string& packet, int& root, std::vector<int>& steps, std::string& name);
 // "MPK249TEXT\t<text>" from the Ableton script (e.g. the preset just loaded).
 bool parseTextPacket (const std::string& packet, std::string& text);
+// "MPK249TRACK\t<id>\t<name>\t<own 0/1>\t<copy of id>": the track selected in Live. own = 1: the
+// track has its own MPK249 Layouts. "copy of": the track was duplicated from that id.
+struct SelectedTrack { std::string id, name, copyOf; bool own = false; };
+bool parseTrackPacket (const std::string& packet, SelectedTrack& track);
+// One track of the set: "MPK249TRACKLIST\t<index>\t<count>\t<id>\t<name>\t<own>".
+bool parseTrackListPacket (const std::string& packet, int& index, int& count, SelectedTrack& track);
 // Any name in 8 characters: kept if it fits, else words shortened ("A Model D Ford" -> "AMdlDFrd").
 std::string screenText8 (const std::string& name);
 // Writes 8 characters into the active preset's name (RAM 0x000): nothing is saved.
 Bytes screenTextMessage (const std::string& text, uint8_t modelId = kMpk249);
 // Pad colours from the Ableton script (clip colours): UDP packet
 // "MPK249PADS\t<first pad 0-63>\t<off colours a,b,c...>\t<on colours a,b,c...>", colours 0-16.
+// Colours "x,x,..." (all of them) = forget those pads: they come back to the layout's colours.
+constexpr uint8_t kForgetPadColour = 255;
 // The two lists have the same length and stay inside pads 0-63.
 bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, Bytes& on);
 // RAM writes for those pads: "off" colours at 0x57C + n, "on" colours at 0x5BC + n.
 std::vector<Bytes> padColourMessages (int first, const Bytes& off, const Bytes& on, uint8_t modelId = kMpk249);
 
 int programChange (const uint8_t* msg, size_t size, int channel = 0);
+
+// What a knob, fader, switch or DAW button does in Ableton Live with the MPK249MX script,
+// found from the MIDI message it sends (type, channel, CC), so a control given another
+// control's CC takes over that job. Empty label: the script does nothing with it.
+struct LiveRole { std::string label, text; };   // label: a few letters for the drawing
+LiveRole liveRole (const Bytes& dump, Control, int index);
 } // namespace mpk

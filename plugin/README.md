@@ -22,7 +22,9 @@ colours and the name on the screen. No extra app and no virtual MIDI port needed
   - **stored preset**: one of the keyboard's 30 presets becomes the active one.
 - The preset files are stored in the project: send the project to a friend and the
   layouts travel with it.
-- **Send the layout when the project opens**: open the set and the keyboard is ready.
+- **Send the layout when the project opens**: open the set and the keyboard is ready. With many
+  plugins in the project only one sends (the master if there is one, else the first loaded); in Live
+  with the MPK249MX script the script sends the selected track's layout instead.
 
 ## Pad scales
 
@@ -37,6 +39,42 @@ Only the pads: the keyboard does not let a preset remap its keys. For the keys u
 DAW's scale tool (in Live, the Scale MIDI effect). Note names follow the editor app:
 C4 = 60 (Ableton calls the same note C3).
 
+### Live's scale and chord pads (with the MPK249MX script)
+
+**Follow Live's scale** (off by default; tick it, then choose the bank, e.g. B): the MPK249MX script sends Live's current scale (the
+Scale menu of Live 12 / 13, also changed with knobs C5 and C6) and root and scale come from
+there. Every layout sent carries the pads in that scale, and when the scale changes the script
+sends the selected track's layout again. Needs the plugin's link with the script (*Show the
+knob you turn on the keyboard screen* on).
+
+**Chord pads**: one bank (bank C in the track-centred map) plays chords of the scale. Pads 1-7
+send degrees I-VII as notes 96-107 (Live: C6-B6), pads 9-15 the same degrees as notes 108-119
+(Live: C7-B7); pads 8 and 16 repeat pads 1 and 9. A MIDI Effect Rack before the synth turns
+them into chords:
+
+| Chain | Key zone (Live names) | Devices |
+| --- | --- | --- |
+| Keys | 0-95 (C-2 to B5) | Scale, *Use Current Scale* on (switch 21 turns it on / off) |
+| Triads | 96-107 (C6 to B6) | Pitch -48 semitones (*Use Current Scale* off), then Chord with *Use Current Scale* on, Shift 1 = +2, Shift 2 = +4 (scale degrees) |
+| Sevenths | 108-119 (C7 to B7) | Pitch -60 semitones (*Use Current Scale* off), then Chord with *Use Current Scale* on, Shift +2, +4, +6 |
+
+Save the synth with this MIDI Effect Rack (and MPK249 Layouts) as one Instrument Rack preset:
+every sound you make from it has keys in the scale and chords on the pads.
+
+## Pads tab: a role for each pad bank
+
+One row per bank (A-D), with a role:
+
+| Role | Who plays it | Where |
+| --- | --- | --- |
+| Drums, Live's scale, Chords, Clips 4x4 | the MPK249MX script (see [../ableton](../ableton/README.md)) | Ableton Live |
+| Scale written by the plugin (root, scale, octave of its own) | this plugin, into the keyboard's notes, with every layout | any DAW |
+| Preset notes | nobody: the layout's own pads | any DAW |
+
+Four scales on four banks, all banks as clip grids, bank D left to the preset: any mix works. In Live
+the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts loaded,
+and are sent to the script every 2 seconds (UDP 127.0.0.1:47253).
+
 ## Edit tab: the preset editor
 
 Pick a live layout, click a pad, knob, fader, switch or DAW button on the drawing and change
@@ -44,7 +82,13 @@ its fields (type, channel, CC, note, colours, mode...). A-D change the pad bank,
 control bank. With **Keyboard follows the edits** each change goes to the keyboard at once:
 only the changed byte, so it is instant. **New layout** starts from a template (Ableton +
 MPK249MX script, or Generic, a plain MIDI CC layout) or copies the current layout;
-**Save as .syx** writes a preset file for the editor app or a keyboard slot. Stored presets
+**Save as .syx** writes a preset file for the editor app or a keyboard slot. **Save preset...** saves the
+layout on the keyboard as one of its 30 presets, for good, after asking (25 is the LiveSuit the
+Ableton script expects). **Show what each control does in Live** (on by default) writes on the
+drawing the job of each knob, fader, switch and DAW button with the MPK249MX script, and clicking
+one explains it. The job comes from the CC and channel the control sends: give a knob another
+knob's CC and it takes over that job. With no layout in the list the drawing shows LiveSuit
+(preset 25) read-only. Stored presets
 can't be edited (the plugin has no copy of them). The **Help** tab explains every option and
 lists the CCs the MPK249MX script uses.
 
@@ -55,7 +99,25 @@ off), plus type, division, range, gate and swing. Every change goes straight int
 active preset's RAM (not saved). "Keyboard tempo follows the DAW" switches the keyboard's
 clock to Internal and writes the host tempo whenever it changes, so the arpeggiator runs
 with the transport stopped too (in time, but not locked to the bar). The addresses come
-from the MPK261 map and were checked against an MPK249's RAM.
+from the MPK261 map and were checked against an MPK249's RAM. In Live, where the keyboard follows Live's MIDI clock (Clock External), leave it off: the
+plugin shows a warning when it is on.
+
+## Tracks tab: one master plugin for the whole set (Ableton Live)
+
+Instead of one plugin per track, put **one** MPK249 Layouts with all your layouts on any track and
+switch **Master** on in the Tracks tab. The tab lists every track of the set (sent by the MPK249MX
+script): choose a layout next to each track. From then on selecting that track puts its layout on the
+keyboard. No need to select the track first, so the plugin window can stay where it is.
+
+- The MPK249MX script gives every track a hidden id saved in the Live Set, so the link survives
+  renaming and moving the track; a duplicated track gets a new id and keeps the original's layout.
+- A track with its own MPK249 Layouts sends its own layout (it wins over the master).
+- "Other tracks": a layout for tracks with no link, or leave the keyboard as it is.
+- Links follow a layout by name when you reorder the list.
+- Layouts and Layouts FX can share a set: they are separate files, so the script sends its messages
+  to both (ports 47249 and 47252). The first one loaded writes pad colours and screen text; the other
+  keeps the scale and the selected track, and takes over when the first is removed. The master and its
+  links live in one of them: keep the master's tracks with that kind.
 
 ## Install
 
@@ -97,8 +159,12 @@ Two versions come in the same download:
    *Envelopes*, choose *MPK249 Layouts > Layout* and draw the value (for example 3).
    In Arrangement view, automate the **Layout** parameter.
 4. Or map the Layout parameter to a control of your choice (Configure, then MIDI Map).
-5. **Follow the selected track**: with the MPK249MX Remote Script ([../ableton](../ableton/README.md);
-   the **Install Ableton script...** button in the Layouts tab copies it into Live's User Library),
+5. In Live the layouts should keep the LiveSuit controls (preset 25): a layout that moves knobs,
+   faders or switches gets a warning in the status line and in the log, because the script would
+   lose those controls.
+6. **Follow the selected track**: with the MPK249MX Remote Script ([../ableton](../ableton/README.md);
+   the **Install Ableton script...** button in the Layouts tab copies MPK249MX and MPK249MX_Port4 into
+   Live's User Library, and warns before replacing a newer script with the plugin's older copy),
    selecting a track that holds the plugin puts that track's layout on the keyboard.
    Put one instance on each track that needs its own layout and set its Layout parameter.
 
