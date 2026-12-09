@@ -119,7 +119,7 @@ void MPKLayoutsProcessor::apply (int index) { sender.request (index, "track " + 
 void MPKLayoutsProcessor::updateTrackProperties (const TrackProperties& properties)
 {
     const juce::ScopedLock sl (trackLock);
-    trackName = properties.name;
+    trackName = properties.name.value_or (juce::String());
 }
 
 juce::String MPKLayoutsProcessor::getTrackName() const
