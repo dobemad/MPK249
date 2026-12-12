@@ -2789,6 +2789,10 @@ class MPK249MX(ControlSurface):
                 # the arrows go back to the keyboard only with Preset (or Edit, Global, Program
                 # Change, Preview), which the patched firmware hands over by itself.
                 self._mx_disp_event = (u'Preset = keyboard', time.time())
+            # Old behaviour (until 12 Dec), kept here to bring it back if wanted:
+            # elif key in ('left', 'right') and FIRMWARE_UNLOCK and not self._mx_nav:
+            #     # at rest the arrows keep their own job: left = Factory settings, right = Store preset
+            #     self._mx_keyboard_press(4 if key == 'left' else 5)
             return
         if key in ('up', 'down'):
             self._mx_menu_turn(-1 if key == 'up' else 1)
