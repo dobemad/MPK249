@@ -28,6 +28,7 @@ import unicodedata
 import binascii
 import json
 import os
+import re
 from _Framework.ControlSurface import ControlSurface
 
 
@@ -72,7 +73,7 @@ DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
 SCRIPT_VERSION = u'0.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
-FIRMWARE_UNLOCK = True   # patched firmware installed on Claudio's keyboard (6 Dec 2026)
+FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
@@ -1059,7 +1060,7 @@ class MPK249MX(ControlSurface):
             self.log_message('MPK249MX knobs B: %s' % traceback.format_exc())
         self._mx_apply_knob_map()
 
-    # --- Virtual macros (Claudio, 6 Dec): the menu puts any parameter on a knob of banks A / B.
+    # --- Virtual macros (dobemad, 6 Dec): the menu puts any parameter on a knob of banks A / B.
     # Saved in the track (Track.set_data), so it stays in the Set; works on any device, no rack.
     KNOB_MAP_KEY = 'mpk249_knobs'
     KNOB_SLOTS = ['K%d%s' % (i + 1, bank) for bank in 'AB' for i in range(8)]
@@ -1691,7 +1692,7 @@ class MPK249MX(ControlSurface):
         if isinstance(item, tuple):          # plugin program
             device = self._mx_swap_target
             device.selected_preset_index = item[0]
-            self._mx_nav_end(None)           # a swap closes the browser (Claudio, 6 Dec)
+            self._mx_nav_end(None)           # a swap closes the browser (dobemad, 6 Dec)
             self._mx_preset_show(u'%s: %s' % (device.name, item[1]), item[1])
             return
         if self._mx_nav == 'swap':
@@ -1706,7 +1707,7 @@ class MPK249MX(ControlSurface):
                 pass
             browser.load_item(item)
             self._mx_swap_target = None
-            self._mx_nav_end(None)           # a swap closes the browser (Claudio, 6 Dec)
+            self._mx_nav_end(None)           # a swap closes the browser (dobemad, 6 Dec)
             self.schedule_message(2, self._mx_end_hotswap)   # and Live's browser leaves hot-swap mode
             self._mx_preset_show(u'Swapped: %s' % self._mx_base_name(item.name), self._mx_base_name(item.name))
         else:
@@ -2815,7 +2816,7 @@ class MPK249MX(ControlSurface):
                     self._mx_nav_end(None)                # the K8C chain cursor gives way to the menu
                 self._mx_menu_open_main()
             elif not self._mx_nav:
-                # at rest the arrows do nothing (Claudio, 12 Dec): one press too many after leaving
+                # at rest the arrows do nothing (dobemad, 12 Dec): one press too many after leaving
                 # the menu must not land in the keyboard's Factory / Store pages. The data knob and
                 # the arrows go back to the keyboard only with Preset (or Edit, Global, Program
                 # Change, Preview), which the patched firmware hands over by itself.
@@ -2876,7 +2877,14 @@ class MPK249MX(ControlSurface):
             return
         items = frame['items']
         if items:
-            frame['index'] = max(0, min(len(items) - 1, frame['index'] + delta))
+            index = frame['index']
+            for _ in range(abs(delta)):
+                nxt = index + (1 if delta > 0 else -1)
+                while 0 <= nxt < len(items) and items[nxt][1] == 'sep':
+                    nxt += 1 if delta > 0 else -1               # the cursor jumps over a separator line
+                if 0 <= nxt < len(items):
+                    index = nxt
+            frame['index'] = index
 
     def _mx_menu_enter(self):
         frame = self._mx_menu[-1]
@@ -2887,6 +2895,8 @@ class MPK249MX(ControlSurface):
         if not frame['items']:
             return
         label, kind, fn = frame['items'][frame['index']]
+        if kind == 'sep':
+            return
         try:
             if kind == 'sub':
                 sub = fn()
@@ -2913,6 +2923,8 @@ class MPK249MX(ControlSurface):
             fresh['index'] = min(frame['index'], max(0, len(fresh['items']) - 1))
             self._mx_menu[-1] = fresh
 
+    MENU_SEPARATOR = (u'-' * 18, 'sep', None)   # a line between groups; the cursor never stops on it
+
     @staticmethod
     def _mx_frame(title, items, rebuild=None, index=0):
         return {'title': title, 'items': items, 'index': index, 'rebuild': rebuild}
@@ -2920,7 +2932,7 @@ class MPK249MX(ControlSurface):
     def _mx_on_off(self, flag):
         return u'On' if flag else u'Off'
 
-    # --- Chords rack put on the track by itself (Claudio, 6 Dec) ---
+    # --- Chords rack put on the track by itself (dobemad, 6 Dec) ---
     CHORDS_RACK = u'MPK249 Scala e Accordi'   # .adg in the User Library: Scale + Chord chains
 
     def _mx_chords_bank_active(self):
@@ -3055,6 +3067,7 @@ class MPK249MX(ControlSurface):
         if devices:
             items.append((u'+Devices (%d)' % len(devices), 'sub', self._mx_menu_devices))
         items.append((u'Add effect', 'open', lambda: self._mx_add_open('audio_effects')))
+        items.append(self.MENU_SEPARATOR)                  # above: the track's devices, below: Live (dobemad, 12 Dec)
         items.append((u'+New track', 'sub', self._mx_menu_new_track))
         items.append((u'+Scale: %s %s' % (self.NOTE_NAMES[song.root_note % 12], song.scale_name), 'sub', self._mx_menu_scale))
         items.append((u'+Record: %s' % self._mx_bars_label(self._mx_record_bars), 'sub', self._mx_menu_record))
@@ -3206,25 +3219,113 @@ class MPK249MX(ControlSurface):
                                   rebuild=build)
         return build()
 
+    # Parameter groups (dobemad, 12 Dec): a synth's parameters by job, Oscillators / Filters / Amp /
+    # Envelopes / LFOs / Global. Names that share a prefix with a number ("Osc 1 ...", "Env 2 ...")
+    # form a sub-group, so an envelope named after an oscillator stays inside that oscillator.
+    PARAM_GROUPS = (
+        (u'Oscillators', ('osc', 'oscillator', 'sub', 'noise', 'wave', 'wt', 'unison', 'voice', 'voices')),
+        (u'Filters', ('flt', 'filter', 'filt', 'cutoff', 'res', 'resonance', 'fe')),
+        (u'Amp', ('amp', 'vca', 'ae', 'volume')),
+        (u'Envelopes', ('env', 'envelope', 'eg', 'adsr', 'pe')),
+        (u'LFOs', ('lfo',)),
+    )
+    PARAM_GROUP_OTHER = u'Global'
+    PARAM_GROUPS_MIN = 16      # fewer parameters than this: one flat list, as before
+    PARAM_PREFIX = re.compile(r'^\s*([A-Za-z]+)(?:[ -]?(\d+|[A-D]\b))?')
+
+    def _mx_param_key(self, name):
+        """('Osc 1', 'Oscillators') for 'Osc 1 Transp'; (None, group) for names with no number."""
+        m = self.PARAM_PREFIX.match(name)
+        if not m:
+            return None, self.PARAM_GROUP_OTHER
+        word, number = m.group(1), m.group(2)
+        if number and number.isalpha() and word.lower() not in ('osc', 'oscillator', 'op', 'operator'):
+            number = None                # "Amp A Slope" is the amp's attack slope, not an "Amp A"
+        group = self.PARAM_GROUP_OTHER
+        for title, words in self.PARAM_GROUPS:
+            if word.lower() in words:
+                group = title
+                break
+        if group == self.PARAM_GROUP_OTHER:
+            return None, group
+        return (u'%s %s' % (word, number) if number else word), group
+
+    def _mx_param_step(self, p, delta):
+        """One click of the knob: quantized = next item, otherwise 1% of the range. Some parameters are
+        not marked quantized but take whole numbers only (Wavetable 'Osc 1 Transp', -24..24 st):
+        if 1% does not move them, go to the next whole number."""
+        old = p.value
+        if p.is_quantized:
+            p.value = max(p.min, min(p.max, old + delta))
+            return
+        span = p.max - p.min
+        p.value = max(p.min, min(p.max, old + delta * span / 100.0))
+        if p.value == old and span > 1:
+            if old == int(old):
+                whole = int(old) + (1 if delta > 0 else -1)
+            else:
+                whole = int(old) + (1 if delta > 0 else 0)
+            p.value = max(p.min, min(p.max, float(whole)))
+
     def _mx_menu_params(self, device):
-        """The device's parameters (as Live lists them; a plugin shows the ones in its Configure list):
-        click one, turn to change it."""
+        """The device's parameters (as Live lists them; a plugin shows the ones in its Configure list),
+        grouped by job when there are many: click one, turn to change it."""
         params = [p for p in device.parameters if p.is_enabled and p.name != 'Device On']
 
         def value_frame(p):
-            def step(delta):
-                if p.is_quantized:
-                    p.value = max(p.min, min(p.max, p.value + delta))
-                else:
-                    span = p.max - p.min
-                    p.value = max(p.min, min(p.max, p.value + delta * span / 100.0))   # 1% per click
             return {'title': p.name, 'index': 0, 'rebuild': None,
-                    'value': (lambda: u'%s' % p, step)}
+                    'value': (lambda: u'%s' % p, lambda delta: self._mx_param_step(p, delta))}
 
-        def build():
-            return self._mx_frame(device.name, [(u'%s: %s' % (p.name, p), 'sub', (lambda p=p: value_frame(p))) for p in params],
-                                  rebuild=build)
-        return build()
+        def short(p, key):
+            name = p.name
+            if key and name.lower().startswith(key.lower()):
+                name = name[len(key):].strip(u' -:') or p.name   # inside "Osc 1": "Transp", not "Osc 1 Transp"
+            return name
+
+        def param_list(title, chosen, key=None):
+            def build():
+                return self._mx_frame(title, [(u'%s: %s' % (short(p, key), p), 'sub', (lambda p=p: value_frame(p)))
+                                              for p in chosen], rebuild=build)
+            return build()
+
+        if len(params) < self.PARAM_GROUPS_MIN:
+            return param_list(device.name, params)
+        groups = {}          # group title -> list of (key, [params]) in Live's order
+        for p in params:
+            key, group = self._mx_param_key(p.name)
+            keys = groups.setdefault(group, [])
+            for k, chosen in keys:
+                if k == key:
+                    chosen.append(p)
+                    break
+            else:
+                keys.append((key, [p]))
+        titles = [t for t, _ in self.PARAM_GROUPS if t in groups]
+        if self.PARAM_GROUP_OTHER in groups:
+            titles.append(self.PARAM_GROUP_OTHER)
+        if len(titles) < 2:
+            return param_list(device.name, params)           # names say nothing about jobs (many plugins)
+
+        def group_frame(title):
+            keys = groups[title]
+            if len(keys) == 1:
+                key, chosen = keys[0]
+                return param_list(title if key is None else key, chosen, key)
+
+            def build():
+                items = []
+                for key, chosen in keys:
+                    if key is None:
+                        items.extend((u'%s: %s' % (p.name, p), 'sub', (lambda p=p: value_frame(p))) for p in chosen)
+                    elif len(chosen) == 1:
+                        p = chosen[0]
+                        items.append((u'%s: %s' % (p.name, p), 'sub', (lambda p=p: value_frame(p))))
+                    else:
+                        items.append((u'+%s' % key, 'sub', (lambda k=key, c=chosen: param_list(k, c, k))))
+                return self._mx_frame(title, items, rebuild=build)
+            return build()
+
+        return self._mx_frame(device.name, [(u'+%s' % t, 'sub', (lambda t=t: group_frame(t))) for t in titles])
 
     def _mx_delete_device(self, device):
         parent = device.canonical_parent
