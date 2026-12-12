@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.7'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.8'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -753,6 +753,65 @@ class MPK249MX(ControlSurface):
                 self._mx_grid_error_logged = True
                 self.log_message('MPK249MX pad banks: %s' % traceback.format_exc())
 
+    def _mx_knob_target(self, slot):
+        """The parameter knob 'slot' (0-7 = K1A-K8A, 8-15 = K1B-K8B) drives right now, or None."""
+        knobs = list(self._mx_knobs_a) + list(getattr(self, '_mx_macro_knobs', []) or [])
+        if slot >= len(knobs):
+            return None
+        element = knobs[slot]
+        try:
+            getter = getattr(element, 'mapped_parameter', None)
+            return getter() if getter is not None else getattr(element, '_parameter_to_map_to', None)
+        except Exception:
+            return None
+
+    KNOB_C_NAMES = (u'Pan', u'Send A', u'Send B', u'Groove', u'Root', u'Scale', u'Drm page', u'Preset')
+
+    SHORT_WORDS = {'attack': u'Atk', 'decay': u'Dec', 'sustain': u'Sus', 'release': u'Rel', 'resonance': u'Res',
+                   'frequency': u'Freq', 'cutoff': u'Cut', 'level': u'Lvl', 'shape': u'Shp', 'amount': u'Amt',
+                   'detune': u'Det', 'volume': u'Vol', 'octave': u'Oct', 'semitone': u'Semi', 'transpose': u'Trn',
+                   'position': u'Pos', 'filter': u'Flt', 'envelope': u'Env', 'oscillator': u'Osc', 'drive': u'Drv',
+                   'feedback': u'Fb', 'time': u'Tm', 'rate': u'Rt', 'speed': u'Spd', 'depth': u'Dpt'}
+
+    @classmethod
+    def _mx_short_name(cls, name, width):
+        """'FEG1 Attack' -> 'FEG1 Atk' in 'width' characters: common words shortened first, then the
+        spaces, then the inner lower-case vowels."""
+        name = (name or u'-').strip()
+        if len(name) <= width:
+            return name
+        words = [w for w in name.replace(u'<', u' ').replace(u'>', u' ').split() if w]
+        words = [cls.SHORT_WORDS.get(w.lower(), w) for w in words]
+        text = u' '.join(words)
+        if len(text) > width:
+            text = u''.join(w[:1].upper() + w[1:] for w in words)
+        if len(text) > width:
+            out = []
+            for k, c in enumerate(text):
+                inner = k > 0 and text[k - 1].isalpha() and c in u'aeiou'
+                if not inner or len(text) - (k - len(out)) <= width:
+                    out.append(c)
+            text = u''.join(out)
+        return text[:width]
+
+    def _mx_knob_map_lines(self, bank):
+        """80 cells: the 8 knobs of a bank, two columns of four: '1 Freq    5 Attack'."""
+        names = []
+        for i in range(8):
+            if bank < 2:
+                p = self._mx_knob_target(bank * 8 + i)
+                names.append(p.name if p is not None else u'-')
+            else:
+                names.append(self.KNOB_C_NAMES[i])
+        cells = []
+        for row in range(4):
+            for col in (row, row + 4):
+                cells += self._mx_lcd(u'%d%s' % (col + 1, self._mx_short_name(names[col], 9)), 10)
+        return cells
+
+    def _mx_show_knob_map(self, bank, seconds=4.0):
+        self._mx_disp_map = (bank, time.time() + seconds)
+
     def _mx_watch_parameters(self):
         moved = None
         for i, element in enumerate(self._mx_watched):
@@ -1089,10 +1148,10 @@ class MPK249MX(ControlSurface):
             if device is not None and self._mx_is_ours(device):
                 # The MPK249 Layouts plugin has nothing for the knobs: point them at the instrument.
                 self.schedule_message(1, self._mx_appoint_instrument)
-            parameters = list(device.parameters)[9:17] if device is not None else []
+            parameters = self._mx_knobs_b_defaults(device)
             for i, knob in enumerate(self._mx_macro_knobs):
                 knob.release_parameter()
-                if i < len(parameters):
+                if i < len(parameters) and parameters[i] is not None:
                     knob.connect_to(parameters[i])
         except Exception:
             self.log_message('MPK249MX knobs B: %s' % traceback.format_exc())
@@ -1100,6 +1159,26 @@ class MPK249MX(ControlSurface):
 
     # --- Virtual macros (dobemad, 6 Dec): the menu puts any parameter on a knob of banks A / B.
     # Saved in the track (Track.set_data), so it stays in the Set; works on any device, no rack.
+    def _mx_knobs_b_defaults(self, device):
+        """Knobs B by default: macros 9-16 of a rack; for any other device the SECOND bank of 8 that
+        Live itself uses for it (the first one is on knobs A: Live's device bank). For a plugin that is
+        parameters 9-16, as before; for a Live device it is its next bank by function (12 Dec: before,
+        Analog's knobs B got 'Slide Dest A' and such)."""
+        if device is None:
+            return []
+        if getattr(device, 'can_have_chains', False):
+            return list(device.parameters)[9:17]
+        try:
+            from _Generic.Devices import parameter_banks
+            banks = parameter_banks(device)
+            if len(banks) > 1:
+                return [p for p in banks[1]]
+        except Exception:
+            if not getattr(self, '_mx_banks_error_logged', False):
+                self._mx_banks_error_logged = True
+                self.log_message('MPK249MX knobs B banks: %s' % traceback.format_exc())
+        return list(device.parameters)[9:17]
+
     KNOB_MAP_KEY = 'mpk249_knobs'
     KNOB_SLOTS = ['K%d%s' % (i + 1, bank) for bank in 'AB' for i in range(8)]
 
@@ -1152,12 +1231,15 @@ class MPK249MX(ControlSurface):
             self._device.set_enabled(False)
             device = self.song().appointed_device
             defaults = list(device.parameters) if device is not None else []
+            defaults_b = self._mx_knobs_b_defaults(device)
             knobs = list(self._mx_knobs_a) + list(self._mx_macro_knobs)
             for i, knob in enumerate(knobs):
                 target = params[i]
                 if target is None:
-                    n = 1 + i if i < 8 else 9 + (i - 8)
-                    target = defaults[n] if n < len(defaults) else None
+                    if i < 8:
+                        target = defaults[1 + i] if 1 + i < len(defaults) else None
+                    else:
+                        target = defaults_b[i - 8] if i - 8 < len(defaults_b) else None
                 knob.release_parameter()
                 if target is not None:
                     knob.connect_to(target)
@@ -2754,7 +2836,17 @@ class MPK249MX(ControlSurface):
         listing = self._mx_nav_list_lines()
         if listing is not None:
             return listing
-        menu = self._mx_menu_lines()
+        knob_map = getattr(self, '_mx_disp_map', None)
+        if knob_map is not None:
+            if now < knob_map[1]:
+                return self._mx_knob_map_lines(knob_map[0])
+            self._mx_disp_map = None
+        param = getattr(self, '_mx_disp_param', None)
+        # a knob turned while a menu is open: show it for a moment, then the menu again (dobemad, 12 Dec);
+        # not when the change comes from the menu itself (its value page shows it already)
+        knob_first = (param is not None and now - param[3] < 2.0 and
+                      param[3] - getattr(self, '_mx_menu_time', 0) > 0.4)
+        menu = None if knob_first else self._mx_menu_lines()
         if menu is not None:
             return menu
         song = self.song()
@@ -3580,7 +3672,11 @@ class MPK249MX(ControlSurface):
         track = self.song().view.selected_track
 
         def label(slot, entry):
+            # yours (marked *) or what the knob drives now by default (Live's device bank)
             p = self._mx_knob_resolve(track, entry)
+            if p is not None:
+                return u'%s*%s' % (self.KNOB_SLOTS[slot], p.name)
+            p = self._mx_knob_target(slot)
             return u'%s %s' % (self.KNOB_SLOTS[slot], p.name if p is not None else u'-')
 
         def pick_param(slot, entry):
@@ -3602,8 +3698,10 @@ class MPK249MX(ControlSurface):
 
         def build():
             data = self._mx_knob_map_get(track)
-            return self._mx_frame(u'Knobs A/B', [(label(i, data[i]), 'sub', (lambda i=i: devices_frame(i))) for i in range(16)],
-                                  rebuild=build)
+            items = [(u'Show map A', 'do', lambda: self._mx_show_knob_map(0)),
+                     (u'Show map B', 'do', lambda: self._mx_show_knob_map(1))]
+            items += [(label(i, data[i]), 'sub', (lambda i=i: devices_frame(i))) for i in range(16)]
+            return self._mx_frame(u'Knobs A/B (*=yours)', items, rebuild=build)
         return build()
 
     # Parameter groups (dobemad, 12 Dec): a synth's parameters by job, Oscillators / Filters / Amp /
@@ -3920,6 +4018,7 @@ class MPK249MX(ControlSurface):
                 self._mx_chords_ensure()
         if 0x19 in changed and body[0x19] < 3:
             self._mx_kbd_event('Knob bank %s' % 'ABC'[body[0x19]])
+            self._mx_show_knob_map(body[0x19])     # what the 8 knobs of that bank do (dobemad, 12 Dec)
         for address, label in self.KBD_GLOBAL_STATES:
             if address in changed:
                 self._mx_kbd_event('%s %s' % (label, 'On' if body[address] else 'Off'))
