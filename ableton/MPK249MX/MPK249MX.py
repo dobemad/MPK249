@@ -74,7 +74,7 @@ DISPLAY_BRIDGE_PORT = 47250
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
 SCRIPT_VERSION = u'0.5'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
-CUSTOM_CHARS = False     # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
+CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
                          # the display's own characters; curves are drawn as filled bars (24 levels).
                          # With an older patch keep it False: there 02 with data gives the display back.
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
