@@ -70,7 +70,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on Claudio's keyboard (6 Dec 2026)
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
@@ -2768,7 +2768,7 @@ class MPK249MX(ControlSurface):
         elif self._mx_menu:
             self._mx_menu_turn(delta)
         else:
-            self._mx_disp_event = (u'Click knob = menu', time.time())
+            self._mx_disp_event = (u'Click knob = menu', time.time())   # Preset gives the knob to the keyboard
 
     def _mx_panel_key(self, key):
         self._mx_menu_time = time.time()
@@ -2783,9 +2783,12 @@ class MPK249MX(ControlSurface):
                 if self._mx_nav:
                     self._mx_nav_end(None)                # the K8C chain cursor gives way to the menu
                 self._mx_menu_open_main()
-            elif key in ('left', 'right') and FIRMWARE_UNLOCK and not self._mx_nav:
-                # at rest the arrows keep their own job: left = Factory settings, right = Store preset
-                self._mx_keyboard_press(4 if key == 'left' else 5)
+            elif not self._mx_nav:
+                # at rest the arrows do nothing (Claudio, 12 Dec): one press too many after leaving
+                # the menu must not land in the keyboard's Factory / Store pages. The data knob and
+                # the arrows go back to the keyboard only with Preset (or Edit, Global, Program
+                # Change, Preview), which the patched firmware hands over by itself.
+                self._mx_disp_event = (u'Preset = keyboard', time.time())
             return
         if key in ('up', 'down'):
             self._mx_menu_turn(-1 if key == 'up' else 1)
