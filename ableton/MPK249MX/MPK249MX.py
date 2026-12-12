@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
@@ -325,6 +325,39 @@ class MPK249MX(ControlSurface):
         return song.root_note % 12, steps
 
     SETTINGS_FILE = u'MPK249MX_settings.txt'   # written by the plugin next to this script
+    PREFS_FILE = u'MPK249MX_prefs.txt'         # written by this script: choices made in the knob menu
+    KNOB_VIEWS = ((u'graph', u'Graph'), (u'bar', u'Bars'))   # what a turned knob shows (menu > Display)
+
+    def _mx_prefs_path(self):
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), self.PREFS_FILE)
+
+    def _mx_prefs(self):
+        prefs = getattr(self, '_mx_prefs_cache', None)
+        if prefs is None:
+            prefs = {}
+            try:
+                with open(self._mx_prefs_path(), 'rb') as f:
+                    for line in f.read().decode('utf-8', 'ignore').splitlines():
+                        parts = line.strip().split('\t')
+                        if len(parts) == 2:
+                            prefs[parts[0]] = parts[1]
+            except Exception:
+                pass                                # no file yet: defaults
+            self._mx_prefs_cache = prefs
+        return prefs
+
+    def _mx_set_pref(self, key, value):
+        prefs = self._mx_prefs()
+        prefs[key] = value
+        try:
+            with open(self._mx_prefs_path(), 'wb') as f:
+                f.write(u''.join(u'%s\t%s\n' % kv for kv in sorted(prefs.items())).encode('utf-8'))
+        except Exception as e:
+            self.log_message('MPK249MX prefs not saved: %s' % e)
+
+    def _mx_knob_view(self):
+        view = self._mx_prefs().get('knob_view', u'graph')
+        return view if view in dict(self.KNOB_VIEWS) else u'graph'
     SETTINGS_CHECK = 1.0                        # seconds between two looks at the file's date
 
     def _mx_poll_roles(self):
@@ -2480,6 +2513,8 @@ class MPK249MX(ControlSurface):
 
     def _mx_graph_rows(self, parameter):
         """60 cells (rows 2-4) with the shape the parameter belongs to, or None."""
+        if self._mx_knob_view() != u'graph':
+            return None                             # menu > Display > Knob view: Bars
         try:
             prefix, found = self._mx_graph_siblings(parameter)
             if prefix is None:
@@ -3179,7 +3214,21 @@ class MPK249MX(ControlSurface):
         items.append((u'+Scale: %s %s' % (self.NOTE_NAMES[song.root_note % 12], song.scale_name), 'sub', self._mx_menu_scale))
         items.append((u'+Record: %s' % self._mx_bars_label(self._mx_record_bars), 'sub', self._mx_menu_record))
         items.append((u'+Tempo: %.1f BPM' % song.tempo, 'sub', self._mx_menu_time_items))
+        items.append((u'+Display', 'sub', self._mx_menu_display))
         return self._mx_frame(track.name, items, rebuild=self._mx_menu_main)
+
+    def _mx_menu_display(self):
+        """How the display shows things: for now, a turned knob as a curve (Graph) or as a bar (Bars)."""
+        views = self.KNOB_VIEWS
+
+        def build():
+            names = dict(views)
+            return self._mx_frame(u'Display', [
+                (u'+Knob view: %s' % names[self._mx_knob_view()], 'sub', lambda: self._mx_frame(
+                    u'Knob view', [(label, 'pick', (lambda v=v: self._mx_set_pref('knob_view', v))) for v, label in views],
+                    index=[v for v, l in views].index(self._mx_knob_view()))),
+            ], rebuild=build)
+        return build()
 
     QUANT_GRIDS = (('rec_q_no_q', 'Off'), ('rec_q_quarter', '1/4'), ('rec_q_eight', '1/8'),
                    ('rec_q_eight_triplet', '1/8T'), ('rec_q_sixtenth', '1/16'),
@@ -3543,7 +3592,13 @@ class MPK249MX(ControlSurface):
             if rows is not None:
                 text = get().strip()[:9]                  # the curve moves while you turn
                 return ([127] + self._mx_lcd(frame['title'], 18 - len(text)) + [32] + self._mx_lcd(text, len(text)))[:20] + rows
-            return title + self._mx_lcd(u'', 20) + self._mx_lcd(u'  ' + get(), 20) + self._mx_lcd(u'Turn  Click=OK', 20)
+            param = frame.get('param')
+            bar = self._mx_lcd(u'', 20)
+            if param is not None:
+                span = param.max - param.min
+                filled = int(round(20 * (param.value - param.min) / span)) if span > 0 else 0
+                bar = [0x10] * max(0, min(20, filled)) + [32] * (20 - max(0, min(20, filled)))
+            return title + self._mx_lcd(u'  ' + get(), 20) + bar + self._mx_lcd(u'Turn  Click=OK', 20)
         items = frame['items']
         index = frame['index']
         names = [label for label, kind, fn in items] or [u'(empty)']
