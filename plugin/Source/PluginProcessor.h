@@ -105,6 +105,9 @@ public:
     // While the MPK249MX script runs (a packet in the last 10 s), pad bank A belongs to the Drum Rack
     // (the script maps the pads onto it): no scale or chords are written there.
     static bool scriptActive();
+    // Ableton Live features (Tracks and Colours tabs, the (Live) pad roles, the script link): only
+    // in Live, or in a standalone plugin while the MPK249MX script talks to it. Elsewhere hidden.
+    static bool liveFeatures();
     static void scriptSeen();
     bool scaleBlockedOnBankA() const;            // the pad scale with Live's root and steps when followed
     bool scaleGoesWithLayouts() const;

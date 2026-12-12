@@ -282,6 +282,12 @@ mpk::PadScale MPKLayoutsProcessor::effectivePadScale() const
 namespace { std::atomic<double> lastScriptPacket { -1.0e9 }; }
 
 void MPKLayoutsProcessor::scriptSeen() { lastScriptPacket = juce::Time::getMillisecondCounterHiRes(); }
+bool MPKLayoutsProcessor::liveFeatures()
+{
+    static const bool inLive = juce::PluginHostType().isAbletonLive();
+    return inLive || scriptActive();
+}
+
 bool MPKLayoutsProcessor::scriptActive() { return juce::Time::getMillisecondCounterHiRes() - lastScriptPacket.load() < 10000.0; }
 
 bool MPKLayoutsProcessor::scaleBlockedOnBankA() const

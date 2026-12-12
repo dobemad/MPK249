@@ -654,6 +654,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     setResizable (true, true);
     setResizeLimits (720, 480, 1800, 1400);
     setSize (1000, 680);
+    applyLiveFeatures();
     startTimerHz (5);
 }
 
@@ -812,6 +813,26 @@ void MPKLayoutsEditor::timerCallback()
     const auto s = proc.sender.getStatus();
     if (s != shownStatus) { shownStatus = s; status.setText (s, juce::dontSendNotification); }
     if (proc.sender.getLastApplied() != shownApplied) { shownApplied = proc.sender.getLastApplied(); list.repaint(); }
+    if ((int) MPKLayoutsProcessor::liveFeatures() != shownLiveFeatures) applyLiveFeatures();
+}
+
+// Outside Ableton Live the Live-only parts are hidden or switched off, and the Layouts tab says so.
+void MPKLayoutsEditor::applyLiveFeatures()
+{
+    const bool live = MPKLayoutsProcessor::liveFeatures();
+    shownLiveFeatures = (int) live;
+    tracksTab.setVisible (live);
+    coloursTab.setVisible (live);
+    paramToggle.setEnabled (live);
+    help.setText (juce::String ("Layout N goes on the keyboard when the Layout parameter is N (automation, clip envelope), "
+                                "or on Program Change N. Live layouts are written into the active preset's RAM: instant, not saved.")
+                      + (live ? juce::String()
+                              : juce::String ("\nNot in Ableton Live: the Live-only parts (Tracks and Colours tabs, (Live) pad roles, "
+                                              "script link) are hidden or off. They need Live and the MPK249MX script.")),
+                  juce::dontSendNotification);
+    padsPanel.refresh();
+    if (! live && (tab == 5 || tab == 7)) showTab (0);
+    resized();
 }
 
 void MPKLayoutsEditor::paint (juce::Graphics& g) { g.fillAll (bg); }
@@ -838,7 +859,7 @@ void MPKLayoutsEditor::resized()
     title.setBounds (top.removeFromLeft (170));
     buildLabel.setBounds (top.withTrimmedBottom (4));
     r.removeFromTop (4);
-    auto helpArea = r.removeFromTop (36);
+    auto helpArea = r.removeFromTop (shownLiveFeatures == 0 ? 52 : 36);   // one more line outside Live
     help.setBounds (helpArea);
     r.removeFromTop (6);
     auto row = r.removeFromTop (28);
@@ -964,8 +985,14 @@ void PadsPanel::refresh()
         scale[i].setEnabled (own);
     }
     shownLive = MPKLayoutsProcessor::scriptActive();
-    liveInfo.setText (shownLive ? "MPK249MX script running: the (Live) roles are active."
-                                : "No MPK249MX script: only \"Scale written by the plugin\" and \"Preset notes\" do something.",
+    const bool live = MPKLayoutsProcessor::liveFeatures();
+    for (int i = 0; i < 4; ++i)
+        for (int r = 0; r < mpk::kRoleCount; ++r)
+            role[i].setItemEnabled (r + 1, live || r >= mpk::kRolePlugin);   // (Live) roles: only in Live
+    reset.setEnabled (live);
+    liveInfo.setText (! live ? "Not in Ableton Live: the (Live) roles are off. Use \"Scale written by the plugin\" or \"Preset notes\"."
+                      : shownLive ? "MPK249MX script running: the (Live) roles are active."
+                                  : "No MPK249MX script: only \"Scale written by the plugin\" and \"Preset notes\" do something.",
                       juce::dontSendNotification);
 }
 

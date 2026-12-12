@@ -159,6 +159,8 @@ private:
     PresetEditorPanel editPanel;
     juce::TextEditor helpText;
     int tab = 0;
+    int shownLiveFeatures = -1;   // -1 = not applied yet
+    void applyLiveFeatures();
     bool midiOptions = true;
 
     juce::Label title, buildLabel, portLabel, labelLabel, displayLabel, status, help;
