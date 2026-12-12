@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
@@ -757,6 +757,7 @@ class MPK249MX(ControlSurface):
         span = parameter.max - parameter.min
         value127 = int(round(127.0 * (parameter.value - parameter.min) / span)) if span > 0 else 0
         self._mx_send_display(parameter.name, value_text, value127)
+        self._mx_disp_graph = parameter
 
     def _mx_send_display(self, name, value_text, value127):
         self._mx_disp_param = (name, value_text, value127, time.time())
@@ -2449,6 +2450,107 @@ class MPK249MX(ControlSurface):
         current = self._mx_lcd(name, 39)
         return line1[:20] + [126] + current[:19] + current[19:39] + other(index + 1)
 
+    # --- Curves on the display (dobemad, 12 Dec): turning an envelope or filter parameter draws its
+    # shape on rows 2-4, 20 columns x 9 levels (3 per row: '_' low, '-' middle, "'" high; '|' for steep
+    # steps). The keyboard's font has no backslash (92 is the yen sign), so no '\' anywhere.
+    GRAPH_ENV_WORDS = (('attack', 'atk'), ('decay', 'dec'), ('sustain', 'sus'), ('release', 'rel'))
+    GRAPH_FILTER_WORDS = ('freq', 'cutoff', 'frequency')
+    GRAPH_RES_WORDS = ('res', 'reso', 'resonance', 'q')
+
+    @staticmethod
+    def _mx_norm(p):
+        span = p.max - p.min
+        return max(0.0, min(1.0, (p.value - p.min) / span)) if span > 0 else 0.0
+
+    def _mx_graph_siblings(self, parameter):
+        """(prefix, {word: parameter}) of the parameter's module: 'Amp Decay' -> 'Amp', its Attack..."""
+        device = parameter.canonical_parent
+        if not isinstance(device, Live.Device.Device):
+            return None, {}
+        name = parameter.name.strip()
+        prefix, _, last = name.rpartition(u' ')
+        if not last:
+            return None, {}
+        found = {}
+        for p in device.parameters:
+            pre, _, word = p.name.strip().rpartition(u' ')
+            if pre == prefix:
+                found[word.lower()] = p
+        return prefix, found
+
+    def _mx_graph_rows(self, parameter):
+        """60 cells (rows 2-4) with the shape the parameter belongs to, or None."""
+        try:
+            prefix, found = self._mx_graph_siblings(parameter)
+            if prefix is None:
+                return None
+            word = parameter.name.strip().rpartition(u' ')[2].lower()
+
+            def pick(words):
+                for w in words:
+                    if w in found:
+                        return found[w]
+                return None
+            if any(word in words for words in self.GRAPH_ENV_WORDS):
+                a, d, s, r = [pick(words) for words in self.GRAPH_ENV_WORDS]
+                if a is None or r is None:
+                    return None
+                return self._mx_draw_levels(self._mx_env_levels(self._mx_norm(a), self._mx_norm(d) if d else 0.3,
+                                                                self._mx_norm(s) if s else 1.0, self._mx_norm(r)))
+            if word in self.GRAPH_FILTER_WORDS or word in self.GRAPH_RES_WORDS:
+                freq = pick(self.GRAPH_FILTER_WORDS)
+                if freq is None:
+                    return None
+                res = pick(self.GRAPH_RES_WORDS)
+                kind = pick(('type',))
+                high = kind is not None and u'high' in kind.str_for_value(kind.value).lower()
+                return self._mx_draw_levels(self._mx_filter_levels(self._mx_norm(freq), self._mx_norm(res) if res else 0.0, high))
+        except Exception:
+            return None
+        return None
+
+    @staticmethod
+    def _mx_env_levels(a, d, s, r):
+        """ADSR as 20 levels 0-8: rise over the attack, fall to the sustain, hold, fall over the release."""
+        wa, wd, wr = 1 + int(round(a * 5)), 1 + int(round(d * 5)), 1 + int(round(r * 5))
+        hold = max(2, 19 - wa - wd - wr)
+        top, sus = 8, int(round(s * 8))
+        levels = [0]
+        levels += [int(round(top * (i + 1) / float(wa))) for i in range(wa)]
+        levels += [int(round(top - (top - sus) * (i + 1) / float(wd))) for i in range(wd)]
+        levels += [sus] * hold
+        levels += [int(round(sus - sus * (i + 1) / float(wr))) for i in range(wr)]
+        return (levels + [0] * 20)[:20]
+
+    @staticmethod
+    def _mx_filter_levels(freq, res, high):
+        """Low-pass: flat, a bump at the cutoff (resonance), then down; high-pass is the mirror."""
+        knee = int(round(freq * 17)) + 1
+        levels = []
+        for x in range(20):
+            if x < knee:
+                levels.append(6)
+            elif x == knee:
+                levels.append(min(8, 6 + int(round(res * 2.5))))
+            else:
+                levels.append(max(0, 6 - 2 * (x - knee)))
+        return levels[::-1] if high else levels
+
+    @staticmethod
+    def _mx_draw_levels(levels):
+        rows = [[32] * 20 for _ in range(3)]          # rows[0] = top
+        marks = (95, 45, 39)                           # '_' '-' "'"
+        for x, level in enumerate(levels):
+            level = max(0, min(8, level))
+            row, sub = 2 - level // 3, level % 3
+            rows[row][x] = marks[sub]
+            prev = levels[x - 1] if x else level
+            if abs(prev - level) >= 3:                 # steep: a vertical line between the two rows
+                low, high = sorted((prev, level))
+                for between in range(low // 3 + 1, high // 3):
+                    rows[2 - between][x] = 124
+        return rows[0] + rows[1] + rows[2]
+
     def _mx_display_lines(self):
         now = time.time()
         song = self.song()
@@ -2476,6 +2578,11 @@ class MPK249MX(ControlSurface):
             line2 = self._mx_lcd(event[0], 20)
         elif param is not None and now - param[3] < 3.0:
             name, value_text, value127 = param[:3]
+            graph = getattr(self, '_mx_disp_graph', None)
+            rows = self._mx_graph_rows(graph) if graph is not None and graph.name == name else None
+            if rows is not None:
+                text = value_text.strip()[:9]
+                return self._mx_lcd(name, 19 - len(text)) + [32] + self._mx_lcd(text, len(text)) + rows
             filled = int(round(5 * max(0, min(127, value127)) / 127.0))
             text = u'%s' % value_text.strip()
             value = self._mx_lcd(text, 6)[:min(len(text), 6)]
@@ -3287,7 +3394,7 @@ class MPK249MX(ControlSurface):
         params = [p for p in device.parameters if p.is_enabled and p.name != 'Device On']
 
         def value_frame(p):
-            return {'title': p.name, 'index': 0, 'rebuild': None,
+            return {'title': p.name, 'index': 0, 'rebuild': None, 'param': p,
                     'value': (lambda: u'%s' % p, lambda delta: self._mx_param_step(p, delta))}
 
         osc_letters = any(re.match(r'Osc-[A-D]\b', p.name) for p in params)
@@ -3432,6 +3539,10 @@ class MPK249MX(ControlSurface):
         title = ([127] + self._mx_lcd(frame['title'], 19)) if back else self._mx_lcd(frame['title'], 20)
         if 'value' in frame:
             get, step = frame['value']
+            rows = self._mx_graph_rows(frame['param']) if frame.get('param') is not None else None
+            if rows is not None:
+                text = get().strip()[:9]                  # the curve moves while you turn
+                return ([127] + self._mx_lcd(frame['title'], 18 - len(text)) + [32] + self._mx_lcd(text, len(text)))[:20] + rows
             return title + self._mx_lcd(u'', 20) + self._mx_lcd(u'  ' + get(), 20) + self._mx_lcd(u'Turn  Click=OK', 20)
         items = frame['items']
         index = frame['index']
