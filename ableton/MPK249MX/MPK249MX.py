@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.6.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.7'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3127,6 +3127,8 @@ class MPK249MX(ControlSurface):
                 if self._mx_nav:
                     self._mx_nav_end(None)                # the K8C chain cursor gives way to the menu
                 self._mx_menu_open_main()
+            elif key == 'right' and not self._mx_nav and self._mx_menu_forward():
+                self.log_message('MPK249MX menu: forward again on %s' % self._mx_menu_track.name)
             elif not self._mx_nav:
                 # at rest the arrows do nothing (dobemad, 12 Dec): one press too many after leaving
                 # the menu must not land in the keyboard's Factory / Store pages. The data knob and
@@ -3147,9 +3149,11 @@ class MPK249MX(ControlSurface):
         elif key == 'left':
             self._mx_menu_back()
         elif key == 'right':
-            # right only goes IN: a '+' submenu or a browser. It never runs an action (Metronome,
-            # Undo...), never picks a choice and never confirms a value: that is the knob's click
-            # (dobemad, 12 Dec: right sometimes went in, sometimes acted like the click).
+            # right = forward (like a browser) after going back; otherwise it only goes IN: a '+'
+            # submenu or a browser. It never runs an action (Metronome, Undo...), never picks a
+            # choice and never confirms a value: that is the knob's click (dobemad, 12 Dec).
+            if self._mx_menu_forward():
+                return
             frame = self._mx_menu[-1]
             if 'value' not in frame and frame['items']:
                 kind = frame['items'][frame['index']][1]
@@ -3169,6 +3173,9 @@ class MPK249MX(ControlSurface):
         track = self.song().view.selected_track
         if track is None:
             return
+        fwd = getattr(self, '_mx_menu_fwd', [])
+        if fwd and getattr(self, '_mx_menu_fwd_track', None) == track:
+            fwd.pop()                                     # the old main page: a fresh one opens now
         self._mx_menu = [self._mx_menu_main()]
         self._mx_menu_track = track
         self._mx_menu_time = time.time()
@@ -3178,11 +3185,50 @@ class MPK249MX(ControlSurface):
         if self._mx_nav:
             self._mx_nav_end(None)
         if self._mx_menu:
-            self._mx_menu = []
+            self._mx_menu_stash()
             self._mx_disp_event = (u'Menu closed', time.time())
 
+    # Back and forward like a web browser (dobemad, 12 Dec): left goes back one page, right goes forward
+    # again along the same path, also after the menu closed (right at rest reopens it, one page per
+    # press), so you get back to the parameter you were turning. Opening another page forgets the
+    # forward path; it belongs to one track.
+    def _mx_menu_stash(self):
+        """Close the menu but keep its pages for the right arrow."""
+        if self._mx_menu:
+            if getattr(self, '_mx_menu_fwd_track', None) != self._mx_menu_track:
+                self._mx_menu_fwd = []
+            self._mx_menu_fwd = getattr(self, '_mx_menu_fwd', []) + list(reversed(self._mx_menu))
+            self._mx_menu_fwd_track = self._mx_menu_track
+        self._mx_menu = []
+
+    def _mx_menu_forward(self):
+        """Right arrow: the next page of the forward path; False when there is none."""
+        fwd = getattr(self, '_mx_menu_fwd', [])
+        track = self.song().view.selected_track
+        if not fwd or getattr(self, '_mx_menu_fwd_track', None) != track:
+            return False
+        frame = fwd.pop()
+        if not self._mx_menu:
+            self._mx_menu_track = track
+        self._mx_menu.append(frame)
+        self._mx_menu_time = time.time()
+        try:
+            if 'value' in frame:
+                frame['value'][0]()               # the parameter may be gone (device deleted)
+            else:
+                self._mx_menu_refresh()
+        except Exception:
+            self._mx_menu.pop()
+            self._mx_menu_fwd = []
+            return False
+        return True
+
     def _mx_menu_back(self):
-        self._mx_menu.pop()
+        frame = self._mx_menu.pop()
+        if getattr(self, '_mx_menu_fwd_track', None) != self._mx_menu_track:
+            self._mx_menu_fwd = []
+        self._mx_menu_fwd = getattr(self, '_mx_menu_fwd', []) + [frame]
+        self._mx_menu_fwd_track = self._mx_menu_track
         self._mx_menu_time = time.time()
         if self._mx_menu:
             self._mx_menu_refresh()
@@ -3223,6 +3269,7 @@ class MPK249MX(ControlSurface):
                 sub = fn()
                 if sub is not None:
                     self._mx_menu.append(sub)
+                    self._mx_menu_fwd = []               # a new path: forget the old forward one
             elif kind == 'pick':
                 fn()
                 self._mx_menu_back()
@@ -3807,7 +3854,7 @@ class MPK249MX(ControlSurface):
         if not self._mx_menu:
             return None
         if time.time() - self._mx_menu_time > self.MENU_TIMEOUT:
-            self._mx_menu = []
+            self._mx_menu_stash()
             return None
         track = self.song().view.selected_track
         if track != self._mx_menu_track:
@@ -3816,7 +3863,7 @@ class MPK249MX(ControlSurface):
                 self._mx_menu = [self._mx_menu_main()]
                 self._mx_menu_track = track
             else:
-                self._mx_menu = []
+                self._mx_menu_stash()                     # right on that track again goes back there
                 return None
         if time.time() - getattr(self, '_mx_menu_drawn', 0) > 0.5:
             self._mx_menu_drawn = time.time()
