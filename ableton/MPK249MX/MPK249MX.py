@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.8.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.8.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -2859,17 +2859,30 @@ class MPK249MX(ControlSurface):
         def code(glyph):
             if glyph in index:
                 return 8 + index[glyph]
-            best = min(chosen, key=lambda c: sum(bin(a ^ b).count('1') for a, b in zip(c, glyph)))
+            best = min(chosen, key=lambda c: self._mx_glyph_distance(c, glyph))
             return 8 + index[best]
         self._mx_glyphs_wanted = chosen
         return [c if isinstance(c, int) else code(c) for c in cells]
+
+    @staticmethod
+    def _mx_glyph_dilate(glyph):
+        """The glyph grown by one pixel in every direction (5 x 8 bits)."""
+        rows = [(b | (b << 1) | (b >> 1)) & 0x1F for b in glyph]
+        return [rows[i] | (rows[i - 1] if i else 0) | (rows[i + 1] if i < 7 else 0) for i in range(8)]
+
+    @staticmethod
+    def _mx_glyph_distance(a, b):
+        """Wrong pixels between two drawings, forgiving a shift of one pixel (a line drawn one pixel
+        higher is a good stand-in; a different shape is not). 12 Dec, Line curves looked broken."""
+        da, db = MPK249MX._mx_glyph_dilate(a), MPK249MX._mx_glyph_dilate(b)
+        return sum(bin(a[i] & ~db[i] & 0x1F).count('1') + bin(b[i] & ~da[i] & 0x1F).count('1') for i in range(8))
 
     @staticmethod
     def _mx_pick_glyphs(edges, slots):
         """At most 'slots' drawings for the edge cells: while there are too many, the pair with the
         fewest wrong pixels (times how often the dropped one is used) becomes one."""
         groups = [(g, n) for g, n in sorted(edges.items(), key=lambda e: -e[1])]
-        dist = lambda a, b: sum(bin(x ^ y).count('1') for x, y in zip(a, b))
+        dist = MPK249MX._mx_glyph_distance
         while len(groups) > slots:
             best = None
             for i in range(len(groups)):
