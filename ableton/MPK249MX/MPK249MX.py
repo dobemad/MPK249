@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.9'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.9.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3367,18 +3367,22 @@ class MPK249MX(ControlSurface):
                 if self._mx_nav:
                     self._mx_nav_end(None)                # the K8C chain cursor gives way to the menu
                 self._mx_menu_open_main()
-            elif key == 'right' and not self._mx_nav and self._mx_menu_forward():
-                self.log_message('MPK249MX menu: forward again on %s' % self._mx_menu_track.name)
+            elif key in ('left', 'right'):
+                # at rest the panel arrows move the FOCUS (dobemad, 12 Dec): previous / next device of
+                # the track, like turning K8C; the knobs and the menu's Edit follow it. They never
+                # reach the keyboard's Factory / Store pages: knob and arrows go back to the keyboard
+                # only with Preset (or Edit, Global, Program Change, Preview).
+                if self._mx_track_is_empty():
+                    self._mx_disp_event = (u'No devices', time.time())
+                else:
+                    self._mx_preset_browse = getattr(self, '_mx_preset_browse', 0) + (-1 if key == 'left' else 1)
+                    self._mx_preset_browse_time = time.time()
             elif not self._mx_nav:
-                # at rest the arrows do nothing (dobemad, 12 Dec): one press too many after leaving
-                # the menu must not land in the keyboard's Factory / Store pages. The data knob and
-                # the arrows go back to the keyboard only with Preset (or Edit, Global, Program
-                # Change, Preview), which the patched firmware hands over by itself.
-                self._mx_disp_event = (u'Preset = keyboard', time.time())
+                self._mx_disp_event = (u'Preset = keyboard', time.time())   # up / down at rest: nothing
             # OPTIONAL, off by default: panel arrows at rest open the keyboard's own pages
             # (left = Factory settings, right = Store preset), as the script did until 12 Dec.
-            # To turn it on: put these 3 lines in place of the 'elif not self._mx_nav:' block above
-            # (remove the '# ' at the start, keep the indentation) and restart Live.
+            # To turn it on: put these 3 lines in place of the 'elif key in ('left', 'right'):' block
+            # above (remove the '# ' at the start, keep the indentation) and restart Live.
             # Careful: a click of the data knob on those pages confirms Factory / Store.
             # elif key in ('left', 'right') and FIRMWARE_UNLOCK and not self._mx_nav:
             #     # at rest the arrows keep their own job: left = Factory settings, right = Store preset
@@ -3429,8 +3433,8 @@ class MPK249MX(ControlSurface):
             self._mx_disp_event = (u'Menu closed', time.time())
 
     # Back and forward like a web browser (dobemad, 12 Dec): left goes back one page, right goes forward
-    # again along the same path, also after the menu closed (right at rest reopens it, one page per
-    # press), so you get back to the parameter you were turning. Opening another page forgets the
+    # again along the same path, so you get back to the parameter you were turning. (At rest the arrows
+    # move the focus instead; the forward path is kept for the next time the menu opens.) Opening another page forgets the
     # forward path; it belongs to one track.
     def _mx_menu_stash(self):
         """Close the menu but keep its pages for the right arrow."""
