@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.4.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
@@ -2618,10 +2618,16 @@ class MPK249MX(ControlSurface):
             if rows is not None:
                 text = value_text.strip()[:9]
                 return self._mx_lcd(name, 19 - len(text)) + [32] + self._mx_lcd(text, len(text)) + rows
-            filled = int(round(5 * max(0, min(127, value127)) / 127.0))
             text = u'%s' % value_text.strip()
-            value = self._mx_lcd(text, 6)[:min(len(text), 6)]
-            line2 = self._mx_lcd(name, 8) + [32] * (6 - len(value)) + value + [32] + [0x10] * filled + [32] * (5 - filled)
+            shown = graph if graph is not None and graph.name == name else None
+            bar = self._mx_value_bar(shown, 5) if shown is not None else None
+            if bar is None:
+                # a choice (Saw, Sine...) or unknown: name and value, no bar
+                value = self._mx_lcd(text, 11)[:min(len(text), 11)]
+                line2 = self._mx_lcd(name, 19 - len(value)) + [32] + value
+            else:
+                value = self._mx_lcd(text, 6)[:min(len(text), 6)]
+                line2 = self._mx_lcd(name, 8) + [32] * (6 - len(value)) + value + [32] * (6 - len(bar)) + bar
         else:
             # idle: what the knobs drive, without repeating the track's name
             appointed = song.appointed_device
@@ -3420,6 +3426,43 @@ class MPK249MX(ControlSurface):
             return None, group
         return (u'%s %s' % (word, number) if number else word), group
 
+    def _mx_value_bar(self, p, width):
+        """Cells for a value bar, or None when a bar makes no sense.
+        - a choice (quantized: Saw / Sine / Square...): no bar, the name of the choice says it all;
+        - few whole steps (e.g. 0..3): a SHORT bar, one cell per step, so one click = one cell;
+        - anything else: a bar 'width' cells long.
+        Filled cells = full block, the rest of the bar = '_' so you see how long it is."""
+        if p is None or p.is_quantized:
+            return None
+        span = p.max - p.min
+        if span <= 0:
+            return None
+        whole = all(float(x) == int(x) for x in (p.min, p.max, p.value))
+        if whole and 2 <= span <= width:
+            length = int(span)
+            filled = int(round(p.value - p.min))
+        else:
+            length = width
+            filled = int(round(width * (p.value - p.min) / span))
+        filled = max(0, min(length, filled))
+        return [0x10] * filled + [ord('_')] * (length - filled)
+
+    def _mx_choice_rows(self, p):
+        """A choice parameter (Saw / Sine / Square...) as a list like the menus: previous, > current, next."""
+        try:
+            items = list(p.value_items)
+        except Exception:
+            items = []
+        if not p.is_quantized or not items:
+            return None
+        index = max(0, min(len(items) - 1, int(round(p.value - p.min))))
+
+        def row(i, cursor):
+            if 0 <= i < len(items):
+                return ([126] if cursor else [32]) + self._mx_lcd(u'%s' % items[i], 19)
+            return [32] * 20
+        return row(index - 1, False) + row(index, True) + row(index + 1, False)
+
     def _mx_param_step(self, p, delta):
         """One click of the knob: quantized = next item, otherwise 1% of the range. Some parameters are
         not marked quantized but take whole numbers only (Wavetable 'Osc 1 Transp', -24..24 st):
@@ -3593,11 +3636,11 @@ class MPK249MX(ControlSurface):
                 text = get().strip()[:9]                  # the curve moves while you turn
                 return ([127] + self._mx_lcd(frame['title'], 18 - len(text)) + [32] + self._mx_lcd(text, len(text)))[:20] + rows
             param = frame.get('param')
-            bar = self._mx_lcd(u'', 20)
-            if param is not None:
-                span = param.max - param.min
-                filled = int(round(20 * (param.value - param.min) / span)) if span > 0 else 0
-                bar = [0x10] * max(0, min(20, filled)) + [32] * (20 - max(0, min(20, filled)))
+            choices = self._mx_choice_rows(param) if param is not None else None
+            if choices is not None:
+                return title + choices                    # Saw / Sine / Square: a list, turn to move
+            bar = self._mx_value_bar(param, 18)
+            bar = [32] + bar + [32] * (19 - len(bar)) if bar is not None else self._mx_lcd(u'', 20)
             return title + self._mx_lcd(u'  ' + get(), 20) + bar + self._mx_lcd(u'Turn  Click=OK', 20)
         items = frame['items']
         index = frame['index']
