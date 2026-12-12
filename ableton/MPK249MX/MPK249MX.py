@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.8.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.8.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -895,6 +895,13 @@ class MPK249MX(ControlSurface):
             device = self.song().appointed_device
             line1 = self._mx_lcd(u'Knobs %s %s' % ('AB'[bank], device.name if device is not None else u''), 20)
         return line1[:20] + rows[0] + rows[1] + rows[2]
+
+    def _mx_control_bank(self):
+        """The knob bank selected on the keyboard (global 0x19: 0 A, 1 B, 2 C); A when not known yet."""
+        body = getattr(self, '_mx_kbd_global', None)
+        if body is not None and len(body) > 0x19 and body[0x19] < 3:
+            return body[0x19]
+        return 0
 
     def _mx_show_knob_map(self, bank, seconds=4.0):
         self._mx_disp_map = (bank, time.time() + seconds)
@@ -3806,8 +3813,7 @@ class MPK249MX(ControlSurface):
 
         def build():
             data = self._mx_knob_map_get(track)
-            items = [(u'Show map A', 'do', lambda: self._mx_show_knob_map(0)),
-                     (u'Show map B', 'do', lambda: self._mx_show_knob_map(1))]
+            items = [(u'Show knob map', 'do', lambda: self._mx_show_knob_map(self._mx_control_bank()))]
             items += [(label(i, data[i]), 'sub', (lambda i=i: devices_frame(i))) for i in range(16)]
             return self._mx_frame(u'Knobs A/B (*=yours)', items, rebuild=build)
         return build()
