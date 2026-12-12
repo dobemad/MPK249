@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.8'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.8.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -794,20 +794,107 @@ class MPK249MX(ControlSurface):
             text = u''.join(out)
         return text[:width]
 
-    def _mx_knob_map_lines(self, bank):
-        """80 cells: the 8 knobs of a bank, two columns of four: '1 Freq    5 Attack'."""
-        names = []
-        for i in range(8):
-            if bank < 2:
-                p = self._mx_knob_target(bank * 8 + i)
-                names.append(p.name if p is not None else u'-')
-            else:
-                names.append(self.KNOB_C_NAMES[i])
+    # Horizontal bar pieces for the knob map (custom characters 8-11): the left 1-4 of 5 pixel columns lit.
+    MAP_GLYPHS = [tuple([sum(1 << (4 - j) for j in range(k))] * 8) for k in range(1, 5)]
+
+    def _mx_map_name(self, p, params):
+        """4 characters for a knob's parameter: 'Freq', 'Atk'. A module prefix ('F1', 'FEG1', 'OSC1') is
+        dropped, or kept as its first letter when two knobs would read the same ('FAtk' / 'AAtk')."""
+        if p is None:
+            return u'-'
+        words = p.name.replace(u'<', u' ').split()
+
+        def split(param):
+            w = param.name.replace(u'<', u' ').split()
+            if len(w) > 1 and any(c.isdigit() for c in w[0]):
+                return w[0], u' '.join(w[1:])
+            return u'', u' '.join(w)
+        prefix, rest = split(p)
+        short = self._mx_short_name(rest, 4)
+        same = [q for q in params if q is not None and q is not p and self._mx_short_name(split(q)[1], 4) == short]
+        if prefix and same:
+            short = prefix[:1] + self._mx_short_name(rest, 3)
+        return short
+
+    def _mx_map_bar(self, p):
+        """4 cells: a bar of 20 pixels (custom characters) or, for a choice, its value as text."""
+        if p is None:
+            return [32] * 4
+        try:
+            if p.is_quantized:
+                return self._mx_lcd(self._mx_short_name(p.str_for_value(p.value), 4), 4)
+            span = p.max - p.min
+            fill = int(round(20 * (p.value - p.min) / span)) if span > 0 else 0
+        except Exception:
+            return [32] * 4
+        fill = max(0, min(20, fill))
+        if not CUSTOM_CHARS:
+            full = int(round(fill / 5.0))
+            return [0x10] * full + [ord('_')] * (4 - full)
         cells = []
-        for row in range(4):
-            for col in (row, row + 4):
-                cells += self._mx_lcd(u'%d%s' % (col + 1, self._mx_short_name(names[col], 9)), 10)
+        for k in range(4):
+            part = max(0, min(5, fill - 5 * k))
+            cells.append(0x10 if part == 5 else (8 + part - 1 if part else ord('_')))
         return cells
+
+    def _mx_knob_map_lines(self, bank):
+        """80 cells, the knobs as they sit, 1-4 on top and 5-8 below: a row of names, a row of bars
+        that move with the values (dobemad, 12 Dec: 'rappresentarla visivamente')."""
+        if bank >= 2:
+            cells = []
+            for row in range(4):                       # knobs C: the script's own jobs, by name
+                for col in (row, row + 4):
+                    cells += self._mx_lcd(u'%d%s' % (col + 1, self.KNOB_C_NAMES[col]), 10)
+            return cells
+        params = [self._mx_knob_target(bank * 8 + i) for i in range(8)]
+        if self._mx_prefs().get('map_style', u'row') == u'row':
+            return self._mx_knob_map_row(bank, params)
+        if CUSTOM_CHARS:
+            self._mx_glyphs_wanted = self.MAP_GLYPHS
+        cells = []
+        for half in (0, 4):
+            for i in range(half, half + 4):
+                cells += self._mx_lcd(self._mx_map_name(params[i], params), 4) + [32]
+            for i in range(half, half + 4):
+                cells += self._mx_map_bar(params[i]) + [32]
+        return cells
+
+    MAP_COLUMNS = (1, 3, 6, 8, 11, 13, 16, 18)     # the 8 knobs in a row, 2.5 cells apart
+
+    def _mx_knob_map_row(self, bank, params):
+        """All 8 knobs in a row, as on the keyboard: rows 2-4 = 8 upright bars (24 steps), row 1 = name and
+        value of the knob you touch last (or the device's name)."""
+        def level(p):
+            try:
+                span = p.max - p.min
+                return max(0.0, min(24.0, 24.0 * (p.value - p.min) / span)) if span > 0 else 0.0
+            except Exception:
+                return 0.0
+        rows = [[32] * 20 for _ in range(3)]
+        for i, p in enumerate(params):
+            if p is None:
+                continue
+            h = int(round(level(p)))
+            x = self.MAP_COLUMNS[i]
+            for r in range(3):                        # r = 0: bottom row
+                part = max(0, min(8, h - 8 * r))
+                if CUSTOM_CHARS:
+                    rows[2 - r][x] = 32 if part == 0 else (0x10 if part == 8 else 7 + part)
+                else:
+                    rows[2 - r][x] = 0x10 if part >= 4 else (ord('_') if r == 0 and part == 0 else 32)
+            if h == 0:
+                rows[2][x] = ord('_')                 # at zero: a mark, so you see the knob is there
+        if CUSTOM_CHARS:
+            self._mx_glyphs_wanted = [tuple(self.CGRAM_BARS[k * 8:k * 8 + 8]) for k in range(7)]
+        touched = getattr(self, '_mx_disp_param', None)
+        names = [p.name for p in params if p is not None]
+        if touched is not None and touched[0] in names and time.time() - touched[3] < 4.0:
+            text = touched[1].strip()[:8]
+            line1 = self._mx_lcd(u'%d %s' % (names.index(touched[0]) + 1, touched[0]), 19 - len(text)) + [32] + self._mx_lcd(text, len(text))
+        else:
+            device = self.song().appointed_device
+            line1 = self._mx_lcd(u'Knobs %s %s' % ('AB'[bank], device.name if device is not None else u''), 20)
+        return line1[:20] + rows[0] + rows[1] + rows[2]
 
     def _mx_show_knob_map(self, bank, seconds=4.0):
         self._mx_disp_map = (bank, time.time() + seconds)
@@ -854,6 +941,9 @@ class MPK249MX(ControlSurface):
         value127 = int(round(127.0 * (parameter.value - parameter.min) / span)) if span > 0 else 0
         self._mx_send_display(parameter.name, value_text, value127)
         self._mx_disp_graph = parameter
+        knob_map = getattr(self, '_mx_disp_map', None)
+        if knob_map is not None and time.time() < knob_map[1]:
+            self._mx_disp_map = (knob_map[0], time.time() + 3.0)   # the map stays while you turn
 
     def _mx_send_display(self, name, value_text, value127):
         self._mx_disp_param = (name, value_text, value127, time.time())
@@ -3542,6 +3632,8 @@ class MPK249MX(ControlSurface):
         def build():
             names = dict(views)
             styles = ((u'filled', u'Filled'), (u'line', u'Line'))
+            maps = ((u'row', u'8 in a row'), (u'grid', u'4+4 with names'))
+            map_style = self._mx_prefs().get('map_style', u'row')
             style = self._mx_prefs().get('curve_style', u'filled')
             return self._mx_frame(u'Display', [
                 (u'+Knob view: %s' % names[self._mx_knob_view()], 'sub', lambda: self._mx_frame(
@@ -3550,6 +3642,9 @@ class MPK249MX(ControlSurface):
                 (u'+Curve: %s' % dict(styles).get(style, u'Filled'), 'sub', lambda: self._mx_frame(
                     u'Curve', [(label, 'pick', (lambda v=v: self._mx_set_pref('curve_style', v))) for v, label in styles],
                     index=[v for v, l in styles].index(style) if style in dict(styles) else 0)),
+                (u'+Knob map: %s' % dict(maps).get(map_style, u'8 in a row'), 'sub', lambda: self._mx_frame(
+                    u'Knob map', [(label, 'pick', (lambda v=v: self._mx_set_pref('map_style', v))) for v, label in maps],
+                    index=[v for v, l in maps].index(map_style) if map_style in dict(maps) else 0)),
             ], rebuild=build)
         return build()
 
