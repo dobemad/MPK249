@@ -72,8 +72,9 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.5.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.5.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
+_SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
                          # the display's own characters; curves are drawn as filled bars (24 levels).
                          # With an older patch keep it False: there 02 with data gives the display back.
@@ -2729,10 +2730,16 @@ class MPK249MX(ControlSurface):
     def _mx_splash(self):
         """Welcome screen when the script starts (5 frames a second), one screen only: blocks
         sweep in, the logo comes out of them, it flashes twice, then it sweeps away."""
+        global _SPLASH_START
         now = time.time()
         start = getattr(self, '_mx_splash_start', None)
         if start is None:
-            start = self._mx_splash_start = now
+            # Live starts the script, then starts it again a few seconds later when the Set is loaded
+            # (log of 12 Dec: 13:01:21 and 13:01:28). The module stays loaded: the second start goes on
+            # with the same welcome screen instead of playing it again.
+            if _SPLASH_START is None or now - _SPLASH_START > 60:
+                _SPLASH_START = now
+            start = self._mx_splash_start = _SPLASH_START
         return self._mx_splash_frame(now - start)
 
     @classmethod
