@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.8.6'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.9'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -1072,8 +1072,8 @@ class MPK249MX(ControlSurface):
     def _mx_on_enter(self, value):
         if not value:
             return
-        if (self._mx_nav or getattr(self, '_mx_preset_browse', 0)) and not self._mx_menu:
-            self._mx_nav_pending.append('enter')   # navigating: Enter chooses / loads
+        if self._mx_browsing() and not self._mx_menu:
+            self._mx_nav_pending.append('enter')   # in the browser (Swap / Add): Enter loads
         else:
             self._on_record_button_pressed(value)
 
@@ -1559,11 +1559,11 @@ class MPK249MX(ControlSurface):
     # --- NAVIGATION IN LEVELS, LIKE PUSH ---
     # Knob C8 is the jog wheel. Turned in normal play it walks the device chain of the track
     # (instrument, effects, devices inside racks; "+ ..." at the ends adds a device); knobs A
-    # follow the device it points to. Enter (or switch S8) on a device = Swap: the browser opens
+    # follow the device it points to. Switch S8 on a device = Swap: the browser opens
     # where that device comes from, C8 / up-down move with preview, right opens a folder, left
     # goes back up (from the top: back to the chain), Enter loads in place of the device and
-    # stays in Swap. Switch S7 = Add (a "+" in the chain does the same). Enter is REC whenever
-    # you are not navigating.
+    # stays in Swap. Switch S7 = Add (S8 on a "+" in the chain does the same). Enter is REC
+    # except inside the browser (12 Dec: Enter on the chain no longer swaps).
     DEVICE_CATEGORIES = (('Sounds', 'sounds'), ('Drums', 'drums'), ('Instruments', 'instruments'),
                          ('Audio Effects', 'audio_effects'), ('MIDI Effects', 'midi_effects'),
                          ('Plug-ins', 'plugins'), ('Samples', 'samples'), ('User Library', 'user_library'))
@@ -1609,9 +1609,9 @@ class MPK249MX(ControlSurface):
             if action in ('swap', 'add'):
                 continue
             if self._mx_nav == 'chain':
-                if action == 'enter':
-                    self._mx_chain_enter()
-                elif action == 'left':
+                # Enter no longer swaps from the chain (dobemad, 12 Dec: one Enter too many on stage
+                # must not open the browser): Swap / Add are S8 / S7 and the menu.
+                if action == 'left':
                     self._mx_nav_end(None)
             elif self._mx_nav in ('swap', 'add'):
                 self._mx_nav_action(action)
@@ -2338,6 +2338,21 @@ class MPK249MX(ControlSurface):
     @staticmethod
     def _mx_is_ours(device):
         return 'MPK249 Layouts' in (getattr(device, 'class_display_name', '') or '') or 'MPK249 Layouts' in device.name
+
+    def _mx_focus_device(self):
+        """The device in focus: Live's selected device on this track (not our own plugin), else the
+        instrument."""
+        track = self.song().view.selected_track
+        device = self.song().appointed_device
+        try:
+            owner = device
+            while owner is not None and not isinstance(owner, Live.Track.Track):
+                owner = owner.canonical_parent
+            if device is not None and owner == track and not self._mx_is_ours(device):
+                return device
+        except Exception:
+            pass
+        return self._mx_preset_target()
 
     def _mx_preset_target(self):
         # The instrument of the selected track (the rack holding it, if any), as on Push.
@@ -3651,9 +3666,11 @@ class MPK249MX(ControlSurface):
         if pad is not None:
             # hit a pad, then load a sample into it
             items.append((u'Pad %s' % self._mx_pad_label(pad), 'open', lambda: self._mx_pad_open(self._mx_drum_pad_selected(self.song().view.selected_track))))
-        if instrument is not None:
-            # contextual: the instrument's own parameters
-            items.append((u'+Edit %s' % instrument.name, 'sub', lambda: self._mx_menu_params(self._mx_preset_target())))
+        focus = self._mx_focus_device()
+        if focus is not None:
+            # contextual: the parameters of the device in focus, the one the knobs drive (Live's blue
+            # hand: picked with K8C, in the menu's Devices or with the mouse). 12 Dec: one focus for all.
+            items.append((u'+Edit %s' % focus.name, 'sub', lambda: self._mx_menu_params(self._mx_focus_device())))
         devices = [d for d in track.devices if not self._mx_is_ours(d)]
         if devices and TRACK_MAP:
             items.append((u'+Knobs A/B', 'sub', self._mx_menu_knobs))
