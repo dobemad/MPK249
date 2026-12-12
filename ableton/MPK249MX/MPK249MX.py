@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.6'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.6.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -2646,6 +2646,20 @@ class MPK249MX(ControlSurface):
 
     def _mx_draw_pixels(self, heights):
         """60 cells (rows 2-4) for the heights; the drawings for codes 8-14 go to self._mx_glyphs_wanted."""
+        line_only = self._mx_prefs().get('curve_style', u'filled') == u'line'
+        lit = None
+        if line_only:
+            # one pixel per column at the curve's height, joined to the next column's
+            tops = [max(0, min(self.GRAPH_H - 1, int(round(h)) - 1)) if h > 0.5 else -1 for h in heights]
+            lit = []
+            for x, y in enumerate(tops):
+                if y < 0:
+                    lit.append(set())
+                    continue
+                nxt = tops[x + 1] if x + 1 < len(tops) and tops[x + 1] >= 0 else y
+                prv = tops[x - 1] if x and tops[x - 1] >= 0 else y
+                low, high = min(y, (y + nxt) // 2, (y + prv + 1) // 2), max(y, (y + nxt + 1) // 2, (y + prv) // 2)
+                lit.append(set(range(low, high + 1)))
         cells, edges = [], {}
         for row in range(3):                          # 0 = top row of the three
             base = (2 - row) * 8                      # height of the bottom pixel row of this cell
@@ -2655,7 +2669,8 @@ class MPK249MX(ControlSurface):
                     y = base + 7 - line
                     bits = 0
                     for j in range(5):
-                        if heights[col * 5 + j] > y + 0.5:
+                        on = (y in lit[col * 5 + j]) if lit is not None else heights[col * 5 + j] > y + 0.5
+                        if on:
                             bits |= 1 << (4 - j)
                     glyph.append(bits)
                 glyph = tuple(glyph)
@@ -3378,10 +3393,15 @@ class MPK249MX(ControlSurface):
 
         def build():
             names = dict(views)
+            styles = ((u'filled', u'Filled'), (u'line', u'Line'))
+            style = self._mx_prefs().get('curve_style', u'filled')
             return self._mx_frame(u'Display', [
                 (u'+Knob view: %s' % names[self._mx_knob_view()], 'sub', lambda: self._mx_frame(
                     u'Knob view', [(label, 'pick', (lambda v=v: self._mx_set_pref('knob_view', v))) for v, label in views],
                     index=[v for v, l in views].index(self._mx_knob_view()))),
+                (u'+Curve: %s' % dict(styles).get(style, u'Filled'), 'sub', lambda: self._mx_frame(
+                    u'Curve', [(label, 'pick', (lambda v=v: self._mx_set_pref('curve_style', v))) for v, label in styles],
+                    index=[v for v, l in styles].index(style) if style in dict(styles) else 0)),
             ], rebuild=build)
         return build()
 
