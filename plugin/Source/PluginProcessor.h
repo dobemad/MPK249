@@ -122,6 +122,10 @@ public:
     std::vector<int> getColours() const;
     void setColours (const std::vector<int>&);
     static juce::String coloursPacketToSend();           // same source as the roles
+    // Roles and colours are written into MPK249MX_settings.txt in the script's folder (only when
+    // they change): the script reads it at start and when it changes, so no packets every 2 s.
+    static juce::File remoteScriptsFolder();             // <User Library>/Remote Scripts, or {} if not found
+    static void writeScriptSettings();                   // any thread; does nothing if unchanged
     // --- arpeggiator (message thread) ---
     mpk::Arp getArp() const;
     void setArp (const mpk::Arp&, bool sendNow);         // sendNow: write it into the keyboard's RAM

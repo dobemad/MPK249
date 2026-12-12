@@ -1133,25 +1133,7 @@ static juce::String usualUserLibraryText()
    #endif
 }
 
-static juce::File findRemoteScriptsFolder()
-{
-    juce::Array<juce::File> candidates;
-    auto docs = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
-    auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
-   #if JUCE_WINDOWS
-    candidates.add (docs.getChildFile ("Ableton/User Library"));
-    candidates.add (home.getChildFile ("Documents/Ableton/User Library"));
-    candidates.add (home.getChildFile ("OneDrive/Documents/Ableton/User Library"));
-    candidates.add (home.getChildFile ("OneDrive/Documenti/Ableton/User Library"));
-   #else
-    candidates.add (home.getChildFile ("Music/Ableton/User Library"));
-    candidates.add (docs.getChildFile ("Ableton/User Library"));
-   #endif
-    for (auto& c : candidates)
-        if (c.isDirectory())
-            return c.getChildFile ("Remote Scripts");
-    return {};
-}
+static juce::File findRemoteScriptsFolder() { return MPKLayoutsProcessor::remoteScriptsFolder(); }
 
 void MPKLayoutsEditor::installAbletonScript()
 {

@@ -73,7 +73,9 @@ One row per bank (A-D), with a role:
 
 Four scales on four banks, all banks as clip grids, bank D left to the preset: any mix works. In Live
 the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts loaded,
-and are sent to the script every 2 seconds (UDP 127.0.0.1:47253).
+are written, with the Colours tab, into `MPK249MX_settings.txt` in the script's folder
+(`User Library/Remote Scripts/MPK249MX`) when they change. The script reads that file when Live starts
+and whenever it changes, so the roles and colours stay even in a set without the plugin.
 
 ## Edit tab: the preset editor
 

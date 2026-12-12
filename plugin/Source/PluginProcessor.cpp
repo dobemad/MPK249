@@ -397,6 +397,47 @@ juce::String MPKLayoutsProcessor::rolesPacketToSend()
     return juce::String (mpk::rolesPacket (roles, octaves));
 }
 
+juce::File MPKLayoutsProcessor::remoteScriptsFolder()
+{
+    juce::Array<juce::File> candidates;
+    auto docs = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+   #if JUCE_WINDOWS
+    candidates.add (docs.getChildFile ("Ableton/User Library"));
+    candidates.add (home.getChildFile ("Documents/Ableton/User Library"));
+    candidates.add (home.getChildFile ("OneDrive/Documents/Ableton/User Library"));
+    candidates.add (home.getChildFile ("OneDrive/Documenti/Ableton/User Library"));
+   #else
+    candidates.add (home.getChildFile ("Music/Ableton/User Library"));
+    candidates.add (docs.getChildFile ("Ableton/User Library"));
+   #endif
+    for (auto& c : candidates)
+        if (c.isDirectory())
+            return c.getChildFile ("Remote Scripts");
+    return {};
+}
+
+void MPKLayoutsProcessor::writeScriptSettings()
+{
+    static juce::CriticalSection writeLock;
+    static juce::String lastWritten;
+    const auto roles = rolesPacketToSend();
+    const auto colourLine = coloursPacketToSend();
+    if (roles.isEmpty() || colourLine.isEmpty()) return;
+    const auto text = roles + "\n" + colourLine + "\n";
+    const juce::ScopedLock sl (writeLock);
+    if (text == lastWritten) return;
+    const auto folder = remoteScriptsFolder().getChildFile ("MPK249MX");
+    if (! folder.isDirectory()) return;                  // script not installed: nothing to write
+    const auto file = folder.getChildFile ("MPK249MX_settings.txt");
+    if (file.existsAsFile() && file.loadFileAsString() == text) { lastWritten = text; return; }
+    if (file.replaceWithText (text, false, false, "\n"))
+    {
+        lastWritten = text;
+        LayoutSender::writeLog ("pad roles and colours written to " + file.getFullPathName());
+    }
+}
+
 mpk::PadScale MPKLayoutsProcessor::getPadScale() const { const juce::ScopedLock sl (layoutLock); return padScale; }
 void MPKLayoutsProcessor::setPadScale (const mpk::PadScale& p) { const juce::ScopedLock sl (layoutLock); padScale = p; }
 
@@ -1051,16 +1092,12 @@ void MPKLayoutsProcessor::ParameterListener::run()
             }
             socket = std::move (s);
         }
-        if (primary && scriptActive() && juce::Time::getMillisecondCounterHiRes() - lastRoles > 2000.0)
+        if (primary && juce::Time::getMillisecondCounterHiRes() - lastRoles > 2000.0)
         {
-            // The pad bank roles go to the MPK249MX script, again every 2 s (a reloaded script, a new set).
+            // Pad bank roles and colours go into the script's settings file, only when they change
+            // (a comparison in memory every 2 s, nothing is sent): the script reads the file itself.
             lastRoles = juce::Time::getMillisecondCounterHiRes();
-            const auto packet = rolesPacketToSend();
-            if (packet.isNotEmpty())
-                socket->write ("127.0.0.1", 47253, packet.toRawUTF8(), (int) packet.getNumBytesAsUTF8());
-            const auto colourPacket = coloursPacketToSend();
-            if (colourPacket.isNotEmpty())
-                socket->write ("127.0.0.1", 47253, colourPacket.toRawUTF8(), (int) colourPacket.getNumBytesAsUTF8());
+            writeScriptSettings();
         }
         if (! primary && juce::Time::getMillisecondCounterHiRes() - lastUpgrade > 2000.0)
         {

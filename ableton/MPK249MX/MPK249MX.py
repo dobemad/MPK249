@@ -27,6 +27,7 @@ import time
 import unicodedata
 import binascii
 import json
+import os
 from _Framework.ControlSurface import ControlSurface
 
 
@@ -282,12 +283,12 @@ class MPK249MX(ControlSurface):
     DEFAULT_ROLES = (ROLE_DRUMS, ROLE_SCALE, ROLE_CHORDS, ROLE_CLIPS)
     DEFAULT_OCTAVES = (2, 1, 1, 1)      # first pad of a scale bank: octave 1 = C1 (note 36), 2 = C2...
     BANK_CHANNELS = (1, 2, 3, 4)        # USB A2-A5 in LiveSuit (0-based MIDI channels)
-    ROLES_PORT = 47253                  # the plugin sends "MPK249ROLES\t<roles>\t<octaves>" here
+    ROLES_PORT = 47253                  # older plugins send "MPK249ROLES\t<roles>\t<octaves>" here (now: settings file)
     GRID_NOTES = (60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84, 86)   # pads 1-16 of a bank
     PAD_OFF, PAD_GREY = 0, 16
     TRIAD_ZONE, SEVENTH_ZONE = 96, 108  # the "MPK249 Scala e Accordi" rack's chord zones
     # Pad colours by role (codes as in _mx_pad_colour; -1 = the clip's own colour). The plugin's
-    # Colours tab sends its own every 2 s: "MPK249COLOURS\tkey=value,...".
+    # Colours tab writes its own into MPK249MX_settings.txt: "MPK249COLOURS\tkey=value,...".
     CLIP_COLOUR = -1
     DEFAULT_COLOURS = {
         'scale_root': 1, 'scale_note': 9, 'scale_hit': 16,
@@ -322,8 +323,18 @@ class MPK249MX(ControlSurface):
         steps = sorted(set(int(i) % 12 for i in list(song.scale_intervals))) or [0]
         return song.root_note % 12, steps
 
+    SETTINGS_FILE = u'MPK249MX_settings.txt'   # written by the plugin next to this script
+    SETTINGS_CHECK = 1.0                        # seconds between two looks at the file's date
+
     def _mx_poll_roles(self):
-        """Roles from the plugin (UDP, non-blocking): it sends them every 2 s while it runs."""
+        """Pad bank roles and colours. The plugin writes them into MPK249MX_settings.txt in this
+        script's folder when you change them (Pads and Colours tabs): the script reads the file
+        when Live starts and again whenever its date changes, so they stay even without the plugin.
+        Older plugins send the same lines by UDP every 2 s: still accepted."""
+        now = time.time()
+        if now - getattr(self, '_mx_settings_check', 0) >= self.SETTINGS_CHECK:
+            self._mx_settings_check = now
+            self._mx_read_settings_file()
         if self._mx_roles_socket is None:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
@@ -338,23 +349,43 @@ class MPK249MX(ControlSurface):
                 data = self._mx_roles_socket.recv(4096)
             except Exception:
                 return
-            parts = data.decode('utf-8', 'ignore').split('\t')
-            if len(parts) == 2 and parts[0] == 'MPK249COLOURS':
-                self._mx_read_colours(parts[1])
-                continue
-            if len(parts) < 3 or parts[0] != 'MPK249ROLES':
-                continue
-            try:
-                roles = [max(0, min(5, int(x))) for x in parts[1].split(',')][:4]
-                octaves = [max(-1, min(8, int(x))) for x in parts[2].split(',')][:4]
-            except ValueError:
-                continue
-            if len(roles) == 4 and len(octaves) == 4 and (roles, octaves) != (self._mx_roles, self._mx_octaves):
-                self._mx_roles, self._mx_octaves = roles, octaves
-                self.log_message('MPK249MX pad banks: %s' % ', '.join('%s %s' % ('ABCD'[b], self.ROLE_NAMES[r])
-                                                                      for b, r in enumerate(roles)))
-                self.show_message('MPK249MX pad banks: ' + ', '.join('%s %s' % ('ABCD'[b], self.ROLE_NAMES[r])
-                                                                     for b, r in enumerate(roles)))
+            self._mx_settings_line(data.decode('utf-8', 'ignore'))
+
+    def _mx_read_settings_file(self):
+        try:
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), self.SETTINGS_FILE)
+            stamp = os.path.getmtime(path)
+        except Exception:
+            return                                  # no file yet: the script's own defaults
+        if stamp == getattr(self, '_mx_settings_stamp', None):
+            return
+        self._mx_settings_stamp = stamp
+        try:
+            with open(path, 'rb') as f:
+                text = f.read().decode('utf-8', 'ignore')
+        except Exception:
+            return
+        self.log_message('MPK249MX settings file read (%s)' % self.SETTINGS_FILE)
+        for line in text.splitlines():
+            self._mx_settings_line(line)
+
+    def _mx_settings_line(self, line):
+        parts = line.strip().split('\t')
+        if len(parts) == 2 and parts[0] == 'MPK249COLOURS':
+            self._mx_read_colours(parts[1])
+            return
+        if len(parts) < 3 or parts[0] != 'MPK249ROLES':
+            return
+        try:
+            roles = [max(0, min(5, int(x))) for x in parts[1].split(',')][:4]
+            octaves = [max(-1, min(8, int(x))) for x in parts[2].split(',')][:4]
+        except ValueError:
+            return
+        if len(roles) == 4 and len(octaves) == 4 and (roles, octaves) != (self._mx_roles, self._mx_octaves):
+            self._mx_roles, self._mx_octaves = roles, octaves
+            text = ', '.join('%s %s' % ('ABCD'[b], self.ROLE_NAMES[r]) for b, r in enumerate(roles))
+            self.log_message('MPK249MX pad banks: %s' % text)
+            self.show_message('MPK249MX pad banks: ' + text)
 
     def _mx_bank_roles(self, rack):
         """The role each bank plays now: Drums without a Drum Rack becomes Scale."""
