@@ -65,9 +65,9 @@ class MPK2Preset:
         if not self.sysex_data or len(self.sysex_data) <= 3: return "N/A"
         return {0x24:"MPK249", 0x25:"MPK261", 0x23:"MPK225"}.get(self.sysex_data[3], "Unknown")
 
-    # Byte 7 contiene il numero del preset GIA' in base 1 (1-30), lo stesso
-    # numero mostrato sul display della tastiera (vedi nsmith-/mpk2,
-    # readProgramDump.py: presetId == 0 o > 30 viene considerato malformato).
+    # Byte 7 already holds the preset number counted from 1 (1-30), the same
+    # number the keyboard's display shows (see nsmith-/mpk2, readProgramDump.py:
+    # presetId == 0 or > 30 is treated as malformed).
     PRESET_MIN = 1
     PRESET_MAX = 30
 
@@ -76,7 +76,7 @@ class MPK2Preset:
         return self.sysex_data[7]
 
     def set_preset_number(self, number):
-        """Imposta il numero del preset (1-30, come sul display della tastiera)."""
+        """Set the preset number (1-30, as on the keyboard's display)."""
         if not self.sysex_data or len(self.sysex_data) <= 7: return False
         if self.PRESET_MIN <= number <= self.PRESET_MAX:
             self.sysex_data[7] = number
