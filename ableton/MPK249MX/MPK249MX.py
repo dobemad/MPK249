@@ -2503,9 +2503,7 @@ class MPK249MX(ControlSurface):
             return None
         return self.KBD_PAGE_NAMES.get(state[0x1E], 'KEYBOARD')
 
-    SPLASH_SECONDS = 4.4
-    SPLASH_TITLE = u'M P K  REBORN'        # project name on the welcome screen (max 18 letters)
-    SPLASH_SUBTITLE = u'MPK249 x Live'     # max 14 letters, between two arrows
+    SPLASH_SECONDS = 3.2
     SPLASH_LOGO = (u'#   # ### # #       ',   # big MPK in full blocks (#), the rest is text, 4 x 20
                    u'## ## # # ##  REBORN',
                    u'# # # ### ##  ======',
@@ -2513,8 +2511,8 @@ class MPK249MX(ControlSurface):
     BLOCK = 16   # SysEx 01 turns 0x10 into the LCD's full block
 
     def _mx_splash(self):
-        """Welcome screen when the script starts (5 frames a second): blocks sweep in, the
-        title types itself, the top and bottom rows run like a marquee, then it all sweeps away."""
+        """Welcome screen when the script starts (5 frames a second), one screen only: blocks
+        sweep in, the logo comes out of them, it flashes twice, then it sweeps away."""
         now = time.time()
         start = getattr(self, '_mx_splash_start', None)
         if start is None:
@@ -2528,11 +2526,6 @@ class MPK249MX(ControlSurface):
         b, space = cls.BLOCK, 32
         rows = [row % SCRIPT_VERSION if u'%s' in row else row for row in cls.SPLASH_LOGO]
         logo = [b if ch == u'#' else cls._mx_lcd(ch, 1)[0] for row in rows for ch in (row + u' ' * 20)[:20]]
-        text = (u' v%s ' % SCRIPT_VERSION)[:10]
-        version = cls._mx_lcd(text, len(text))
-        bottom_frame = [b] * (19 - len(version)) + version + [b]
-        title = [b] + cls._mx_lcd(cls.SPLASH_TITLE[:18].center(18), 18) + [b]
-        sub = [b, 126] + cls._mx_lcd(cls.SPLASH_SUBTITLE[:14].center(16), 16) + [127, b]
         if t < 0.6:                                    # blocks sweep in from the left
             n = int(t / 0.6 * 20) + 1
             return ([b] * n + [space] * (20 - n)) * 4
@@ -2543,16 +2536,8 @@ class MPK249MX(ControlSurface):
             if 1.6 <= t < 1.8 or 2.0 <= t < 2.2:
                 return [space if c == b else b if c == space else c for c in logo]   # the text stays
             return logo
-        if t < 3.8:                                    # name in its frame: first it runs, then it stands
-            step = int((t - 2.6) * 5) if t < 3.2 else 0
-            if t >= 3.2:
-                return [b] * 20 + title + sub + bottom_frame
-            top = [b if (i - step) % 4 < 2 else space for i in range(20)]
-            bottom = [b if (i + step) % 4 < 2 else space for i in range(20)]
-            return top + title + sub + bottom
-        n = int((t - 3.8) / 0.6 * 20) + 1              # and away, to the right
-        frame = [b] * 20 + title + sub + bottom_frame
-        return sum(([space] * n + frame[r * 20 + n:r * 20 + 20] for r in range(4)), [])
+        n = min(20, int((t - 2.6) / 0.6 * 20) + 1)    # and away, to the right
+        return sum(([space] * n + logo[r * 20 + n:r * 20 + 20] for r in range(4)), [])
 
     def _mx_draw_display(self):
         if not DISPLAY_FULL:
