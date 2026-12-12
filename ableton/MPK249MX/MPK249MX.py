@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.9.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.10'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -1292,6 +1292,9 @@ class MPK249MX(ControlSurface):
         Analog's knobs B got 'Slide Dest A' and such)."""
         if device is None:
             return []
+        pages = self._mx_device_map(device)
+        if pages:
+            return self._mx_map_page_params(device, self._mx_map_page(device, pages) + 1)
         if getattr(device, 'can_have_chains', False):
             return list(device.parameters)[9:17]
         try:
@@ -1304,6 +1307,94 @@ class MPK249MX(ControlSurface):
                 self._mx_banks_error_logged = True
                 self.log_message('MPK249MX knobs B banks: %s' % traceback.format_exc())
         return list(device.parameters)[9:17]
+
+    # --- Device maps (dobemad, 12 Dec): pages of 8 parameters for a plugin, taken from its NKS mapping
+    # and saved as maps/<synth>.json next to this script. With a map, knobs A = the current page and
+    # knobs B = the next one; panel up/down at rest (or menu Knobs A/B > Page) change page.
+    # File: {"devices": ["Sylenth1"], "pages": [{"name": "Filter A", "params": [{"name": "Cutoff",
+    #        "param": "<Live parameter name>", "id": <NKS id>}, ... up to 8, null = empty knob]}]}
+    MAPS_DIR = u'maps'
+    MAPS_CHECK = 5.0                            # seconds between two looks at the folder
+
+    def _mx_device_maps(self):
+        now = time.time()
+        cache = getattr(self, '_mx_maps_cache', None)
+        if cache is not None and now - cache[0] < self.MAPS_CHECK:
+            return cache[1]
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), self.MAPS_DIR)
+        stamp = []
+        try:
+            names = sorted(n for n in os.listdir(folder) if n.lower().endswith('.json'))
+            stamp = [(n, os.path.getmtime(os.path.join(folder, n))) for n in names]
+        except Exception:
+            names = []
+        if cache is not None and cache[2] == stamp:
+            self._mx_maps_cache = (now, cache[1], stamp)
+            return cache[1]
+        maps = {}
+        for n in names:
+            try:
+                with open(os.path.join(folder, n), 'rb') as f:
+                    data = json.loads(f.read().decode('utf-8'))
+                pages = [pg for pg in data.get('pages', []) if pg.get('params')]
+                for dev in data.get('devices', []) or [os.path.splitext(n)[0]]:
+                    maps[dev.lower()] = pages
+            except Exception as e:
+                self.log_message('MPK249MX map %s not read: %s' % (n, e))
+        self.log_message('MPK249MX device maps: %s' % (u', '.join(sorted(maps)) or u'none'))
+        self._mx_maps_cache = (now, maps, stamp)
+        return maps
+
+    def _mx_device_map(self, device):
+        if device is None:
+            return None
+        maps = self._mx_device_maps()
+        if not maps:
+            return None
+        for name in (getattr(device, 'class_display_name', None), device.name):
+            if name and name.lower() in maps:
+                return maps[name.lower()]
+        return None
+
+    def _mx_map_page_key(self, device):
+        track = self.song().view.selected_track
+        return (track.name if track is not None else u'', device.name)
+
+    def _mx_map_page(self, device, pages):
+        page = getattr(self, '_mx_map_pages', {}).get(self._mx_map_page_key(device), 0)
+        return max(0, min(len(pages) - 1, page))
+
+    def _mx_map_page_params(self, device, page):
+        """The 8 Live parameters of one page of the device's map (None for an empty or unknown knob)."""
+        pages = self._mx_device_map(device)
+        if not pages or page < 0 or page >= len(pages):
+            return [None] * 8
+        by_name = {}
+        params = list(device.parameters)
+        for p in params:
+            by_name.setdefault(p.name, p)
+        out = []
+        for entry in (pages[page].get('params') or [])[:8]:
+            target = None
+            if entry:
+                target = by_name.get(entry.get('param') or entry.get('name'))
+                if target is None and entry.get('param') is None and isinstance(entry.get('id'), int):
+                    k = entry['id'] + 1                 # Live's parameter 0 is "Device On"
+                    target = params[k] if k < len(params) else None
+            out.append(target)
+        return out + [None] * (8 - len(out))
+
+    def _mx_map_set_page(self, device, page):
+        pages = self._mx_device_map(device)
+        if not pages:
+            return
+        page = max(0, min(len(pages) - 1, page))
+        if not hasattr(self, '_mx_map_pages'):
+            self._mx_map_pages = {}
+        self._mx_map_pages[self._mx_map_page_key(device)] = page
+        self._mx_disp_event = (u'%d/%d %s' % (page + 1, len(pages), pages[page].get('name', u'')), time.time())
+        self._mx_apply_knob_map()
+        self.schedule_message(12, lambda: self._mx_show_knob_map(self._mx_control_bank()))
 
     KNOB_MAP_KEY = 'mpk249_knobs'
     KNOB_SLOTS = ['K%d%s' % (i + 1, bank) for bank in 'AB' for i in range(8)]
@@ -1346,7 +1437,9 @@ class MPK249MX(ControlSurface):
         try:
             track = self.song().view.selected_track
             params = [self._mx_knob_resolve(track, e) for e in self._mx_knob_map_get(track)] if track is not None else [None] * 16
-            if not any(params):
+            device = self.song().appointed_device
+            pages = self._mx_device_map(device) if device is not None and not self._mx_is_ours(device) else None
+            if not any(params) and not pages:
                 if getattr(self, '_mx_knobs_custom', False):
                     self._mx_knobs_custom = False
                     for knob in self._mx_knobs_a:
@@ -1355,8 +1448,10 @@ class MPK249MX(ControlSurface):
                 return
             self._mx_knobs_custom = True
             self._device.set_enabled(False)
-            device = self.song().appointed_device
-            defaults = list(device.parameters) if device is not None else []
+            if pages:
+                defaults = [None] + self._mx_map_page_params(device, self._mx_map_page(device, pages))
+            else:
+                defaults = list(device.parameters) if device is not None else []
             defaults_b = self._mx_knobs_b_defaults(device)
             knobs = list(self._mx_knobs_a) + list(self._mx_macro_knobs)
             for i, knob in enumerate(knobs):
@@ -3377,6 +3472,11 @@ class MPK249MX(ControlSurface):
                 else:
                     self._mx_preset_browse = getattr(self, '_mx_preset_browse', 0) + (-1 if key == 'left' else 1)
                     self._mx_preset_browse_time = time.time()
+            elif key in ('up', 'down') and self._mx_device_map(self._mx_focus_device()):
+                # up / down at rest on a device with a map: previous / next page of 8 parameters
+                device = self._mx_focus_device()
+                pages = self._mx_device_map(device)
+                self._mx_map_set_page(device, self._mx_map_page(device, pages) + (-1 if key == 'up' else 1))
             elif not self._mx_nav:
                 self._mx_disp_event = (u'Preset = keyboard', time.time())   # up / down at rest: nothing
             # OPTIONAL, off by default: panel arrows at rest open the keyboard's own pages
@@ -3855,9 +3955,24 @@ class MPK249MX(ControlSurface):
             items += [(u'+%s' % d.name, 'sub', (lambda i=i, d=d: params_frame(slot, i, d))) for i, d in enumerate(devices)]
             return self._mx_frame(self.KNOB_SLOTS[slot], items, index=1 if devices else 0)
 
+        def pages_frame(device, pages):
+            def choose(k):
+                def run():
+                    self._mx_map_set_page(device, k)
+                    if self._mx_menu:
+                        self._mx_menu.pop()             # back to Knobs A/B
+                return run
+            items = [(u'%d %s' % (k + 1, pg.get('name', u'')), 'pick', choose(k)) for k, pg in enumerate(pages)]
+            return self._mx_frame(device.name, items, index=self._mx_map_page(device, pages))
+
         def build():
             data = self._mx_knob_map_get(track)
             items = [(u'Show knob map', 'do', lambda: self._mx_show_knob_map(self._mx_control_bank()))]
+            device = self.song().appointed_device
+            pages = self._mx_device_map(device) if device is not None else None
+            if pages:
+                items.append((u'+Page: %s' % pages[self._mx_map_page(device, pages)].get('name', u''), 'sub',
+                              lambda: pages_frame(device, pages)))
             items += [(label(i, data[i]), 'sub', (lambda i=i: devices_frame(i))) for i in range(16)]
             return self._mx_frame(u'Knobs A/B (*=yours)', items, rebuild=build)
         return build()
