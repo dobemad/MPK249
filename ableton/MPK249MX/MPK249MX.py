@@ -3223,24 +3223,38 @@ class MPK249MX(ControlSurface):
     # Envelopes / LFOs / Global. Names that share a prefix with a number ("Osc 1 ...", "Env 2 ...")
     # form a sub-group, so an envelope named after an oscillator stays inside that oscillator.
     PARAM_GROUPS = (
-        (u'Oscillators', ('osc', 'oscillator', 'sub', 'noise', 'wave', 'wt', 'unison', 'voice', 'voices')),
-        (u'Filters', ('flt', 'filter', 'filt', 'cutoff', 'res', 'resonance', 'fe')),
-        (u'Amp', ('amp', 'vca', 'ae', 'volume')),
-        (u'Envelopes', ('env', 'envelope', 'eg', 'adsr', 'pe')),
+        (u'Oscillators', ('osc', 'oscillator', 'vco', 'sub', 'noise', 'wave', 'wt', 'unison', 'voice', 'voices')),
+        (u'Filters', ('flt', 'filter', 'filt', 'vcf', 'cutoff', 'res', 'resonance', 'hpf', 'lpf')),
+        (u'Amp', ('amp', 'vca', 'volume')),
+        (u'Envelopes', ('env', 'envelope', 'eg', 'adsr')),
         (u'LFOs', ('lfo',)),
     )
+    # Short names that belong to a module (Operator, checked on 12 Dec): "A Coarse" and "Ae Attack" (the
+    # envelope of oscillator A) go inside Osc A, "Fe ..." (filter envelope) and "Filt < Key" inside the
+    # filter, "Le ..." (LFO envelope) inside the LFO, "Pe ..." (pitch envelope) under Envelopes.
+    PARAM_ALIASES = {
+        'filt': (u'Filter', u'Filters'), 'fe': (u'Filter', u'Filters'),
+        'le': (u'LFO', u'LFOs'), 'pe': (u'Pitch Env', u'Envelopes'),
+    }
+    PARAM_OSC_LETTERS = {'a': u'A', 'b': u'B', 'c': u'C', 'd': u'D',
+                         'ae': u'A', 'be': u'B', 'ce': u'C', 'de': u'D'}   # only on devices with Osc-A..D
     PARAM_GROUP_OTHER = u'Global'
     PARAM_GROUPS_MIN = 16      # fewer parameters than this: one flat list, as before
     PARAM_PREFIX = re.compile(r'^\s*([A-Za-z]+)(?:[ -]?(\d+|[A-D]\b))?')
 
-    def _mx_param_key(self, name):
+    def _mx_param_key(self, name, osc_letters=False):
         """('Osc 1', 'Oscillators') for 'Osc 1 Transp'; (None, group) for names with no number."""
         m = self.PARAM_PREFIX.match(name)
         if not m:
             return None, self.PARAM_GROUP_OTHER
         word, number = m.group(1), m.group(2)
-        if number and number.isalpha() and word.lower() not in ('osc', 'oscillator', 'op', 'operator'):
+        low = word.lower()
+        if number and number.isalpha() and low not in ('osc', 'oscillator', 'op', 'operator'):
             number = None                # "Amp A Slope" is the amp's attack slope, not an "Amp A"
+        if osc_letters and low in self.PARAM_OSC_LETTERS and not number:
+            return u'Osc %s' % self.PARAM_OSC_LETTERS[low], u'Oscillators'
+        if low in self.PARAM_ALIASES and not number:
+            return self.PARAM_ALIASES[low]
         group = self.PARAM_GROUP_OTHER
         for title, words in self.PARAM_GROUPS:
             if word.lower() in words:
@@ -3276,11 +3290,20 @@ class MPK249MX(ControlSurface):
             return {'title': p.name, 'index': 0, 'rebuild': None,
                     'value': (lambda: u'%s' % p, lambda delta: self._mx_param_step(p, delta))}
 
+        osc_letters = any(re.match(r'Osc-[A-D]\b', p.name) for p in params)
+
         def short(p, key):
-            name = p.name
-            if key and name.lower().startswith(key.lower()):
-                name = name[len(key):].strip(u' -:') or p.name   # inside "Osc 1": "Transp", not "Osc 1 Transp"
-            return name
+            """Inside "Osc 1": "Transp", not "Osc 1 Transp"; inside Operator's "Osc A": "Env Attack" for "Ae Attack"."""
+            if not key:
+                return p.name
+            m = self.PARAM_PREFIX.match(p.name)
+            if not m or self._mx_param_key(p.name, osc_letters)[0] != key:
+                return p.name
+            end = m.end() if m.group(2) and key.endswith(m.group(2)) else m.end(1)   # "Amp A Slope": keep "A Slope"
+            rest = p.name[end:].strip(u' -:')
+            if m.group(1).lower() in ('ae', 'be', 'ce', 'de', 'fe', 'le'):
+                rest = u'Env ' + rest
+            return rest or p.name
 
         def param_list(title, chosen, key=None):
             def build():
@@ -3292,7 +3315,7 @@ class MPK249MX(ControlSurface):
             return param_list(device.name, params)
         groups = {}          # group title -> list of (key, [params]) in Live's order
         for p in params:
-            key, group = self._mx_param_key(p.name)
+            key, group = self._mx_param_key(p.name, osc_letters)
             keys = groups.setdefault(group, [])
             for k, chosen in keys:
                 if k == key:
@@ -3300,6 +3323,10 @@ class MPK249MX(ControlSurface):
                     break
             else:
                 keys.append((key, [p]))
+        for title in [t for t, _ in self.PARAM_GROUPS if t in groups]:
+            if sum(len(c) for k, c in groups[title]) == 1:     # one lonely parameter: it goes to Global
+                (k, c), = groups.pop(title)
+                groups.setdefault(self.PARAM_GROUP_OTHER, []).append((None, c))
         titles = [t for t, _ in self.PARAM_GROUPS if t in groups]
         if self.PARAM_GROUP_OTHER in groups:
             titles.append(self.PARAM_GROUP_OTHER)
