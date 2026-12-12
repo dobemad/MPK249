@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.5.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.6'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -2534,7 +2534,10 @@ class MPK249MX(ControlSurface):
                 a, d, s, r = [pick(words) for words in self.GRAPH_ENV_WORDS]
                 if a is None or r is None:
                     return None
-                top = 24 if CUSTOM_CHARS else 8
+                if CUSTOM_CHARS:
+                    return self._mx_draw_pixels(self._mx_env_pixels(self._mx_norm(a), self._mx_norm(d) if d else 0.3,
+                                                                    self._mx_norm(s) if s else 1.0, self._mx_norm(r)))
+                top = 8
                 return self._mx_draw_curve(self._mx_env_levels(self._mx_norm(a), self._mx_norm(d) if d else 0.3,
                                                                self._mx_norm(s) if s else 1.0, self._mx_norm(r), top))
             if word in self.GRAPH_FILTER_WORDS or word in self.GRAPH_RES_WORDS:
@@ -2544,7 +2547,9 @@ class MPK249MX(ControlSurface):
                 res = pick(self.GRAPH_RES_WORDS)
                 kind = pick(('type',))
                 high = kind is not None and u'high' in kind.str_for_value(kind.value).lower()
-                top = 24 if CUSTOM_CHARS else 8
+                if CUSTOM_CHARS:
+                    return self._mx_draw_pixels(self._mx_filter_pixels(self._mx_norm(freq), self._mx_norm(res) if res else 0.0, high))
+                top = 8
                 return self._mx_draw_curve(self._mx_filter_levels(self._mx_norm(freq), self._mx_norm(res) if res else 0.0, high, top))
         except Exception:
             return None
@@ -2596,16 +2601,115 @@ class MPK249MX(ControlSurface):
                 rows[2 - r][x] = 32 if part == 0 else (0x10 if part == 8 else 7 + part)
         return rows[0] + rows[1] + rows[2]
 
+    # --- Curves drawn pixel by pixel (CUSTOM_CHARS) ---
+    # The 3 lower rows are 100 x 24 pixels (20 cells of 5 x 8). Full cells are the full block, empty ones
+    # a space; each cell on the edge of the curve gets its own drawing, and the 7 free characters of the
+    # display (codes 8-14) are redrawn for every new curve. More than 7 different edge cells: the closest
+    # ones share a drawing (the one with the fewest wrong pixels).
+    GRAPH_W, GRAPH_H = 100, 24
+
+    @classmethod
+    def _mx_env_pixels(cls, a, d, s, r):
+        """ADSR, one height (0-24) per pixel column: times scaled to the 100 pixels."""
+        W, H = cls.GRAPH_W, float(cls.GRAPH_H)
+        wa, wd, wr = 2 + a * 28, 2 + d * 28, 2 + r * 28
+        hold = max(6.0, W - 1 - wa - wd - wr)
+        heights = []
+        for x in range(W):
+            t = x + 0.5
+            if t < wa:
+                h = H * t / wa
+            elif t < wa + wd:
+                h = H - (H - s * H) * (t - wa) / wd
+            elif t < wa + wd + hold:
+                h = s * H
+            elif t < wa + wd + hold + wr:
+                h = s * H * (1 - (t - wa - wd - hold) / wr)
+            else:
+                h = 0.0
+            heights.append(h)
+        return heights
+
+    @classmethod
+    def _mx_filter_pixels(cls, freq, res, high):
+        """Low-pass: flat, a resonance bump at the cutoff, then down; high-pass is the mirror."""
+        W, H = cls.GRAPH_W, float(cls.GRAPH_H)
+        knee = 4 + freq * 88
+        flat = H * 0.7
+        heights = []
+        for x in range(W):
+            t = x + 0.5
+            h = flat if t < knee else max(0.0, flat - (t - knee) * 1.2)
+            bump = res * (H - flat) * max(0.0, 1 - abs(t - knee) / 5.0)
+            heights.append(min(H, h + bump))
+        return heights[::-1] if high else heights
+
+    def _mx_draw_pixels(self, heights):
+        """60 cells (rows 2-4) for the heights; the drawings for codes 8-14 go to self._mx_glyphs_wanted."""
+        cells, edges = [], {}
+        for row in range(3):                          # 0 = top row of the three
+            base = (2 - row) * 8                      # height of the bottom pixel row of this cell
+            for col in range(20):
+                glyph = []
+                for line in range(8):                 # top line first, as the LCD wants it
+                    y = base + 7 - line
+                    bits = 0
+                    for j in range(5):
+                        if heights[col * 5 + j] > y + 0.5:
+                            bits |= 1 << (4 - j)
+                    glyph.append(bits)
+                glyph = tuple(glyph)
+                if glyph == (0x1F,) * 8:
+                    cells.append(0x10)
+                elif not any(glyph):
+                    cells.append(32)
+                else:
+                    edges[glyph] = edges.get(glyph, 0) + 1
+                    cells.append(glyph)
+        chosen = self._mx_pick_glyphs(edges, 7)
+        index = dict((g, i) for i, g in enumerate(chosen))
+
+        def code(glyph):
+            if glyph in index:
+                return 8 + index[glyph]
+            best = min(chosen, key=lambda c: sum(bin(a ^ b).count('1') for a, b in zip(c, glyph)))
+            return 8 + index[best]
+        self._mx_glyphs_wanted = chosen
+        return [c if isinstance(c, int) else code(c) for c in cells]
+
+    @staticmethod
+    def _mx_pick_glyphs(edges, slots):
+        """At most 'slots' drawings for the edge cells: while there are too many, the pair with the
+        fewest wrong pixels (times how often the dropped one is used) becomes one."""
+        groups = [(g, n) for g, n in sorted(edges.items(), key=lambda e: -e[1])]
+        dist = lambda a, b: sum(bin(x ^ y).count('1') for x, y in zip(a, b))
+        while len(groups) > slots:
+            best = None
+            for i in range(len(groups)):
+                for k in range(i + 1, len(groups)):
+                    cost = dist(groups[i][0], groups[k][0]) * min(groups[i][1], groups[k][1])
+                    if best is None or cost < best[0]:
+                        best = (cost, i, k)
+            _, i, k = best
+            keep, drop = (i, k) if groups[i][1] >= groups[k][1] else (k, i)
+            groups[keep] = (groups[keep][0], groups[keep][1] + groups[drop][1])
+            del groups[drop]
+        return [g for g, n in groups]
+
     def _mx_load_chars(self):
-        """Send the bar characters to the display; again every 5 s (the keyboard may have been
-        switched off and on, and its start clears them)."""
+        """Send the drawings of codes 8-14 before the text that uses them: when they change, and again
+        every 5 s (the keyboard may have been switched off and on, and its start clears them)."""
         if not CUSTOM_CHARS:
             return
+        wanted = getattr(self, '_mx_glyphs_wanted', None)
+        if not wanted:
+            return
         now = time.time()
-        if now - getattr(self, '_mx_chars_time', 0) < 5.0:
+        if wanted == getattr(self, '_mx_glyphs_sent', None) and now - getattr(self, '_mx_chars_time', 0) < 5.0:
             return
         self._mx_chars_time = now
-        data = self.CGRAM_BARS
+        self._mx_glyphs_sent = wanted
+        data = [b for glyph in wanted for b in glyph]
         self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x02, 0x00, len(data)] + data + [0xF7])
 
     @staticmethod
@@ -2781,13 +2885,13 @@ class MPK249MX(ControlSurface):
         self._mx_disp_tick = getattr(self, '_mx_disp_tick', 0) + 1
         if self._mx_disp_tick % 2:
             return
-        self._mx_load_chars()
         cells = self._mx_splash()
         if cells is not None:
             self._mx_disp_sent = None
             self._mx_send_lcd(cells)
             return
         cells = self._mx_display_lines()
+        self._mx_load_chars()     # the drawings of codes 8-14 first: the curve may change with the same codes
         if cells == getattr(self, '_mx_disp_sent', None) and self._mx_disp_tick % 50:
             return   # unchanged: only resent every 5 s (keyboard switched off and on)
         self._mx_disp_sent = cells
