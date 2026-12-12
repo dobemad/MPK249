@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.8.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.8.5'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -864,8 +864,10 @@ class MPK249MX(ControlSurface):
         of a choice). The page of the knob you touch shows; otherwise the two take turns every 2 s."""
         names = [p.name for p in params if p is not None]
         touched = getattr(self, '_mx_disp_param', None)
+        current = None
         if touched is not None and time.time() - touched[3] < 4.0 and touched[0] in [p.name if p else None for p in params]:
-            page = [p.name if p else None for p in params].index(touched[0]) // 4
+            current = [p.name if p else None for p in params].index(touched[0])
+            page = current // 4
         else:
             page = int(time.time() / 2.0) % 2
         if CUSTOM_CHARS:
@@ -873,6 +875,11 @@ class MPK249MX(ControlSurface):
         cells = []
         for i in range(page * 4, page * 4 + 4):
             p = params[i]
+            if i == current:
+                # the knob you are turning: arrow, its whole name and the value as text (dobemad, 12 Dec)
+                text = touched[1].strip()[:9]
+                cells += [126] + self._mx_lcd(p.name, 18 - len(text)) + [32] + self._mx_lcd(text, len(text))
+                continue
             bar = self._mx_map_bar(p, 8)
             cells += self._mx_lcd(u'%d%s' % (i + 1, self._mx_short_name(p.name if p is not None else u'-', 10)), 11) + [32] + bar
         return cells
