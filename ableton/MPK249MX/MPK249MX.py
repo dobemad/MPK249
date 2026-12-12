@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.8.5'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.8.6'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -797,24 +797,35 @@ class MPK249MX(ControlSurface):
     # Horizontal bar pieces for the knob map (custom characters 8-11): the left 1-4 of 5 pixel columns lit.
     MAP_GLYPHS = [tuple([sum(1 << (4 - j) for j in range(k))] * 8) for k in range(1, 5)]
 
-    def _mx_map_name(self, p, params):
-        """4 characters for a knob's parameter: 'Freq', 'Atk'. A module prefix ('F1', 'FEG1', 'OSC1') is
-        dropped, or kept as its first letter when two knobs would read the same ('FAtk' / 'AAtk')."""
+    MAP_MODULE_WORDS = ('osc', 'oscillator', 'filter', 'filt', 'flt', 'amp', 'lfo', 'env', 'envelope', 'fe', 'ae',
+                        'pe', 'le', 'noise', 'sub', 'unison', 'glide', 'vib', 'mod', 'fx', 'delay', 'reverb', 'chorus')
+
+    @classmethod
+    def _mx_map_split(cls, name):
+        """('O1', 'Pos') for 'Osc 1 Pos', ('F1', 'Freq') for 'F1 Freq', ('F', 'Drive') for 'Filter Drive':
+        a short tag for the module and the part that tells the knobs apart."""
+        text = name.replace(u'<', u' ').replace(u'>', u' ').strip()
+        m = MPK249MX.PARAM_PREFIX.match(text)
+        if m:
+            word, number = m.group(1), m.group(2)
+            rest = text[m.end():].strip(u' -:')
+            if rest and (number or word.lower() in cls.MAP_MODULE_WORDS):
+                return (word[:1].upper() + (number or u'')), rest
+        return u'', text
+
+    def _mx_map_name(self, p, params, width=4):
+        """'width' characters for a knob's parameter: the part that differs ('Pos', 'Transp', 'Atk').
+        When two knobs would read the same, the module tag goes in front ('O1Pos' / 'O2Pos', 'FAtk' /
+        'AAtk'). 12 Dec: 'Osc1 Osc1 Osc1' could not be told apart."""
         if p is None:
             return u'-'
-        words = p.name.replace(u'<', u' ').split()
-
-        def split(param):
-            w = param.name.replace(u'<', u' ').split()
-            if len(w) > 1 and any(c.isdigit() for c in w[0]):
-                return w[0], u' '.join(w[1:])
-            return u'', u' '.join(w)
-        prefix, rest = split(p)
-        short = self._mx_short_name(rest, 4)
-        same = [q for q in params if q is not None and q is not p and self._mx_short_name(split(q)[1], 4) == short]
-        if prefix and same:
-            short = prefix[:1] + self._mx_short_name(rest, 3)
-        return short
+        tag, rest = self._mx_map_split(p.name)
+        short = self._mx_short_name(rest, width)
+        same = [q for q in params if q is not None and q is not p and
+                self._mx_short_name(self._mx_map_split(q.name)[1], width) == short]
+        if tag and same:
+            short = tag + self._mx_short_name(rest, max(1, width - len(tag)))
+        return short[:width]
 
     def _mx_map_bar(self, p, width=4):
         """'width' cells: a bar of 5 x width pixels (custom characters) or, for a choice, its value as text."""
@@ -881,7 +892,7 @@ class MPK249MX(ControlSurface):
                 cells += [126] + self._mx_lcd(p.name, 18 - len(text)) + [32] + self._mx_lcd(text, len(text))
                 continue
             bar = self._mx_map_bar(p, 8)
-            cells += self._mx_lcd(u'%d%s' % (i + 1, self._mx_short_name(p.name if p is not None else u'-', 10)), 11) + [32] + bar
+            cells += self._mx_lcd(u'%d%s' % (i + 1, self._mx_map_name(p, params, 10)), 11) + [32] + bar
         return cells
 
     def _mx_control_bank(self):
@@ -890,6 +901,36 @@ class MPK249MX(ControlSurface):
         if body is not None and len(body) > 0x19 and body[0x19] < 3:
             return body[0x19]
         return 0
+
+    def _mx_param_page(self, p, name, text):
+        """80 cells: row 1 device, row 2 the parameter's whole name, row 3 its value, row 4 a bar of
+        100 pixels, or for a choice the ones before and after it."""
+        owner = u''
+        try:
+            parent = p.canonical_parent
+            owner = parent.name if parent is not None else u''
+        except Exception:
+            pass
+        line1 = self._mx_lcd(owner, 20)
+        line2 = self._mx_lcd(name, 20)
+        line3 = self._mx_lcd(u'  ' + text, 20)
+        line4 = [32] * 20
+        if p is not None:
+            try:
+                items = list(p.value_items) if p.is_quantized else []
+            except Exception:
+                items = []
+            if items:
+                k = max(0, min(len(items) - 1, int(round(p.value - p.min))))
+                left = (u'%s' % items[k - 1])[:8] if k > 0 else u''
+                right = (u'%s' % items[k + 1])[:8] if k + 1 < len(items) else u''
+                line4 = ([127] + self._mx_lcd(left, 8) if left else [32] * 9) + [32, 32] + \
+                        (self._mx_lcd(right.rjust(8), 8) + [126] if right else [32] * 9)
+            elif not p.is_quantized:
+                line4 = self._mx_map_bar(p, 20)
+                if CUSTOM_CHARS:
+                    self._mx_glyphs_wanted = self.MAP_GLYPHS
+        return line1 + line2 + line3 + line4
 
     def _mx_show_knob_map(self, bank, seconds=4.0):
         self._mx_disp_map = (bank, time.time() + seconds)
@@ -2966,14 +3007,8 @@ class MPK249MX(ControlSurface):
                 return self._mx_lcd(name, 19 - len(text)) + [32] + self._mx_lcd(text, len(text)) + rows
             text = u'%s' % value_text.strip()
             shown = graph if graph is not None and graph.name == name else None
-            bar = self._mx_value_bar(shown, 5) if shown is not None else None
-            if bar is None:
-                # a choice (Saw, Sine...) or unknown: name and value, no bar
-                value = self._mx_lcd(text, 11)[:min(len(text), 11)]
-                line2 = self._mx_lcd(name, 19 - len(value)) + [32] + value
-            else:
-                value = self._mx_lcd(text, 6)[:min(len(text), 6)]
-                line2 = self._mx_lcd(name, 8) + [32] * (6 - len(value)) + value + [32] * (6 - len(bar)) + bar
+            # the whole display for the knob you turn (dobemad, 12 Dec): device, full name, value, bar
+            return self._mx_param_page(shown, name, text)
         else:
             # idle: what the knobs drive, without repeating the track's name
             appointed = song.appointed_device
