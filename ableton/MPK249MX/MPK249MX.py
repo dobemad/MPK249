@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.5'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.5.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
                          # the display's own characters; curves are drawn as filled bars (24 levels).
@@ -3436,6 +3436,19 @@ class MPK249MX(ControlSurface):
         'filt': (u'Filter', u'Filters'), 'fe': (u'Filter', u'Filters'),
         'le': (u'LFO', u'LFOs'), 'pe': (u'Pitch Env', u'Envelopes'),
     }
+    # Numbered modules with short names (Analog, checked on 12 Dec): "OSC1"/"O1" and "PEG1" (its pitch
+    # envelope) inside Osc 1, "F1" and "FEG1" (its envelope) inside Filter 1, "AMP1"/"A1" and "AEG1" inside
+    # Amp 1, "LFO1" inside LFO 1. Only with a number after the word.
+    PARAM_NUMBERED = {
+        'o': (u'Osc', u'Oscillators'), 'osc': (u'Osc', u'Oscillators'), 'oscillator': (u'Osc', u'Oscillators'),
+        'peg': (u'Osc', u'Oscillators'),
+        'f': (u'Filter', u'Filters'), 'flt': (u'Filter', u'Filters'), 'filter': (u'Filter', u'Filters'),
+        'feg': (u'Filter', u'Filters'),
+        'a': (u'Amp', u'Amp'), 'amp': (u'Amp', u'Amp'), 'aeg': (u'Amp', u'Amp'),
+        'lfo': (u'LFO', u'LFOs'),
+    }
+    PARAM_ENV_WORDS = {'ae': u'Env', 'be': u'Env', 'ce': u'Env', 'de': u'Env', 'fe': u'Env', 'le': u'Env',
+                       'feg': u'Env', 'aeg': u'Env', 'peg': u'Pitch Env'}
     PARAM_OSC_LETTERS = {'a': u'A', 'b': u'B', 'c': u'C', 'd': u'D',
                          'ae': u'A', 'be': u'B', 'ce': u'C', 'de': u'D'}   # only on devices with Osc-A..D
     PARAM_GROUP_OTHER = u'Global'
@@ -3455,6 +3468,9 @@ class MPK249MX(ControlSurface):
             return u'Osc %s' % self.PARAM_OSC_LETTERS[low], u'Oscillators'
         if low in self.PARAM_ALIASES and not number:
             return self.PARAM_ALIASES[low]
+        if number and number.isdigit() and low in self.PARAM_NUMBERED:
+            name, group = self.PARAM_NUMBERED[low]
+            return u'%s %s' % (name, number), group
         group = self.PARAM_GROUP_OTHER
         for title, words in self.PARAM_GROUPS:
             if word.lower() in words:
@@ -3538,8 +3554,9 @@ class MPK249MX(ControlSurface):
                 return p.name
             end = m.end() if m.group(2) and key.endswith(m.group(2)) else m.end(1)   # "Amp A Slope": keep "A Slope"
             rest = p.name[end:].strip(u' -:')
-            if m.group(1).lower() in ('ae', 'be', 'ce', 'de', 'fe', 'le'):
-                rest = u'Env ' + rest
+            env = self.PARAM_ENV_WORDS.get(m.group(1).lower())
+            if env:
+                rest = u'%s %s' % (env, rest)
             return rest or p.name
 
         def param_list(title, chosen, key=None):
