@@ -72,8 +72,11 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.4.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.5'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
+CUSTOM_CHARS = False     # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
+                         # the display's own characters; curves are drawn as filled bars (24 levels).
+                         # With an older patch keep it False: there 02 with data gives the display back.
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
@@ -2530,8 +2533,9 @@ class MPK249MX(ControlSurface):
                 a, d, s, r = [pick(words) for words in self.GRAPH_ENV_WORDS]
                 if a is None or r is None:
                     return None
-                return self._mx_draw_levels(self._mx_env_levels(self._mx_norm(a), self._mx_norm(d) if d else 0.3,
-                                                                self._mx_norm(s) if s else 1.0, self._mx_norm(r)))
+                top = 24 if CUSTOM_CHARS else 8
+                return self._mx_draw_curve(self._mx_env_levels(self._mx_norm(a), self._mx_norm(d) if d else 0.3,
+                                                               self._mx_norm(s) if s else 1.0, self._mx_norm(r), top))
             if word in self.GRAPH_FILTER_WORDS or word in self.GRAPH_RES_WORDS:
                 freq = pick(self.GRAPH_FILTER_WORDS)
                 if freq is None:
@@ -2539,17 +2543,18 @@ class MPK249MX(ControlSurface):
                 res = pick(self.GRAPH_RES_WORDS)
                 kind = pick(('type',))
                 high = kind is not None and u'high' in kind.str_for_value(kind.value).lower()
-                return self._mx_draw_levels(self._mx_filter_levels(self._mx_norm(freq), self._mx_norm(res) if res else 0.0, high))
+                top = 24 if CUSTOM_CHARS else 8
+                return self._mx_draw_curve(self._mx_filter_levels(self._mx_norm(freq), self._mx_norm(res) if res else 0.0, high, top))
         except Exception:
             return None
         return None
 
     @staticmethod
-    def _mx_env_levels(a, d, s, r):
-        """ADSR as 20 levels 0-8: rise over the attack, fall to the sustain, hold, fall over the release."""
+    def _mx_env_levels(a, d, s, r, top=8):
+        """ADSR as 20 levels 0-top: rise over the attack, fall to the sustain, hold, fall over the release."""
         wa, wd, wr = 1 + int(round(a * 5)), 1 + int(round(d * 5)), 1 + int(round(r * 5))
         hold = max(2, 19 - wa - wd - wr)
-        top, sus = 8, int(round(s * 8))
+        sus = int(round(s * top))
         levels = [0]
         levels += [int(round(top * (i + 1) / float(wa))) for i in range(wa)]
         levels += [int(round(top - (top - sus) * (i + 1) / float(wd))) for i in range(wd)]
@@ -2558,18 +2563,49 @@ class MPK249MX(ControlSurface):
         return (levels + [0] * 20)[:20]
 
     @staticmethod
-    def _mx_filter_levels(freq, res, high):
+    def _mx_filter_levels(freq, res, high, top=8):
         """Low-pass: flat, a bump at the cutoff (resonance), then down; high-pass is the mirror."""
         knee = int(round(freq * 17)) + 1
+        flat = int(round(top * 0.75))
         levels = []
         for x in range(20):
             if x < knee:
-                levels.append(6)
+                levels.append(flat)
             elif x == knee:
-                levels.append(min(8, 6 + int(round(res * 2.5))))
+                levels.append(min(top, flat + int(round(res * (top - flat + 0.5)))))
             else:
-                levels.append(max(0, 6 - 2 * (x - knee)))
+                levels.append(max(0, flat - int(round(top / 4.0)) * (x - knee)))
         return levels[::-1] if high else levels
+
+    def _mx_draw_curve(self, levels):
+        return self._mx_draw_bars(levels) if CUSTOM_CHARS else self._mx_draw_levels(levels)
+
+    # Custom characters (firmware patch "caratteri"): character k = the bottom k+1 of its 8 pixel rows
+    # lit, k = 0..6. On the display they are codes 8-14 (same characters as 0-6, and 0 can't be sent);
+    # a full cell is 0x10 (the firmware turns it into its full block).
+    CGRAM_BARS = sum(([0x1F if row >= 7 - k else 0x00 for row in range(8)] for k in range(7)), [])
+
+    @staticmethod
+    def _mx_draw_bars(levels):
+        """20 columns, levels 0-24 over 3 rows: a filled area under the curve (rows 2-4)."""
+        rows = [[32] * 20 for _ in range(3)]          # rows[0] = top
+        for x, level in enumerate(levels):
+            for r in range(3):                         # r = 0: bottom row
+                part = max(0, min(8, int(level) - 8 * r))
+                rows[2 - r][x] = 32 if part == 0 else (0x10 if part == 8 else 7 + part)
+        return rows[0] + rows[1] + rows[2]
+
+    def _mx_load_chars(self):
+        """Send the bar characters to the display; again every 5 s (the keyboard may have been
+        switched off and on, and its start clears them)."""
+        if not CUSTOM_CHARS:
+            return
+        now = time.time()
+        if now - getattr(self, '_mx_chars_time', 0) < 5.0:
+            return
+        self._mx_chars_time = now
+        data = self.CGRAM_BARS
+        self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x02, 0x00, len(data)] + data + [0xF7])
 
     @staticmethod
     def _mx_draw_levels(levels):
@@ -2734,9 +2770,11 @@ class MPK249MX(ControlSurface):
             if getattr(self, '_mx_disp_released', False):
                 self._mx_disp_released = False      # back home: take the display again
                 self._mx_disp_sent = None
+                self._mx_chars_time = 0             # and load the bar characters again at once
         self._mx_disp_tick = getattr(self, '_mx_disp_tick', 0) + 1
         if self._mx_disp_tick % 2:
             return
+        self._mx_load_chars()
         cells = self._mx_splash()
         if cells is not None:
             self._mx_disp_sent = None
