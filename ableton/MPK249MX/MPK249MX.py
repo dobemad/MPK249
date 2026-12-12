@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.6.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.6.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3146,6 +3146,15 @@ class MPK249MX(ControlSurface):
             self._mx_menu_turn(-1 if key == 'up' else 1)
         elif key == 'left':
             self._mx_menu_back()
+        elif key == 'right':
+            # right only goes IN: a '+' submenu or a browser. It never runs an action (Metronome,
+            # Undo...), never picks a choice and never confirms a value: that is the knob's click
+            # (dobemad, 12 Dec: right sometimes went in, sometimes acted like the click).
+            frame = self._mx_menu[-1]
+            if 'value' not in frame and frame['items']:
+                kind = frame['items'][frame['index']][1]
+                if kind in ('sub', 'open'):
+                    self._mx_menu_enter()
         else:
             self._mx_menu_enter()
 
