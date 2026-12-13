@@ -1170,6 +1170,31 @@ static juce::String usualUserLibraryText()
 
 static juce::File findRemoteScriptsFolder() { return MPKLayoutsProcessor::remoteScriptsFolder(); }
 
+// SCRIPT_VERSION = u'0.16.1' in the script text -> {0, 16, 1}; empty if not found.
+static juce::Array<int> scriptVersion (const juce::String& text)
+{
+    juce::Array<int> v;
+    const int at = text.indexOf ("SCRIPT_VERSION");
+    if (at < 0) return v;
+    const auto line = text.substring (at, text.indexOfChar (at, '\n'));
+    const int q = line.indexOfAnyOf ("'\"");
+    if (q < 0) return v;
+    const auto quoted = line.substring (q + 1).upToFirstOccurrenceOf (line.substring (q, q + 1), false, false);
+    for (auto& part : juce::StringArray::fromTokens (quoted, ".", ""))
+        v.add (part.getIntValue());
+    return v;
+}
+
+static int compareVersions (const juce::Array<int>& a, const juce::Array<int>& b)
+{
+    for (int i = 0; i < juce::jmax (a.size(), b.size()); ++i)
+    {
+        const int x = a[i], y = b[i];
+        if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
+}
+
 void MPKLayoutsEditor::installAbletonScript()
 {
     auto target = findRemoteScriptsFolder();
@@ -1204,6 +1229,15 @@ void MPKLayoutsEditor::installAbletonScript()
     {
         message = "The MPK249MX script in:\n" + target.getFullPathName() + "\nis already the same as the one in this plugin.\n\n"
                   "Install again anyway (also MPK249MX_Port4)?";
+    }
+    else if (installed.existsAsFile() && data != nullptr
+             && compareVersions (scriptVersion (juce::String::fromUTF8 ((const char*) current.getData(), (int) current.getSize())),
+                                 scriptVersion (juce::String::fromUTF8 (data, size))) > 0)
+    {
+        icon = juce::MessageBoxIconType::WarningIcon;
+        install = "Replace with the older one";
+        message = "The MPK249MX script already installed is a NEWER version than the one in this plugin.\n\n"
+                  "Installing would put an older script back. Usually: Cancel, and update this plugin instead.";
     }
    #ifdef MPK_BUILD_ISO
     else if (installed.existsAsFile())
