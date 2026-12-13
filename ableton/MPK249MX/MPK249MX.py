@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.16.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.16.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -475,10 +475,10 @@ class MPK249MX(ControlSurface):
                 if 0 <= index <= 110:
                     self._mx_palette.setdefault(self.PALETTE_FIRST + index, tuple(levels))
         if PAD_PALETTE and self._mx_palette and time.time() - self._mx_palette_time > 5.0:
-            # the keyboard forgets the palette when switched off (and its pads go back to the preset):
-            # every 5 s send the palette again, then the colours
+            # the keyboard forgets the palette when switched off: every 5 s send the palette again.
+            # Only the palette: writing the pad colours again fought with the keyboard's Edit menu
+            # (the colour being edited jumped back, dobemad 13 Dec)
             self._mx_palette_sent = {}
-            self._mx_bank_colours = [None] * 4
         for b, role in enumerate(roles):
             pads = self._mx_bank_pads[b]
             if role == self.ROLE_SCALE:
