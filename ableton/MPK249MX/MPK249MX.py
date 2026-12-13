@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.14.5'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.14.6'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -85,8 +85,8 @@ LED_LEVELS = True        # True with firmware patch "sblocco08_tutto_luci": SysE
 PAD_PALETTE = True       # True with firmware patch "sblocco09_tutto_tavolozza": clips light their pad with
                          # their own Live colour (palette colours 17-86 = Live colours 0-69, sent with
                          # SysEx 03 70). False: the nearest of the 16 factory colours.
-PAD_CLIP_SATURATION = 0.8   # clip colours on the pads: 1.0 = full colour, lower = softer (toward white)
-PAD_CLIP_BRIGHTNESS = 5     # level (0-8) of a full channel
+PAD_CLIP_SATURATION = 1.0   # clip colours on the pads: 1.0 = full colour, lower = softer (toward white)
+PAD_CLIP_BRIGHTNESS = 6     # level (0-8) of a full channel
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
