@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.14.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.14.5'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -86,7 +86,7 @@ PAD_PALETTE = True       # True with firmware patch "sblocco09_tutto_tavolozza":
                          # their own Live colour (palette colours 17-86 = Live colours 0-69, sent with
                          # SysEx 03 70). False: the nearest of the 16 factory colours.
 PAD_CLIP_SATURATION = 0.8   # clip colours on the pads: 1.0 = full colour, lower = softer (toward white)
-PAD_CLIP_BRIGHTNESS = 7     # level (0-8) of a full channel
+PAD_CLIP_BRIGHTNESS = 5     # level (0-8) of a full channel
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
@@ -3419,12 +3419,12 @@ class MPK249MX(ControlSurface):
 
     # --- WELCOME SCREEN "MPK Reborn" (display + pad lights) ---
     # (loading) low flames on the display's bottom row, the bottom pads and the buttons
-    # 0.0-1.0 s  the flames blaze up on the display and over all the pads (red / orange / white-hot)
+    # 0.0-1.0 s  the flames blaze up on the display (pads dark)
     # 1.0-1.6 s  a scanner sweeps the fire away and leaves the big MPK logo (custom characters)
-    # 1.6-2.3 s  REBORN types itself with a cursor, one blue pad per letter, fading
-    # 2.3-3.7 s  underline and version slide in; the middle pads breathe blue, one white flash at 3.0 s
+    # 1.6-3.0 s  REBORN types itself with a cursor; one single blaze rises on the pads and dies out
+    # 2.3-3.7 s  underline and version slide in; one flash of the display at 3.0 s
     #            fading to a blue glow in the middle (the logo then stays SPLASH_HOLD s to read it)
-    # 3.7-4.5 s  the logo crumbles away cell by cell, the blue pads go out one by one
+    # 3.7-4.5 s  the logo crumbles away cell by cell
     # Pad lights (SysEx 03) only with the patched firmware: at the end 02 00 00 gives display and
     # LEDs back to the keyboard (the pad colours of the preset come back by themselves).
     SPLASH_SECONDS = 4.5          # in the timeline below; it really lasts SPLASH_SECONDS + SPLASH_HOLD
@@ -3482,15 +3482,7 @@ class MPK249MX(ControlSurface):
                 # Live still loading: low flames on the bottom row (dobemad, 13 Dec), no lights yet
                 self._mx_glyphs_wanted = self.SPLASH_FLAME_GLYPHS
                 self._mx_load_chars()
-                if FIRMWARE_UNLOCK and self.SPLASH_LIGHTS and LED_LEVELS:
-                    # and low flames on the bottom pads and S1-S8 too (dobemad, 13 Dec)
-                    levels = self._mx_levels_from_pads(self._mx_fire_pads(now, 1.3), 0,
-                                                       self._mx_fire_buttons(now, 0.4))
-                    if levels != getattr(self, '_mx_splash_bits', None):
-                        self._mx_splash_bits = levels
-                        self._mx_splash_leds = True
-                        self._mx_send_sysex(self._mx_led_levels_message(levels))
-                return self._mx_splash_embers(now)
+                return self._mx_splash_embers(int(now * 5) / 5.0)   # 5 pictures a second: few messages
             s['frame'] = 0
         elif getattr(self, '_mx_splash_tick', None) != self._mx_disp_tick:
             s['frame'] += 1                 # one frame per display tick, shared by both starts
@@ -3735,58 +3727,26 @@ class MPK249MX(ControlSurface):
 
     @classmethod
     def _mx_splash_lights(cls, t):
-        """The LED levels (86 values, 0-8) at time t. Mostly darkness, few pads, one colour at a time,
-        real fades (patched firmware sblocco08) and a single flash (dobemad, 13 Dec)."""
-        pads = [(0, 0, 0)] * 16
-        buttons = 0
-        clamp = lambda v: max(0, min(8, int(round(v))))
-        if t < 1.0:
-            # fire: the low flames of the loading time blaze up over all the pads and buttons
-            now = time.time()
-            pads = cls._mx_fire_pads(now, 1.3 + 4.2 * t)
-            buttons = cls._mx_fire_buttons(now, 0.4 + 0.6 * t)
-        elif t < 1.6:
-            # the scanner: a white column crosses the pads with a fading trail; the fire burns on ahead
-            x = (t - 1.0) / 0.6 * 5.0
-            now = time.time()
-            fire = cls._mx_fire_pads(now, 5.5)
-            buttons = cls._mx_fire_buttons(now, max(0.0, 1 - (t - 1.0) / 0.6))
-            pads = []
-            for p in range(16):
-                d = x - (p % 4)
-                v = 8 if 0 <= d < 1 else (clamp(8 - 3 * d) if d >= 1 else 0)
-                pads.append((v, v, v) if d >= 0 else fire[p])
-        elif t < 2.3:
-            # typing: every letter of REBORN lights one blue key that fades out
-            pads = list(pads)
-            for letter, pad in enumerate((5, 10, 6, 9, 4, 11)):
-                age = (t - 1.6) - letter * 0.11
-                if age >= 0:
-                    v = clamp(8 - age * 20)
-                    pads[pad] = (0, clamp(v / 4), v)
-        elif t < 2.95:
-            # darkness, only the four pads in the middle breathe in deep blue
-            v = clamp(2 * (t - 2.3) / 0.65)
-            pads = [(0, 0, v) if p in (5, 6, 9, 10) else (0, 0, 0) for p in range(16)]
-        elif t < 3.1:
-            pads = [(8, 8, 8)] * 16                     # the flash, with the display and the buttons
-            buttons = 8
+        """The LED levels (86 values, 0-8) at time t: darkness, then one single blaze on the pads while
+        REBORN appears, dying out by itself (dobemad, 13 Dec: 'tieni semplice l'inizio, poi una fiammata
+        singola, piu' sobria'). Five frames a second at most, so the keyboard gets few messages."""
+        start, peak, end = 1.6, 2.0, 3.0
+        if t < start or t >= end:
+            return cls._mx_levels_from_pads([(0, 0, 0)] * 16)
+        q = int(t / 0.2) * 0.2                       # one new picture every 0.2 s
+        if q < peak:
+            height = 1.0 + 4.5 * (q - start) / (peak - start)
         else:
-            # after the flash: the white fades out, blue stays in the middle and goes out pad by pad
-            fade = max(0.0, 1 - (t - 3.1) / 0.5)
-            white = clamp(8 * fade)
-            buttons = white
-            pads = []
-            for p in range(16):
-                if p in (5, 6, 9, 10):
-                    out_at = 3.75 + 0.18 * (5, 6, 9, 10).index(p)
-                    blue = clamp(7 * min(1.0, max(0.0, (out_at + 0.3 - t) / 0.3)))
-                    pads.append((white, white, max(white, blue)))
-                else:
-                    pads.append((white, white, white))
-        if isinstance(buttons, list):
-            return cls._mx_levels_from_pads(pads, 0, buttons)
-        return cls._mx_levels_from_pads(pads, buttons)
+            height = max(0.0, 5.5 * (1 - (q - peak) / (end - 0.2 - peak)))
+        if _FIRE.get('splash_q') != q:
+            # three steps of the fire per picture: the flames climb fast enough
+            _FIRE['splash_q'] = q
+            pads = [(0, 0, 0)] * 16
+            for k in range(3):
+                pads = cls._mx_fire_pads(100 * q + k, height)
+            _FIRE['splash_pads'] = pads if height > 0.3 else [(0, 0, 0)] * 16
+        pads = _FIRE['splash_pads']
+        return cls._mx_levels_from_pads(pads)
 
     def _mx_draw_display(self):
         if not DISPLAY_FULL:
