@@ -73,8 +73,9 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.14'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.14.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
+_FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
                          # the display's own characters; curves are drawn as filled bars (24 levels).
@@ -3646,21 +3647,65 @@ class MPK249MX(ControlSurface):
     SPLASH_RAINBOW = ('red', 'yellow', 'green', 'cyan', 'blue', 'magenta')
     SPLASH_RING = (0, 1, 2, 3, 7, 11, 15, 14, 13, 12, 8, 4)     # the 12 outer pads, clockwise from pad 1
 
-    @staticmethod
-    def _mx_fire_pads(phase, height):
-        """16 (r, g, b) levels 0-8: flames 'height' pads high (0-5) flickering with 'phase' (seconds).
-        White-hot and yellow at the bottom, orange in the middle, red at the tips (dobemad: 'piu' maraglia')."""
+    FIRE_ROWS = 12          # heat field: 4 columns x 12 rows (3 per pad row), row 0 = bottom
+    FIRE_GRADIENT = ((0.00, (0, 0, 0)), (0.12, (1, 0, 0)), (0.25, (3, 0, 0)), (0.40, (6, 0, 0)),
+                     (0.55, (8, 1, 0)), (0.70, (8, 3, 0)), (0.82, (8, 5, 0)), (0.92, (8, 7, 1)),
+                     (1.00, (8, 8, 3)))     # black-body: dark red, red, orange, yellow, white-hot
+
+    @classmethod
+    def _mx_fire_colour(cls, heat):
+        grad = cls.FIRE_GRADIENT
+        heat = max(0.0, min(1.0, heat))
+        for (h0, c0), (h1, c1) in zip(grad, grad[1:]):
+            if heat <= h1:
+                f = (heat - h0) / (h1 - h0)
+                return tuple(int(round(a + (b - a) * f)) for a, b in zip(c0, c1))
+        return grad[-1][1]
+
+    @classmethod
+    def _mx_fire_pads(cls, phase, height):
+        """16 (r, g, b) levels 0-8 of a real fire 'height' pads high (0-5), one step every 0.08 s:
+        a heat field fed at the bottom by random gusts; heat rises, drifts sideways, cools,
+        and its colour goes white-yellow (hot) to orange, red and dark (dobemad: 'fuoco vero')."""
+        st = _FIRE
+        rows = cls.FIRE_ROWS
+        if st.get('field') is None:
+            st['field'] = [[0.0] * 4 for _ in range(rows)]
+            st['time'] = 0.0
+            st['gust'] = [0.8] * 4
+            st['tall'] = [1.0] * 4
+        field = st['field']
+        if phase - st['time'] >= 0.08 or phase < st['time']:
+            st['time'] = phase
+            rnd = random.random
+            # the source: every column has its own gust, slowly wandering, sometimes a burst
+            for x in range(4):
+                g = st['gust'][x] + (rnd() - 0.5) * 0.35
+                if rnd() < 0.08:
+                    g += 0.5                                     # a log crackles
+                st['gust'][x] = max(0.35, min(1.25, g))
+                # each column's tongue grows and shrinks on its own
+                t = st['tall'][x] + (rnd() - 0.5) * 0.5
+                st['tall'][x] = max(0.5, min(1.8, t))
+            new = [[0.0] * 4 for _ in range(rows)]
+            for x in range(4):
+                new[0][x] = min(1.0, st['gust'][x] * (0.85 + 0.15 * rnd()))
+            cool = 1.0 / max(1.5, 3.0 * height)                 # tips reach about 'height' pad rows
+            for y in range(1, rows):
+                for x in range(4):
+                    drift = x + (1 if rnd() < 0.25 else -1 if rnd() < 0.33 else 0)
+                    drift = max(0, min(3, drift))
+                    below = 0.6 * field[y - 1][drift] + 0.4 * new[y - 1][x]
+                    side = (field[y - 1][max(0, x - 1)] + field[y - 1][min(3, x + 1)]) * 0.5
+                    h = 0.9 * below + 0.1 * side - cool / st['tall'][x] * (0.2 + 1.6 * rnd())
+                    new[y][x] = max(0.0, h)
+            st['field'] = field = new
         pads = []
         for p in range(16):
             row, col = p // 4, p % 4
-            h = height + 0.7 * math.sin(col * 1.7 + phase * 6.3) + 0.45 * math.sin(col * 0.9 - phase * 9.7) \
-                + 0.3 * math.sin(phase * 17 + col * 2.9)
-            heat = max(0.0, min(1.0, (h - row) * 1.2)) * (1.0 - 0.13 * row)
-            heat *= 0.78 + 0.22 * math.sin(phase * 21 + p * 2.1)          # fast flicker
-            r = 8 * min(1.0, heat * 2.0)
-            g = 8 * max(0.0, heat - 0.38) * 1.5
-            b = 8 * max(0.0, heat - 0.85) * 3.0                            # white-hot core
-            pads.append(tuple(max(0, min(8, int(round(v)))) for v in (r, g, b)))
+            band = field[3 * row:3 * row + 3]
+            heat = max(c[col] for c in band) * 0.55 + sum(c[col] for c in band) / 3.0 * 0.45
+            pads.append(cls._mx_fire_colour(heat))
         return pads
 
     @staticmethod
