@@ -5,6 +5,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "LayoutSender.h"
+#include "KnobsView.h"
 
 struct Layout
 {
@@ -201,6 +202,8 @@ private:
         MPKLayoutsProcessor& owner;
     };
     ParameterListener parameterListener { *this };
+    // The knobs overlay above Live (one per process, alive while an instance exists).
+    juce::SharedResourcePointer<KnobsView::Overlay> knobsOverlay;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MPKLayoutsProcessor)

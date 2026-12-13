@@ -79,7 +79,7 @@ juce_add_binary_data(MPKAbletonPort4 HEADER_NAME AbletonPort4.h NAMESPACE Ableto
 set_target_properties(MPKAbletonPort4 PROPERTIES POSITION_INDEPENDENT_CODE ON)
 foreach(target MPK249Layouts MPK249LayoutsFX)
     target_sources(${target} PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LayoutSender.cpp
-                   Source/PresetEditor.cpp)
+                   Source/PresetEditor.cpp Source/KnobsView.cpp)
     target_compile_definitions(${target} PUBLIC
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0
         # Without this JUCE adds 2048 hidden MIDI CC parameters to the VST3, and Live then

@@ -845,6 +845,46 @@ bool parseTrackPacket (const std::string& packet, SelectedTrack& track)
     return true;
 }
 
+bool parseKnobsPacket (const std::string& packet, KnobsState& state)
+{
+    const auto parts = splitString (packet, '\t');
+    if (parts.size() < 8 + 16 || parts[0] != "MPK249KNOBS") return false;
+    KnobsState s;
+    try
+    {
+        s.seq = std::stoi (parts[1]);
+        s.page = std::stoi (parts[3]);
+        s.pages = std::stoi (parts[4]);
+        s.touched = std::stoi (parts[7]);
+    }
+    catch (...) { return false; }
+    s.device = parts[2];
+    s.pageA = parts[5];
+    s.pageB = parts[6];
+    if (s.touched < -1 || s.touched > 15) s.touched = -1;
+    for (int i = 0; i < 16; ++i)
+    {
+        const auto cell = splitString (parts[(size_t) (8 + i)], '\x1f');
+        if (cell.size() < 3) return false;
+        s.cells[(size_t) i].name = cell[0];
+        s.cells[(size_t) i].text = cell[1];
+        int v = 0;
+        try { v = std::stoi (cell[2]); } catch (...) { v = 0; }
+        s.cells[(size_t) i].value = v < 0 ? 0 : (v > 127 ? 127 : v);
+    }
+    state = s;
+    return true;
+}
+
+bool parsePagesPacket (const std::string& packet, std::string& device, std::vector<std::string>& names)
+{
+    const auto parts = splitString (packet, '\t');
+    if (parts.size() < 3 || parts[0] != "MPK249PAGES") return false;
+    device = parts[1];
+    names = splitString (parts[2], '\x1f');
+    return true;
+}
+
 bool parseTrackListPacket (const std::string& packet, int& index, int& count, SelectedTrack& track)
 {
     const auto parts = splitString (packet, '\t');

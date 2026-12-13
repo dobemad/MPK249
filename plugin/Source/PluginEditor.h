@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "PresetEditor.h"
+#include "KnobsView.h"
 
 // Pad scales: tonic, scale, octave, bank and colours, with a preview of the 4x4 pads.
 class ScalePanel : public juce::Component, private juce::Timer
@@ -150,11 +151,12 @@ private:
 
     void showTab (int);
     juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, arpTab { "Arp" }, helpTab { "Help" },
-                     tracksTab { "Tracks" }, padsTab { "Pads" }, coloursTab { "Colours" };
+                     tracksTab { "Tracks" }, padsTab { "Pads" }, coloursTab { "Colours" }, knobsTab { "Knobs" };
     ScalePanel scalePanel;
     TracksPanel tracksPanel;
     PadsPanel padsPanel;
     ColoursPanel coloursPanel;
+    KnobsPanel knobsPanel;
     ArpPanel arpPanel;
     PresetEditorPanel editPanel;
     juce::TextEditor helpText;

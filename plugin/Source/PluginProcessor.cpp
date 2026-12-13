@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "KnobsView.h"
 #include "BinaryData.h"
 #include "PluginEditor.h"
 
@@ -662,6 +663,8 @@ void MPKLayoutsProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setAttribute ("port", sender.getPortName());
     root.setAttribute ("liveEdit", liveEdit.load());
     root.setAttribute ("showParameters", showParameters.load());
+    root.setAttribute ("knobsOverlay", KnobsView::overlayOn.load());
+    root.setAttribute ("knobsOverlayPosition", KnobsView::overlayPosition.load());
     root.setAttribute ("tempoFollowsHost", tempoFollowsHost.load());
     {
         const auto a = getArp();
@@ -737,6 +740,8 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
     sender.setPortName (xml->getStringAttribute ("port"));
     liveEdit = xml->getBoolAttribute ("liveEdit", true);
     showParameters = xml->getBoolAttribute ("showParameters", true);
+    KnobsView::overlayOn = xml->getBoolAttribute ("knobsOverlay", KnobsView::overlayOn.load());
+    KnobsView::overlayPosition = xml->getIntAttribute ("knobsOverlayPosition", KnobsView::overlayPosition.load());
     tempoFollowsHost = xml->getBoolAttribute ("tempoFollowsHost", false);
     if (auto* e = xml->getChildByName ("Banks"))
     {
@@ -1114,7 +1119,7 @@ void MPKLayoutsProcessor::ParameterListener::run()
         }
         if (socket->waitUntilReady (true, 200) == 1)
         {
-            char buffer[512];
+            char buffer[4096];
             const int n = socket->read (buffer, (int) sizeof (buffer) - 1, false);
             const std::string packet (buffer, (size_t) juce::jmax (0, n));
             std::string name, valueText;
@@ -1123,7 +1128,17 @@ void MPKLayoutsProcessor::ParameterListener::run()
             mpk::Bytes off, on;
             const bool padPacket = mpk::parsePadColoursPacket (packet, first, off, on);
             if (packet.rfind ("MPK249", 0) == 0) scriptSeen();
-            if (mpk::parseScalePacket (packet, scaleRoot, scaleSteps, name))
+            mpk::KnobsState knobs;
+            std::vector<std::string> pageNames;
+            if (mpk::parseKnobsPacket (packet, knobs))
+            {
+                KnobsView::store (knobs);              // Knobs tab and overlay (both plugin files)
+            }
+            else if (mpk::parsePagesPacket (packet, name, pageNames))
+            {
+                KnobsView::storePages (name, pageNames);
+            }
+            else if (mpk::parseScalePacket (packet, scaleRoot, scaleSteps, name))
             {
                 // Live's scale: remembered for every instance; the script then presses Send now
                 // on the selected track, whose layout carries the pads in the new scale.

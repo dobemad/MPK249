@@ -190,6 +190,21 @@ bool parsePadColoursPacket (const std::string& packet, int& first, Bytes& off, B
 // RAM writes for those pads: "off" colours at 0x57C + n, "on" colours at 0x5BC + n.
 std::vector<Bytes> padColourMessages (int first, const Bytes& off, const Bytes& on, uint8_t modelId = kMpk249);
 
+// The 16 knobs A/B of the device focused in Live, from the Ableton script (Knobs tab and overlay):
+// "MPK249KNOBS\t<seq>\t<device>\t<page 1-n, 0 = no map>\t<pages>\t<page A name>\t<page B name>
+//  \t<touched slot 0-15, -1 = none>\t<16 x name\x1fvalue text\x1f0-127>". seq goes up when the page or
+// the device changes or a knob is turned.
+struct KnobCell { std::string name, text; int value = 0; };
+struct KnobsState
+{
+    int seq = 0, page = 0, pages = 0, touched = -1;
+    std::string device, pageA, pageB;
+    std::array<KnobCell, 16> cells {};
+};
+bool parseKnobsPacket (const std::string& packet, KnobsState& state);
+// "MPK249PAGES\t<device>\t<name 1>\x1f<name 2>...": the pages of the device's map.
+bool parsePagesPacket (const std::string& packet, std::string& device, std::vector<std::string>& names);
+
 int programChange (const uint8_t* msg, size_t size, int channel = 0);
 
 // What a knob, fader, switch or DAW button does in Ableton Live with the MPK249MX script,

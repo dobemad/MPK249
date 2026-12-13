@@ -157,6 +157,18 @@ int main (int argc, char** argv)
     CHECK ((mpk::keysMessage (dump) == mpk::Bytes { 0xF0, 0x47, 0x00, 0x24, 0x31, 0x00, 0x05, 0x02, 0x00, 0x16, dump[0x1D], dump[0x1E], 0xF7 }));
     CHECK (mpk::controlFields (mpk::Control::Keys)[0].offset == 0x1D);
 
+    {   // knobs view (Knobs tab and overlay)
+        std::string packet = "MPK249KNOBS\t7\tSylenth1\t2\t18\tOsc A1 / A2\tOsc A2\t3";
+        for (int i = 0; i < 16; ++i) packet += "\tP" + std::to_string (i) + "\x1f" + std::to_string (i) + " dB\x1f" + std::to_string (i * 9);
+        mpk::KnobsState k;
+        CHECK (mpk::parseKnobsPacket (packet, k));
+        CHECK (k.seq == 7 && k.device == "Sylenth1" && k.page == 2 && k.pages == 18 && k.pageA == "Osc A1 / A2" && k.touched == 3);
+        CHECK (k.cells[15].name == "P15" && k.cells[15].text == "15 dB" && k.cells[15].value == 127);
+        CHECK (! mpk::parseKnobsPacket ("MPK249KNOBS\t1\tx", k));
+        std::string device; std::vector<std::string> pages;
+        CHECK (mpk::parsePagesPacket ("MPK249PAGES\tSylenth1\tOsc A1\x1fOsc A1 / A2", device, pages));
+        CHECK (device == "Sylenth1" && pages.size() == 2 && pages[1] == "Osc A1 / A2");
+    }
     {   // parameter display
         std::string name, value; int v = 0;
         CHECK (mpk::parseParameterPacket ("MPK249PARAM\tFilter 1 Freq\t1.20 kHz\t64", name, value, v));

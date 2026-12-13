@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.10.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.11'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -702,6 +702,12 @@ class MPK249MX(ControlSurface):
                 self._mx_error_logged = True
                 self.log_message('MPK249MX parameter display: %s' % traceback.format_exc())
         try:
+            self._mx_send_knobs()
+        except Exception:
+            if not getattr(self, '_mx_knobs_udp_logged', False):
+                self._mx_knobs_udp_logged = True
+                self.log_message('MPK249MX knobs view: %s' % traceback.format_exc())
+        try:
             self._mx_watch_recording()
         except Exception:
             pass
@@ -985,6 +991,70 @@ class MPK249MX(ControlSurface):
         self._mx_disp_param = (name, value_text, value127, time.time())
         # One small UDP packet to the plugin: "MPK249PARAM\t<name>\t<value text>\t<0-127>".
         self._mx_send_udp(u'MPK249PARAM\t%s\t%s\t%d' % (name, value_text, value127))
+
+    # --- Knobs view for the plugin (dobemad, 13 Dec): the 16 knobs A/B of the focused device, with the page
+    # of its map, for the plugin's Knobs tab and its overlay. Sent only when something changes (at most
+    # 10 times a second), and every 2 s so a plugin opened later gets it.
+    #   "MPK249KNOBS\t<seq>\t<device>\t<page 1-n or 0>\t<pages>\t<page A name>\t<page B name>\t<touched slot or -1>
+    #    \t<16 x name\x1fvalue text\x1f0-127>"   seq goes up when the page or the device changes or a knob
+    #    is turned: the overlay shows then.
+    #   "MPK249PAGES\t<device>\t<name 1>\x1f<name 2>..."   the map's pages (when the device changes, every 2 s)
+    # The plugin asks for a page with "MPK249GOTOPAGE\t<page 1-n>" on UDP 47251.
+    KNOBS_EVERY = 0.1
+    KNOBS_REPEAT = 2.0
+
+    def _mx_send_knobs(self):
+        now = time.time()
+        if now - getattr(self, '_mx_knobs_time', 0) < self.KNOBS_EVERY:
+            return
+        self._mx_knobs_time = now
+        device = self._mx_focus_device()
+        name = device.name if device is not None else u''
+        pages = self._mx_device_map(device) if device is not None else None
+        page = self._mx_map_page(device, pages) if pages else -1
+        cells, names = [], []
+        for slot in range(16):
+            p = self._mx_knob_target(slot)
+            if p is None:
+                cells.append(u'\x1f\x1f0')
+                names.append(None)
+                continue
+            try:
+                text = p.str_for_value(p.value)
+            except Exception:
+                text = u'%.2f' % p.value
+            span = (p.max - p.min) or 1.0
+            cells.append(u'%s\x1f%s\x1f%d' % (p.name.replace(u'\t', u' '), text.replace(u'\t', u' ').strip(),
+                                               int(round((p.value - p.min) / span * 127))))
+            names.append(p.name)
+        touched = -1
+        param = getattr(self, '_mx_disp_param', None)
+        if param is not None and now - param[3] < 2.0 and param[0] in names:
+            touched = names.index(param[0])
+        state = (name, page, touched, param[3] if param is not None and touched >= 0 else 0)
+        seq = getattr(self, '_mx_knobs_seq', 0)
+        last = getattr(self, '_mx_knobs_state', None)
+        if last is None or state[:2] != last[:2] or (touched >= 0 and state[3] != last[3]):
+            seq += 1
+            self._mx_knobs_seq = seq
+        self._mx_knobs_state = state
+        page_a = pages[page].get('name', u'') if pages else u''
+        page_b = pages[page + 1].get('name', u'') if pages and page + 1 < len(pages) else u''
+        packet = u'MPK249KNOBS\t%d\t%s\t%d\t%d\t%s\t%s\t%d\t%s' % (
+            seq, name, page + 1, len(pages) if pages else 0, page_a, page_b, touched, u'\t'.join(cells))
+        repeat = now - getattr(self, '_mx_knobs_sent', 0) >= self.KNOBS_REPEAT
+        if packet != getattr(self, '_mx_knobs_packet', None) or repeat:
+            self._mx_knobs_packet = packet
+            self._mx_knobs_sent = now
+            self._mx_send_udp(packet)
+            if pages and (repeat or name != getattr(self, '_mx_pages_device', None)):
+                self._mx_pages_device = name
+                self._mx_send_udp(u'MPK249PAGES\t%s\t%s' % (name, u'\x1f'.join(pg.get('name', u'') for pg in pages)))
+
+    def _mx_goto_page(self, page):
+        device = self._mx_focus_device()
+        if device is not None and self._mx_device_map(device):
+            self._mx_map_set_page(device, page - 1)
 
     def _mx_send_udp(self, text):
         # Nobody listening = nothing happens.
@@ -3371,6 +3441,12 @@ class MPK249MX(ControlSurface):
             except Exception:
                 break
             text = data.decode('ascii', 'replace')
+            if text.startswith('MPK249GOTOPAGE\t'):
+                try:
+                    self._mx_goto_page(int(text.split('\t')[1]))   # from the plugin's Knobs tab
+                except Exception:
+                    pass
+                continue
             if not text.startswith('MPK249SYSEXIN\t'):
                 continue
             try:

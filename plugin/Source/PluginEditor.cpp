@@ -560,7 +560,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
     }
-    for (auto* t : { &editTab, &arpTab, &helpTab, &tracksTab, &padsTab, &coloursTab })
+    for (auto* t : { &editTab, &arpTab, &helpTab, &tracksTab, &padsTab, &coloursTab, &knobsTab })
     {
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
@@ -573,6 +573,8 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     tracksTab.onClick = [this] { tracksPanel.refresh(); showTab (5); };
     padsTab.onClick = [this] { padsPanel.refresh(); showTab (6); };
     coloursTab.onClick = [this] { coloursPanel.refresh(); showTab (7); };
+    knobsTab.onClick = [this] { showTab (8); };
+    addChildComponent (knobsPanel);
     addChildComponent (padsPanel);
     addChildComponent (coloursPanel);
     addChildComponent (scalePanel);
@@ -677,6 +679,8 @@ void MPKLayoutsEditor::showTab (int t)
     tracksPanel.setVisible (t == 5);
     padsPanel.setVisible (t == 6);
     coloursPanel.setVisible (t == 7);
+    knobsPanel.setVisible (t == 8);
+    knobsTab.setColour (juce::TextButton::buttonColourId, t == 8 ? accent : panel);
     coloursTab.setColour (juce::TextButton::buttonColourId, t == 7 ? accent : panel);
     padsTab.setColour (juce::TextButton::buttonColourId, t == 6 ? accent : panel);
     if (t == 0) refresh();
@@ -823,15 +827,16 @@ void MPKLayoutsEditor::applyLiveFeatures()
     shownLiveFeatures = (int) live;
     tracksTab.setVisible (live);
     coloursTab.setVisible (live);
+    knobsTab.setVisible (live);
     paramToggle.setEnabled (live);
     help.setText (juce::String ("Layout N goes on the keyboard when the Layout parameter is N (automation, clip envelope), "
                                 "or on Program Change N. Live layouts are written into the active preset's RAM: instant, not saved.")
                       + (live ? juce::String()
-                              : juce::String ("\nNot in Ableton Live: the Live-only parts (Tracks and Colours tabs, (Live) pad roles, "
+                              : juce::String ("\nNot in Ableton Live: the Live-only parts (Tracks, Colours and Knobs tabs, (Live) pad roles, "
                                               "script link) are hidden or off. They need Live and the MPK249MX script.")),
                   juce::dontSendNotification);
     padsPanel.refresh();
-    if (! live && (tab == 5 || tab == 7)) showTab (0);
+    if (! live && (tab == 5 || tab == 7 || tab == 8)) showTab (0);
     resized();
 }
 
@@ -848,6 +853,8 @@ void MPKLayoutsEditor::resized()
     tracksTab.setBounds (top.removeFromRight (70));
     top.removeFromRight (6);
     coloursTab.setBounds (top.removeFromRight (70));
+    top.removeFromRight (6);
+    knobsTab.setBounds (top.removeFromRight (60));
     top.removeFromRight (6);
     padsTab.setBounds (top.removeFromRight (60));
     top.removeFromRight (6);
@@ -874,6 +881,7 @@ void MPKLayoutsEditor::resized()
     tracksPanel.setBounds (r);
     padsPanel.setBounds (r);
     coloursPanel.setBounds (r);
+    knobsPanel.setBounds (r);
     arpPanel.setBounds (r);
     editPanel.setBounds (r);
     helpText.setBounds (r);
