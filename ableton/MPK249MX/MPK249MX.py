@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.12.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.12.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -1932,6 +1932,27 @@ class MPK249MX(ControlSurface):
         self._mx_disp_event = (u'Device %d/%d S8=swap' % (ordinal, devices) if entry[0] == 'device'
                                else u'Enter = add here', time.time() + 3600)
         self.show_message(u'MPK249MX device: %s   (Enter or S8 = swap, S7 = add)' % name.strip())
+
+    def _mx_focus_step(self, delta):
+        """Panel left / right at rest: the previous / next device of the track gets the focus (knobs,
+        menu Edit, faders in Synth mode). Only a short note on the display, no chain view."""
+        track = self.song().view.selected_track
+        if track is None or self._mx_track_is_empty():
+            self._mx_disp_event = (u'No devices', time.time())
+            return
+        if self._mx_nav == 'chain':
+            self._mx_nav_end(None)
+        devices = [e[1] for e in self._mx_chain_items(track) if e[0] == 'device']
+        if not devices:
+            return
+        current = self._mx_focus_device()
+        index = devices.index(current) if current in devices else 0
+        index = max(0, min(len(devices) - 1, index + delta))
+        try:
+            self.song().view.select_device(devices[index])
+        except Exception:
+            pass
+        self._mx_disp_event = (u'%d/%d %s' % (index + 1, len(devices), devices[index].name), time.time())
 
     def _mx_chain_enter(self):
         entry = self._mx_chain[self._mx_chain_index]
@@ -3830,11 +3851,14 @@ class MPK249MX(ControlSurface):
                 # the track, like turning K8C; the knobs and the menu's Edit follow it. They never
                 # reach the keyboard's Factory / Store pages: knob and arrows go back to the keyboard
                 # only with Preset (or Edit, Global, Program Change, Preview).
-                if self._mx_track_is_empty():
-                    self._mx_disp_event = (u'No devices', time.time())
-                else:
-                    self._mx_preset_browse = getattr(self, '_mx_preset_browse', 0) + (-1 if key == 'left' else 1)
-                    self._mx_preset_browse_time = time.time()
+                # 13 Dec (dobemad): only the focus moves, no chain view with Swap / Add: those are S8 / S7.
+                self._mx_focus_step(-1 if key == 'left' else 1)
+            elif key in ('up', 'down') and self._mx_nav == 'chain':
+                self._mx_nav_end(None)                    # K8C's chain view gives way to the pages
+                device = self._mx_focus_device()
+                pages = self._mx_device_map(device)
+                if pages:
+                    self._mx_map_set_page(device, self._mx_map_page(device, pages) + (-1 if key == 'up' else 1))
             elif key in ('up', 'down') and self._mx_device_map(self._mx_focus_device()):
                 # up / down at rest on a device with a map: previous / next page of 8 parameters
                 device = self._mx_focus_device()
