@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.16.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.16.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -467,14 +467,15 @@ class MPK249MX(ControlSurface):
         rebuild = False
         drum_bank = roles.index(self.ROLE_DRUMS) if self.ROLE_DRUMS in roles else None
         clip_index = 0
-        if PAD_PALETTE and not getattr(self, '_mx_palette_full', False):
+        quiet = self._mx_splash_busy()              # no palette while the welcome screen plays
+        if PAD_PALETTE and not quiet and not getattr(self, '_mx_palette_full', False):
             # the whole tuned palette from the start, not only the colours of the clips on the pads:
             # the keyboard's Edit menu then offers colours 17+ (its limit goes up with the first palette)
             self._mx_palette_full = True
             for index, levels in self._mx_pad_table().items():
                 if 0 <= index <= 110:
                     self._mx_palette.setdefault(self.PALETTE_FIRST + index, tuple(levels))
-        if PAD_PALETTE and self._mx_palette and time.time() - self._mx_palette_time > 5.0:
+        if PAD_PALETTE and not quiet and self._mx_palette and time.time() - self._mx_palette_time > 5.0:
             # the keyboard forgets the palette when switched off: every 5 s send the palette again.
             # Only the palette: writing the pad colours again fought with the keyboard's Edit menu
             # (the colour being edited jumped back, dobemad 13 Dec)
@@ -535,7 +536,8 @@ class MPK249MX(ControlSurface):
                     self._mx_flush_palette()        # colours 17+ need their palette entry first
                     self._mx_ram_write(0x57C + 16 * b, colours[0])
                     self._mx_ram_write(0x5BC + 16 * b, colours[1])
-        self._mx_flush_palette()                    # entries not sent yet (also with no Clips bank)
+        if not quiet:
+            self._mx_flush_palette()                # entries not sent yet (also with no Clips bank)
         if drum_bank != self._mx_drum_bank:
             # After the pads got their own notes back: the translation reads them.
             self._mx_drum_bank = drum_bank
@@ -654,7 +656,7 @@ class MPK249MX(ControlSurface):
 
     def _mx_flush_palette(self):
         """Send the palette entries the keyboard does not have yet (F0 47 00 24 03 len 70 ii r g b ... F7)."""
-        if not PAD_PALETTE:
+        if not PAD_PALETTE or self._mx_splash_busy():
             return
         todo = sorted(k for k, v in self._mx_palette.items() if self._mx_palette_sent.get(k) != v)
         if not todo:
@@ -3494,6 +3496,17 @@ class MPK249MX(ControlSurface):
                   u'#  # #   #rL')
     SPLASH_ART_CODES = {u'#': 16, u'l': 8, u'r': 9, u'L': 10, u'R': 11, u'^': 12, u'_': 13, u' ': 32}
 
+    def _mx_splash_busy(self):
+        """True while the welcome screen may still play (each palette message redraws every LED and
+        broke the animation, dobemad 13 Dec); at most 40 s after the script started."""
+        s = _SPLASH_START
+        if s is not None and s.get('done'):
+            return False
+        start = getattr(self, '_mx_busy_since', None)
+        if start is None:
+            start = self._mx_busy_since = time.time()
+        return time.time() - start < 40
+
     def _mx_splash(self):
         """Welcome screen when the script starts (10 frames a second), one screen only.
         Returns the 80 cells to draw, or None when it is over.
@@ -3528,6 +3541,7 @@ class MPK249MX(ControlSurface):
         if t >= self.SPLASH_HOLD_AT:
             t = max(self.SPLASH_HOLD_AT, t - self.SPLASH_HOLD)
         if t >= self.SPLASH_SECONDS:
+            s['done'] = True
             if getattr(self, '_mx_splash_leds', False):
                 # lights back to the keyboard (02 00 00 also gives the display back: the next frame
                 # takes it again), twice in case one gets lost
