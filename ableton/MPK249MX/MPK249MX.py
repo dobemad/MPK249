@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.13'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.13.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3351,7 +3351,8 @@ class MPK249MX(ControlSurface):
         return self.KBD_PAGE_NAMES.get(state[0x1E], 'KEYBOARD')
 
     # --- WELCOME SCREEN "MPK Reborn" (display + pad lights) ---
-    # 0.0-1.0 s  flames rise on the display, two red embers glow on the dark pads
+    # (loading) low flames on the display's bottom row, the bottom pads and the buttons
+    # 0.0-1.0 s  the flames blaze up on the display and over all the pads (red / orange / white-hot)
     # 1.0-1.6 s  a scanner sweeps the fire away and leaves the big MPK logo (custom characters)
     # 1.6-2.3 s  REBORN types itself with a cursor, one blue pad per letter, fading
     # 2.3-3.7 s  underline and version slide in; the middle pads breathe blue, one white flash at 3.0 s
@@ -3411,6 +3412,14 @@ class MPK249MX(ControlSurface):
                 # Live still loading: low flames on the bottom row (dobemad, 13 Dec), no lights yet
                 self._mx_glyphs_wanted = self.SPLASH_FLAME_GLYPHS
                 self._mx_load_chars()
+                if FIRMWARE_UNLOCK and self.SPLASH_LIGHTS and LED_LEVELS:
+                    # and low flames on the bottom pads and S1-S8 too (dobemad, 13 Dec)
+                    levels = self._mx_levels_from_pads(self._mx_fire_pads(now, 1.3), 0,
+                                                       self._mx_fire_buttons(now, 0.4))
+                    if levels != getattr(self, '_mx_splash_bits', None):
+                        self._mx_splash_bits = levels
+                        self._mx_splash_leds = True
+                        self._mx_send_sysex(self._mx_led_levels_message(levels))
                 return self._mx_splash_embers(now)
             s['frame'] = 0
         elif getattr(self, '_mx_splash_tick', None) != self._mx_disp_tick:
@@ -3575,6 +3584,41 @@ class MPK249MX(ControlSurface):
     SPLASH_RAINBOW = ('red', 'yellow', 'green', 'cyan', 'blue', 'magenta')
     SPLASH_RING = (0, 1, 2, 3, 7, 11, 15, 14, 13, 12, 8, 4)     # the 12 outer pads, clockwise from pad 1
 
+    @staticmethod
+    def _mx_fire_pads(phase, height):
+        """16 (r, g, b) levels 0-8: flames 'height' pads high (0-5) flickering with 'phase' (seconds).
+        White-hot and yellow at the bottom, orange in the middle, red at the tips (dobemad: 'piu' maraglia')."""
+        pads = []
+        for p in range(16):
+            row, col = p // 4, p % 4
+            h = height + 0.7 * math.sin(col * 1.7 + phase * 6.3) + 0.45 * math.sin(col * 0.9 - phase * 9.7) \
+                + 0.3 * math.sin(phase * 17 + col * 2.9)
+            heat = max(0.0, min(1.0, (h - row) * 1.2)) * (1.0 - 0.13 * row)
+            heat *= 0.78 + 0.22 * math.sin(phase * 21 + p * 2.1)          # fast flicker
+            r = 8 * min(1.0, heat * 2.0)
+            g = 8 * max(0.0, heat - 0.38) * 1.5
+            b = 8 * max(0.0, heat - 0.85) * 3.0                            # white-hot core
+            pads.append(tuple(max(0, min(8, int(round(v)))) for v in (r, g, b)))
+        return pads
+
+    @staticmethod
+    def _mx_fire_buttons(phase, strength):
+        """28 button levels: S1-S8, pad banks and octave flicker like embers (strength 0-1)."""
+        out = [0] * 28
+        for i in list(range(16, 24)) + [8, 9, 10, 11, 14, 15, 24, 25, 26]:
+            v = strength * (0.55 + 0.45 * math.sin(phase * (11 + i % 5) + i * 1.3))
+            out[i] = max(0, min(8, int(round(8 * v))))
+        return out
+
+    @staticmethod
+    def _mx_levels_from_pads(pads, buttons=0, button_levels=None):
+        levels = [0] * 86
+        for i in range(28):
+            levels[i] = button_levels[i] if button_levels else buttons
+        for p, (r, g, b) in enumerate(pads):
+            levels[32 + p], levels[48 + p], levels[64 + p] = r, g, b
+        return levels
+
     @classmethod
     def _mx_splash_lights(cls, t):
         """The LED levels (86 values, 0-8) at time t. Mostly darkness, few pads, one colour at a time,
@@ -3583,22 +3627,21 @@ class MPK249MX(ControlSurface):
         buttons = 0
         clamp = lambda v: max(0, min(8, int(round(v))))
         if t < 1.0:
-            # embers: two red pads at the bottom glow up slowly, breathing; their neighbours just warm
-            glow = 8 * min(1.0, t / 0.8)
-            breath = math.sin(t * 9)
-            pads = list(pads)
-            pads[1] = (clamp(glow - 1.5 + 1.5 * breath), clamp(glow / 8 - 0.4), 0)
-            pads[2] = (clamp(glow - 1.5 - 1.5 * breath), 0, 0)
-            pads[0] = pads[3] = (clamp(glow / 3), 0, 0)
-            pads[5] = pads[6] = (clamp((glow - 4) / 2), clamp((glow - 6) / 2), 0)
+            # fire: the low flames of the loading time blaze up over all the pads and buttons
+            now = time.time()
+            pads = cls._mx_fire_pads(now, 1.3 + 4.2 * t)
+            buttons = cls._mx_fire_buttons(now, 0.4 + 0.6 * t)
         elif t < 1.6:
-            # the scanner: a white column crosses the pads with a fading trail
+            # the scanner: a white column crosses the pads with a fading trail; the fire burns on ahead
             x = (t - 1.0) / 0.6 * 5.0
+            now = time.time()
+            fire = cls._mx_fire_pads(now, 5.5)
+            buttons = cls._mx_fire_buttons(now, max(0.0, 1 - (t - 1.0) / 0.6))
             pads = []
             for p in range(16):
                 d = x - (p % 4)
                 v = 8 if 0 <= d < 1 else (clamp(8 - 3 * d) if d >= 1 else 0)
-                pads.append((v, v, v))
+                pads.append((v, v, v) if d >= 0 else fire[p])
         elif t < 2.3:
             # typing: every letter of REBORN lights one blue key that fades out
             pads = list(pads)
@@ -3627,12 +3670,9 @@ class MPK249MX(ControlSurface):
                     pads.append((white, white, max(white, blue)))
                 else:
                     pads.append((white, white, white))
-        levels = [0] * 86
-        for i in range(28):
-            levels[i] = buttons
-        for p, (r, g, b) in enumerate(pads):
-            levels[32 + p], levels[48 + p], levels[64 + p] = r, g, b
-        return levels
+        if isinstance(buttons, list):
+            return cls._mx_levels_from_pads(pads, 0, buttons)
+        return cls._mx_levels_from_pads(pads, buttons)
 
     def _mx_draw_display(self):
         if not DISPLAY_FULL:
