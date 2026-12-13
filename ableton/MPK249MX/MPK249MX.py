@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.14.6'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.14.7'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -87,6 +87,8 @@ PAD_PALETTE = True       # True with firmware patch "sblocco09_tutto_tavolozza":
                          # SysEx 03 70). False: the nearest of the 16 factory colours.
 PAD_CLIP_SATURATION = 1.0   # clip colours on the pads: 1.0 = full colour, lower = softer (toward white)
 PAD_CLIP_BRIGHTNESS = 6     # level (0-8) of a full channel
+PAD_CLIP_GAMMA = (1.4, 2.4, 2.2)    # r, g, b curves (higher = a weak channel weaker)
+PAD_CLIP_WEIGHT = (1.0, 1.0, 0.85)  # r, g, b strength
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
@@ -600,7 +602,10 @@ class MPK249MX(ControlSurface):
         # every colour as bright as the pad allows (only its hue matters), then softened toward white
         channels = [c / top for c in channels]
         channels = [1.0 - PAD_CLIP_SATURATION * (1.0 - c) for c in channels]
-        return tuple(int(round(PAD_CLIP_BRIGHTNESS * c ** 2.2)) for c in channels)
+        # per channel: the pads' blue LED looks much stronger than the red one (a violet came out blue,
+        # dobemad 13 Dec), green tints everything grey: red gets a softer curve, blue a bit less light
+        return tuple(int(round(PAD_CLIP_BRIGHTNESS * w * c ** g))
+                     for c, g, w in zip(channels, PAD_CLIP_GAMMA, PAD_CLIP_WEIGHT))
 
     def _mx_clip_colour(self, clip):
         """Pad colour code of a clip: its own Live colour through the palette, or the nearest factory colour."""
