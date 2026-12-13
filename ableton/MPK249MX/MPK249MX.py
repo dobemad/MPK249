@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.14.7'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.15'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -614,11 +614,30 @@ class MPK249MX(ControlSurface):
                 index = clip.color_index
                 if 0 <= index <= 110:
                     code = self.PALETTE_FIRST + index
-                    self._mx_palette[code] = self._mx_rgb_levels(clip.color)
+                    table = self._mx_pad_table()
+                    self._mx_palette[code] = tuple(table[index]) if index in table else self._mx_rgb_levels(clip.color)
                     return code
             except Exception:
                 pass
         return self._mx_pad_colour(clip.color)
+
+    def _mx_pad_table(self):
+        """Live colour index -> (r, g, b) levels tuned by eye with taratura_colori.py (pad_colours.json
+        next to this script, read once at start); empty when there is none."""
+        table = getattr(self, '_mx_pad_table_cache', None)
+        if table is None:
+            table = {}
+            try:
+                path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pad_colours.json')
+                if os.path.exists(path):
+                    with open(path) as f:
+                        for k, v in json.load(f).items():
+                            table[int(k)] = tuple(max(0, min(8, int(x))) for x in v)[:3]
+                    self.log_message('MPK249MX: pad colours from pad_colours.json (%d)' % len(table))
+            except Exception as e:
+                self.log_message('MPK249MX: pad_colours.json: %s' % e)
+            self._mx_pad_table_cache = table
+        return table
 
     def _mx_flush_palette(self):
         """Send the palette entries the keyboard does not have yet (F0 47 00 24 03 len 70 ii r g b ... F7)."""
