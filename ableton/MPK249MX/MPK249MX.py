@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.12.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.12.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3386,18 +3386,29 @@ class MPK249MX(ControlSurface):
 
     def _mx_splash(self):
         """Welcome screen when the script starts (10 frames a second), one screen only.
-        Returns the 80 cells to draw, or None when it is over."""
+        Returns the 80 cells to draw, or None when it is over.
+        It waits until Live has finished loading (the display ticks come regularly again) and then
+        moves one frame per tick: when Live is busy the animation pauses instead of jumping
+        (dobemad, 13 Dec: 'tende a impallarsi')."""
         global _SPLASH_START
         now = time.time()
-        start = getattr(self, '_mx_splash_start', None)
-        if start is None:
-            # Live starts the script, then starts it again a few seconds later when the Set is loaded
-            # (log of 12 Dec: 13:01:21 and 13:01:28). The module stays loaded: the second start goes on
-            # with the same welcome screen instead of playing it again.
-            if _SPLASH_START is None or now - _SPLASH_START > 60:
-                _SPLASH_START = now
-            start = self._mx_splash_start = _SPLASH_START
-        t = now - start
+        s = _SPLASH_START
+        if s is None or now - s['last'] > 60:
+            # Live starts the script, then may start it again a few seconds later when the Set is
+            # loaded (log of 12 Dec). The module stays loaded: the second start goes on with the same
+            # welcome screen instead of playing it again.
+            s = _SPLASH_START = {'first': now, 'last': now, 'steady': 0, 'frame': -1}
+        gap = now - s['last']
+        s['last'] = now
+        if s['frame'] < 0:
+            s['steady'] = s['steady'] + 1 if gap < 0.16 else 0
+            if s['steady'] < 10 and now - s['first'] < 20:
+                return [32] * 80            # Live still loading: blank screen, no lights yet
+            s['frame'] = 0
+        elif getattr(self, '_mx_splash_tick', None) != self._mx_disp_tick:
+            s['frame'] += 1                 # one frame per display tick, shared by both starts
+        self._mx_splash_tick = self._mx_disp_tick
+        t = s['frame'] * 0.1
         if t >= self.SPLASH_SECONDS:
             if getattr(self, '_mx_splash_leds', False):
                 # lights back to the keyboard (02 00 00 also gives the display back: the next frame
@@ -3613,8 +3624,10 @@ class MPK249MX(ControlSurface):
         self._mx_disp_tick = getattr(self, '_mx_disp_tick', 0) + 1
         cells = self._mx_splash()          # the welcome screen runs at every tick (10 frames a second)
         if cells is not None:
+            if cells != getattr(self, '_mx_splash_sent', None):
+                self._mx_splash_sent = cells
+                self._mx_send_lcd(cells)
             self._mx_disp_sent = None
-            self._mx_send_lcd(cells)
             return
         if self._mx_disp_tick % 2:
             return
