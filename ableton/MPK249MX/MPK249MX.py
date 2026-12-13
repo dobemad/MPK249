@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.15'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.16'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -89,6 +89,8 @@ PAD_CLIP_SATURATION = 1.0   # clip colours on the pads: 1.0 = full colour, lower
 PAD_CLIP_BRIGHTNESS = 6     # level (0-8) of a full channel
 PAD_CLIP_GAMMA = (1.4, 2.4, 2.2)    # r, g, b curves (higher = a weak channel weaker)
 PAD_CLIP_WEIGHT = (1.0, 1.0, 0.85)  # r, g, b strength
+LED_FINE = False         # True with firmware patch "sblocco11_tutto_fine": 17 levels per LED (0-16) instead of 9
+LED_MAX = 16 if LED_FINE else 8
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
@@ -604,7 +606,7 @@ class MPK249MX(ControlSurface):
         channels = [1.0 - PAD_CLIP_SATURATION * (1.0 - c) for c in channels]
         # per channel: the pads' blue LED looks much stronger than the red one (a violet came out blue,
         # dobemad 13 Dec), green tints everything grey: red gets a softer curve, blue a bit less light
-        return tuple(int(round(PAD_CLIP_BRIGHTNESS * w * c ** g))
+        return tuple(int(round(PAD_CLIP_BRIGHTNESS * LED_MAX / 8.0 * w * c ** g))
                      for c, g, w in zip(channels, PAD_CLIP_GAMMA, PAD_CLIP_WEIGHT))
 
     def _mx_clip_colour(self, clip):
@@ -631,8 +633,11 @@ class MPK249MX(ControlSurface):
                 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pad_colours.json')
                 if os.path.exists(path):
                     with open(path) as f:
-                        for k, v in json.load(f).items():
-                            table[int(k)] = tuple(max(0, min(8, int(x))) for x in v)[:3]
+                        data = json.load(f)
+                        scale = float(data.pop('_scale', 8))     # levels of the tool: 8 or 16 (--fine)
+                        for k, v in data.items():
+                            table[int(k)] = tuple(max(0, min(LED_MAX, int(round(int(x) * LED_MAX / scale))))
+                                                  for x in v)[:3]
                     self.log_message('MPK249MX: pad colours from pad_colours.json (%d)' % len(table))
             except Exception as e:
                 self.log_message('MPK249MX: pad_colours.json: %s' % e)
@@ -3560,7 +3565,9 @@ class MPK249MX(ControlSurface):
     def _mx_led_levels_message(levels):
         """SysEx 03 of the patched firmware sblocco08: 86 bytes, a level 0-8 per LED (0-27 panel buttons,
         32-47 pads 1-16 red, 48-63 green, 64-79 blue)."""
-        data = [max(0, min(8, int(round(v)))) for v in (list(levels) + [0] * 86)[:86]]
+        # levels are given 0-8; with sblocco11 (LED_FINE) the keyboard takes 0-16
+        k = LED_MAX / 8.0
+        data = [max(0, min(LED_MAX, int(round(v * k)))) for v in (list(levels) + [0] * 86)[:86]]
         return [0xF0, 0x47, 0x00, 0x24, 0x03, 0x00, 86] + data + [0xF7]
 
     @staticmethod
