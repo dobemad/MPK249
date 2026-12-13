@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.12.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.12.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3349,11 +3349,11 @@ class MPK249MX(ControlSurface):
         return self.KBD_PAGE_NAMES.get(state[0x1E], 'KEYBOARD')
 
     # --- WELCOME SCREEN "MPK Reborn" (display + pad lights) ---
-    # 0.0-1.0 s  flames rise from the bottom of the display and of the pads (red / yellow)
+    # 0.0-1.0 s  flames rise on the display, two red embers glow on the dark pads
     # 1.0-1.6 s  a scanner sweeps the fire away and leaves the big MPK logo (custom characters)
-    # 1.6-2.3 s  REBORN types itself with a cursor, the pads run a rainbow wave
-    # 2.3-3.7 s  underline and version slide in, a comet spins around the pads, white flash at 3.0 s
-    # 3.7-4.5 s  the logo crumbles away cell by cell, the pads sparkle out
+    # 1.6-2.3 s  REBORN types itself with a cursor, one blue pad per letter
+    # 2.3-3.7 s  underline and version slide in; dark pads, one white flash at 3.0 s, blue afterglow
+    # 3.7-4.5 s  the logo crumbles away cell by cell, the last pad goes dark
     # Pad lights (SysEx 03) only with the patched firmware: at the end 02 00 00 gives display and
     # LEDs back to the keyboard (the pad colours of the preset come back by themselves).
     SPLASH_SECONDS = 4.5
@@ -3546,46 +3546,40 @@ class MPK249MX(ControlSurface):
 
     @classmethod
     def _mx_splash_lights(cls, t):
-        """The LEDs lit at time t (list of bit numbers for SysEx 03): pads and panel buttons."""
+        """The LEDs lit at time t (list of bit numbers for SysEx 03). Mostly darkness, few pads,
+        one colour at a time and a single flash (dobemad, 13 Dec: 'piu' sobria, usando piu' il buio')."""
         pads = [None] * 16
         buttons = []
         frame = int(t * 10)
-        rng = random.Random(frame * 7 + 1)
         if t < 1.0:
-            # fire: rows light up from the bottom, red then yellow at the top, flickering
-            height = 4.4 * t / 0.9
-            for p in range(16):
-                row = p // 4
-                if row < height - 0.5 + rng.random() * 0.8:
-                    pads[p] = 'yellow' if row >= 2 or (row == 1 and rng.random() < 0.4) else 'red'
+            # embers: two red pads at the bottom wake up and glow unevenly
+            if t >= 0.3 and frame % 7 != 3:
+                pads[1] = 'red'
+            if t >= 0.6 and frame % 5 != 1:
+                pads[2] = 'red'
         elif t < 1.6:
-            # the scanner: a white column crosses the pads, cyan behind it, the fire ahead
-            col = int((t - 1.0) / 0.6 * 4)
-            for p in range(16):
-                c = p % 4
-                pads[p] = 'white' if c == col else ('cyan' if c < col else ('red' if rng.random() < 0.7 else 'yellow'))
+            # the scanner: one white column crosses the dark pads, with the display's bar
+            col = min(3, int((t - 1.0) / 0.6 * 4))
+            for row in range(4):
+                pads[row * 4 + col] = 'white'
         elif t < 2.3:
-            # rainbow wave along the diagonal
-            for p in range(16):
-                pads[p] = cls.SPLASH_RAINBOW[(p // 4 + p % 4 - frame) % 6]
-        elif t < 3.7:
-            if 2.95 <= t < 3.1:
-                pads = ['white'] * 16                   # flash with the display
-            else:
-                # a comet runs around the outer pads, the four in the middle breathe in magenta / blue
-                head = frame % 12
-                for k, colour in enumerate(('white', 'cyan', 'blue')):
-                    pads[cls.SPLASH_RING[(head - k) % 12]] = colour
-                inner = 'magenta' if (frame // 3) % 2 else 'blue'
-                for p in (5, 6, 9, 10):
-                    pads[p] = inner
-        else:
-            # sparkle out: fewer and fewer pads, random colours
-            left = 1.0 - (t - 3.7) / 0.7
-            for p in range(16):
-                if rng.random() < left * 0.8:
-                    pads[p] = rng.choice(cls.SPLASH_RAINBOW + ('white',))
-        bits = []
+            # typing: every letter of REBORN is one blue key lighting up for a moment
+            letter = int((t - 1.6) / 0.11)
+            if letter < 6 and (t - 1.6) - letter * 0.11 < 0.07:
+                pads[(5, 10, 6, 9, 4, 11)[letter]] = 'blue'
+        elif t < 2.95:
+            pass                                        # darkness before the flash
+        elif t < 3.1:
+            pads = ['white'] * 16                       # the flash, with the display and the buttons
+            buttons = list(range(28))
+        elif t < 3.5:
+            for p in (5, 6, 9, 10):                     # afterglow in the middle
+                pads[p] = 'blue'
+        elif t < 4.1:
+            pads[6] = pads[9] = 'blue'
+        elif t < 4.3:
+            pads[9] = 'blue'
+        bits = list(buttons)
         for p, colour in enumerate(pads):
             r, g, b = cls.SPLASH_COLOURS[colour]
             if r:
@@ -3594,16 +3588,7 @@ class MPK249MX(ControlSurface):
                 bits.append(48 + p)
             if b:
                 bits.append(64 + p)
-        if t < 3.7:
-            # switches S1-S8: a light bouncing left and right; pad banks and control banks chase too
-            k = frame % 14
-            s = k if k < 8 else 14 - k
-            buttons += [16 + s]
-            buttons += [8 + frame % 4, 24 + frame % 3]
-            buttons += [14] if (frame // 2) % 2 else [15]
-            if 2.95 <= t < 3.1:
-                buttons = list(range(28))               # everything on for the flash
-        return sorted(set(bits + buttons))
+        return sorted(set(bits))
 
     def _mx_draw_display(self):
         if not DISPLAY_FULL:
