@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.16'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.16.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -467,6 +467,13 @@ class MPK249MX(ControlSurface):
         rebuild = False
         drum_bank = roles.index(self.ROLE_DRUMS) if self.ROLE_DRUMS in roles else None
         clip_index = 0
+        if PAD_PALETTE and not getattr(self, '_mx_palette_full', False):
+            # the whole tuned palette from the start, not only the colours of the clips on the pads:
+            # the keyboard's Edit menu then offers colours 17+ (its limit goes up with the first palette)
+            self._mx_palette_full = True
+            for index, levels in self._mx_pad_table().items():
+                if 0 <= index <= 110:
+                    self._mx_palette.setdefault(self.PALETTE_FIRST + index, tuple(levels))
         if PAD_PALETTE and self._mx_palette and time.time() - self._mx_palette_time > 5.0:
             # the keyboard forgets the palette when switched off (and its pads go back to the preset):
             # every 5 s send the palette again, then the colours
@@ -528,6 +535,7 @@ class MPK249MX(ControlSurface):
                     self._mx_flush_palette()        # colours 17+ need their palette entry first
                     self._mx_ram_write(0x57C + 16 * b, colours[0])
                     self._mx_ram_write(0x5BC + 16 * b, colours[1])
+        self._mx_flush_palette()                    # entries not sent yet (also with no Clips bank)
         if drum_bank != self._mx_drum_bank:
             # After the pads got their own notes back: the translation reads them.
             self._mx_drum_bank = drum_bank
