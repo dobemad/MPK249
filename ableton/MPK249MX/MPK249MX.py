@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.14.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.14.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -85,6 +85,8 @@ LED_LEVELS = True        # True with firmware patch "sblocco08_tutto_luci": SysE
 PAD_PALETTE = True       # True with firmware patch "sblocco09_tutto_tavolozza": clips light their pad with
                          # their own Live colour (palette colours 17-86 = Live colours 0-69, sent with
                          # SysEx 03 70). False: the nearest of the 16 factory colours.
+PAD_CLIP_SATURATION = 0.65  # clip colours on the pads: 1.0 = Live's colour as is, lower = toward grey
+PAD_CLIP_BRIGHTNESS = 6     # level (0-8) of a full channel
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
@@ -531,14 +533,16 @@ class MPK249MX(ControlSurface):
             self.request_rebuild_midi_map()
 
     def _mx_grid_origin(self):
-        """(tracks, first track index, scenes, first scene index) of the 4x4 box."""
+        """(tracks, first track index, scenes, first scene index) of the 4x4 box: the page of 4 tracks
+        and 4 scenes holding the selection, so selecting or arming a track inside it does not move
+        the grid (dobemad, 13 Dec)."""
         song = self.song()
         tracks = list(song.visible_tracks)
         scenes = list(song.scenes)
         selected = song.view.selected_track
-        first_track = tracks.index(selected) if selected in tracks else 0
+        first_track = (tracks.index(selected) // 4) * 4 if selected in tracks else 0
         scene = song.view.selected_scene
-        first_scene = scenes.index(scene) if scene in scenes else 0
+        first_scene = (scenes.index(scene) // 4) * 4 if scene in scenes else 0
         return tracks, first_track, scenes, first_scene
 
     def _mx_grid_slot(self, pad, grid=0):
@@ -587,13 +591,15 @@ class MPK249MX(ControlSurface):
 
     @staticmethod
     def _mx_rgb_levels(rgb):
-        """Live colour (0xRRGGBB) -> pad LED levels (r, g, b) 0-8: brightest channel at 8, the others
-        by ratio squared (LEDs look brighter than their duty cycle; keeps pastel colours coloured)."""
-        channels = ((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF)
-        top = max(channels)
-        if top == 0:
-            return (0, 0, 0)
-        return tuple(int(round(8 * (c / float(top)) ** 2)) for c in channels)
+        """Live colour (0xRRGGBB) -> pad LED levels (r, g, b) 0-8, muted like Live's clips (dobemad:
+        'molto piu' brillanti sui pad'): a third of the way to grey, LED gamma, brightest level 6."""
+        channels = [((rgb >> 16) & 0xFF) / 255.0, ((rgb >> 8) & 0xFF) / 255.0, (rgb & 0xFF) / 255.0]
+        grey = sum(channels) / 3.0
+        channels = [grey + PAD_CLIP_SATURATION * (c - grey) for c in channels]
+        out = tuple(int(round(PAD_CLIP_BRIGHTNESS * c ** 2.2)) for c in channels)
+        if max(out) == 0 and max(channels) > 0.1:
+            out = tuple(1 if c == max(channels) else 0 for c in channels)   # dark colours stay visible
+        return out
 
     def _mx_clip_colour(self, clip):
         """Pad colour code of a clip: its own Live colour through the palette, or the nearest factory colour."""
