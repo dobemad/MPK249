@@ -73,12 +73,14 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.12.7'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.13'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
                          # the display's own characters; curves are drawn as filled bars (24 levels).
                          # With an older patch keep it False: there 02 with data gives the display back.
+LED_LEVELS = True        # True with firmware patch "sblocco08_tutto_luci": SysEx 03 with 86 bytes = a level 0-8
+                         # for every LED (729 colours per pad, fades). False: 03 on / off only (22 nibbles).
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
@@ -3351,9 +3353,10 @@ class MPK249MX(ControlSurface):
     # --- WELCOME SCREEN "MPK Reborn" (display + pad lights) ---
     # 0.0-1.0 s  flames rise on the display, two red embers glow on the dark pads
     # 1.0-1.6 s  a scanner sweeps the fire away and leaves the big MPK logo (custom characters)
-    # 1.6-2.3 s  REBORN types itself with a cursor, one blue pad per letter
-    # 2.3-3.7 s  underline and version slide in; dark pads, one white flash at 3.0 s, blue afterglow
-    # 3.7-4.5 s  the logo crumbles away cell by cell, the last pad goes dark
+    # 1.6-2.3 s  REBORN types itself with a cursor, one blue pad per letter, fading
+    # 2.3-3.7 s  underline and version slide in; the middle pads breathe blue, one white flash at 3.0 s
+    #            fading to a blue glow in the middle (the logo then stays SPLASH_HOLD s to read it)
+    # 3.7-4.5 s  the logo crumbles away cell by cell, the blue pads go out one by one
     # Pad lights (SysEx 03) only with the patched firmware: at the end 02 00 00 gives display and
     # LEDs back to the keyboard (the pad colours of the preset come back by themselves).
     SPLASH_SECONDS = 4.5          # in the timeline below; it really lasts SPLASH_SECONDS + SPLASH_HOLD
@@ -3431,11 +3434,14 @@ class MPK249MX(ControlSurface):
             self._mx_glyphs_wanted = glyphs
             self._mx_load_chars()
         if FIRMWARE_UNLOCK and self.SPLASH_LIGHTS:
-            bits = self._mx_splash_lights(t)
-            if bits != getattr(self, '_mx_splash_bits', None):
-                self._mx_splash_bits = bits
+            levels = self._mx_splash_lights(t)
+            if levels != getattr(self, '_mx_splash_bits', None):
+                self._mx_splash_bits = levels
                 self._mx_splash_leds = True
-                self._mx_send_sysex(self._mx_led_message(bits))
+                if LED_LEVELS:
+                    self._mx_send_sysex(self._mx_led_levels_message(levels))
+                else:
+                    self._mx_send_sysex(self._mx_led_message([i for i, v in enumerate(levels) if v >= 4]))
         return cells
 
     @classmethod
@@ -3454,6 +3460,13 @@ class MPK249MX(ControlSurface):
         """While Live loads: flames 1-6 pixels high on the bottom row, moving with the clock."""
         return cls._mx_splash_flames([max(1, int(3.5 + 2 * math.sin(x * 0.7 + now * 3) +
                                                  1.5 * math.sin(x * 1.9 - now * 2))) for x in range(20)])
+
+    @staticmethod
+    def _mx_led_levels_message(levels):
+        """SysEx 03 of the patched firmware sblocco08: 86 bytes, a level 0-8 per LED (0-27 panel buttons,
+        32-47 pads 1-16 red, 48-63 green, 64-79 blue)."""
+        data = [max(0, min(8, int(round(v)))) for v in (list(levels) + [0] * 86)[:86]]
+        return [0xF0, 0x47, 0x00, 0x24, 0x03, 0x00, 86] + data + [0xF7]
 
     @staticmethod
     def _mx_led_message(bits):
@@ -3564,49 +3577,62 @@ class MPK249MX(ControlSurface):
 
     @classmethod
     def _mx_splash_lights(cls, t):
-        """The LEDs lit at time t (list of bit numbers for SysEx 03). Mostly darkness, few pads,
-        one colour at a time and a single flash (dobemad, 13 Dec: 'piu' sobria, usando piu' il buio')."""
-        pads = [None] * 16
-        buttons = []
-        frame = int(t * 10)
+        """The LED levels (86 values, 0-8) at time t. Mostly darkness, few pads, one colour at a time,
+        real fades (patched firmware sblocco08) and a single flash (dobemad, 13 Dec)."""
+        pads = [(0, 0, 0)] * 16
+        buttons = 0
+        clamp = lambda v: max(0, min(8, int(round(v))))
         if t < 1.0:
-            # embers: two red pads at the bottom wake up and glow unevenly
-            if t >= 0.3 and frame % 7 != 3:
-                pads[1] = 'red'
-            if t >= 0.6 and frame % 5 != 1:
-                pads[2] = 'red'
+            # embers: two red pads at the bottom glow up slowly, breathing; their neighbours just warm
+            glow = 8 * min(1.0, t / 0.8)
+            breath = math.sin(t * 9)
+            pads = list(pads)
+            pads[1] = (clamp(glow - 1.5 + 1.5 * breath), clamp(glow / 8 - 0.4), 0)
+            pads[2] = (clamp(glow - 1.5 - 1.5 * breath), 0, 0)
+            pads[0] = pads[3] = (clamp(glow / 3), 0, 0)
+            pads[5] = pads[6] = (clamp((glow - 4) / 2), clamp((glow - 6) / 2), 0)
         elif t < 1.6:
-            # the scanner: one white column crosses the dark pads, with the display's bar
-            col = min(3, int((t - 1.0) / 0.6 * 4))
-            for row in range(4):
-                pads[row * 4 + col] = 'white'
+            # the scanner: a white column crosses the pads with a fading trail
+            x = (t - 1.0) / 0.6 * 5.0
+            pads = []
+            for p in range(16):
+                d = x - (p % 4)
+                v = 8 if 0 <= d < 1 else (clamp(8 - 3 * d) if d >= 1 else 0)
+                pads.append((v, v, v))
         elif t < 2.3:
-            # typing: every letter of REBORN is one blue key lighting up for a moment
-            letter = int((t - 1.6) / 0.11)
-            if letter < 6 and (t - 1.6) - letter * 0.11 < 0.07:
-                pads[(5, 10, 6, 9, 4, 11)[letter]] = 'blue'
+            # typing: every letter of REBORN lights one blue key that fades out
+            pads = list(pads)
+            for letter, pad in enumerate((5, 10, 6, 9, 4, 11)):
+                age = (t - 1.6) - letter * 0.11
+                if age >= 0:
+                    v = clamp(8 - age * 20)
+                    pads[pad] = (0, clamp(v / 4), v)
         elif t < 2.95:
-            pass                                        # darkness before the flash
+            # darkness, only the four pads in the middle breathe in deep blue
+            v = clamp(2 * (t - 2.3) / 0.65)
+            pads = [(0, 0, v) if p in (5, 6, 9, 10) else (0, 0, 0) for p in range(16)]
         elif t < 3.1:
-            pads = ['white'] * 16                       # the flash, with the display and the buttons
-            buttons = list(range(28))
-        elif t < 3.5:
-            for p in (5, 6, 9, 10):                     # afterglow in the middle
-                pads[p] = 'blue'
-        elif t < 4.1:
-            pads[6] = pads[9] = 'blue'
-        elif t < 4.3:
-            pads[9] = 'blue'
-        bits = list(buttons)
-        for p, colour in enumerate(pads):
-            r, g, b = cls.SPLASH_COLOURS[colour]
-            if r:
-                bits.append(32 + p)
-            if g:
-                bits.append(48 + p)
-            if b:
-                bits.append(64 + p)
-        return sorted(set(bits))
+            pads = [(8, 8, 8)] * 16                     # the flash, with the display and the buttons
+            buttons = 8
+        else:
+            # after the flash: the white fades out, blue stays in the middle and goes out pad by pad
+            fade = max(0.0, 1 - (t - 3.1) / 0.5)
+            white = clamp(8 * fade)
+            buttons = white
+            pads = []
+            for p in range(16):
+                if p in (5, 6, 9, 10):
+                    out_at = 3.75 + 0.18 * (5, 6, 9, 10).index(p)
+                    blue = clamp(7 * min(1.0, max(0.0, (out_at + 0.3 - t) / 0.3)))
+                    pads.append((white, white, max(white, blue)))
+                else:
+                    pads.append((white, white, white))
+        levels = [0] * 86
+        for i in range(28):
+            levels[i] = buttons
+        for p, (r, g, b) in enumerate(pads):
+            levels[32 + p], levels[48 + p], levels[64 + p] = r, g, b
+        return levels
 
     def _mx_draw_display(self):
         if not DISPLAY_FULL:
