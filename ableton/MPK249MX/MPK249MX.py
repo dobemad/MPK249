@@ -22,6 +22,7 @@ import Live
 import socket
 import traceback
 import colorsys
+import math
 import random
 import time
 import unicodedata
@@ -72,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.12'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.12.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3326,16 +3327,45 @@ class MPK249MX(ControlSurface):
             return None
         return self.KBD_PAGE_NAMES.get(state[0x1E], 'KEYBOARD')
 
-    SPLASH_SECONDS = 3.2
-    SPLASH_LOGO = (u'#   # ### # #       ',   # big MPK in full blocks (#), the rest is text, 4 x 20
+    # --- WELCOME SCREEN "MPK Reborn" (display + pad lights) ---
+    # 0.0-1.0 s  flames rise from the bottom of the display and of the pads (red / yellow)
+    # 1.0-1.6 s  a scanner sweeps the fire away and leaves the big MPK logo (custom characters)
+    # 1.6-2.3 s  REBORN types itself with a cursor, the pads run a rainbow wave
+    # 2.3-3.7 s  underline and version slide in, a comet spins around the pads, white flash at 3.0 s
+    # 3.7-4.5 s  the logo crumbles away cell by cell, the pads sparkle out
+    # Pad lights (SysEx 03) only with the patched firmware: at the end 02 00 00 gives display and
+    # LEDs back to the keyboard (the pad colours of the preset come back by themselves).
+    SPLASH_SECONDS = 4.5
+    SPLASH_LIGHTS = True          # False: welcome screen on the display only, pads untouched
+    SPLASH_LOGO = (u'#   # ### # #       ',   # without custom characters: big MPK in full blocks (#)
                    u'## ## # # ##  REBORN',
                    u'# # # ### ##  ======',
                    u'#   # #   # #  v%s')   # %s = SCRIPT_VERSION
     BLOCK = 16   # SysEx 01 turns 0x10 into the LCD's full block
 
+    # The 7 free characters of the display (codes 8-14), 5 x 8 pixels, bit 4 = left pixel.
+    # flames: 1-7 pixel rows lit from the bottom
+    SPLASH_FLAME_GLYPHS = [tuple(0x1F if y >= 7 - k else 0 for y in range(8)) for k in range(7)]
+    # logo: four diagonal halves, top half, bottom half, a small star
+    SPLASH_LOGO_GLYPHS = [
+        tuple(sum(1 << (4 - x) for x in range(5) if x < round(5 * (8 - y) / 8.0)) for y in range(8)),    # 8 upper left
+        tuple(sum(1 << (4 - x) for x in range(5) if 4 - x < round(5 * (8 - y) / 8.0)) for y in range(8)),  # 9 upper right
+        tuple(sum(1 << (4 - x) for x in range(5) if x < round(5 * (y + 1) / 8.0)) for y in range(8)),    # 10 lower left
+        tuple(sum(1 << (4 - x) for x in range(5) if 4 - x < round(5 * (y + 1) / 8.0)) for y in range(8)),  # 11 lower right
+        (0x1F, 0x1F, 0x1F, 0x1F, 0, 0, 0, 0),                                                          # 12 top half
+        (0, 0, 0, 0, 0x1F, 0x1F, 0x1F, 0x1F),                                                          # 13 bottom half
+        (0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00, 0x00),                                              # 14 star
+    ]
+    # Big MPK, 12 x 3 cells: # full block, ^ top half, _ bottom half,
+    #   l = upper left half (8), r = upper right (9), L = lower left (10), R = lower right (11)
+    SPLASH_ART = (u'#LR# #^L #Rl',
+                  u'#rl# #_l ## ',
+                  u'#  # #   #rL')
+    SPLASH_ART_CODES = {u'#': 16, u'l': 8, u'r': 9, u'L': 10, u'R': 11, u'^': 12, u'_': 13, u' ': 32}
+
     def _mx_splash(self):
-        """Welcome screen when the script starts (5 frames a second), one screen only: blocks
-        sweep in, the logo comes out of them, it flashes twice, then it sweeps away."""
+        """Welcome screen when the script starts (10 frames a second), one screen only.
+        Returns the 80 cells to draw, or None when it is over."""
         global _SPLASH_START
         now = time.time()
         start = getattr(self, '_mx_splash_start', None)
@@ -3346,15 +3376,123 @@ class MPK249MX(ControlSurface):
             if _SPLASH_START is None or now - _SPLASH_START > 60:
                 _SPLASH_START = now
             start = self._mx_splash_start = _SPLASH_START
-        return self._mx_splash_frame(now - start)
+        t = now - start
+        if t >= self.SPLASH_SECONDS:
+            if getattr(self, '_mx_splash_leds', False):
+                # lights back to the keyboard (02 00 00 also gives the display back: the next frame
+                # takes it again), twice in case one gets lost
+                self._mx_splash_leds = False
+                self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x02, 0x00, 0x00, 0xF7])
+                self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x02, 0x00, 0x00, 0xF7])
+                self._mx_chars_time = 0
+                self._mx_glyphs_sent = None
+            return None
+        cells, glyphs = self._mx_splash_frame(t)
+        if glyphs is not None:
+            self._mx_glyphs_wanted = glyphs
+            self._mx_load_chars()
+        if FIRMWARE_UNLOCK and self.SPLASH_LIGHTS:
+            bits = self._mx_splash_lights(t)
+            if bits != getattr(self, '_mx_splash_bits', None):
+                self._mx_splash_bits = bits
+                self._mx_splash_leds = True
+                self._mx_send_sysex(self._mx_led_message(bits))
+        return cells
+
+    @staticmethod
+    def _mx_led_message(bits):
+        """SysEx 03: 88 LEDs, one bit each, 11 bytes sent as 22 nibbles (low nibble first)."""
+        data = [0] * 11
+        for i in bits:
+            if 0 <= i < 88:
+                data[i // 8] |= 1 << (i % 8)
+        nibbles = []
+        for b in data:
+            nibbles += [b & 0x0F, b >> 4]
+        return [0xF0, 0x47, 0x00, 0x24, 0x03, 0x00, len(nibbles)] + nibbles + [0xF7]
 
     @classmethod
     def _mx_splash_frame(cls, t):
-        if t >= cls.SPLASH_SECONDS:
-            return None
+        """(80 cells, characters 8-14 to load or None) for the time t of the welcome screen."""
+        if not CUSTOM_CHARS:
+            return cls._mx_splash_frame_blocks(t), None
+        b, sp = cls.BLOCK, 32
+        version = u'v%s' % SCRIPT_VERSION
+        # the finished picture: MPK on the left, REBORN on its right, a line for Live and the version
+        logo = [[sp] * 20 for _ in range(4)]
+        for r, row in enumerate(cls.SPLASH_ART):
+            for c, ch in enumerate(row):
+                logo[r][c] = cls.SPLASH_ART_CODES[ch]
+        if t < 1.0:
+            # flames: every column has its own height in pixels (0-32), rising with a flicker
+            rng = random.Random(int(t * 10))
+            cells = []
+            heights = []
+            for x in range(20):
+                base = 48.0 * t / 0.9 - 6
+                wave = 5 * math.sin(x * 0.9 + t * 14) + 3 * math.sin(x * 2.3 - t * 9)
+                heights.append(max(0, int(base + wave + rng.randint(-2, 2))))
+            for r in range(4):
+                floor = (3 - r) * 8
+                for x in range(20):
+                    level = max(0, min(8, heights[x] - floor))
+                    cells.append(sp if level == 0 else b if level == 8 else 8 + level - 1)
+            return cells, cls.SPLASH_FLAME_GLYPHS
+        glyphs = cls.SPLASH_LOGO_GLYPHS
+        if t < 1.6:
+            # the scanner: logo on its left, a bright bar, the fire still on its right
+            x = int((t - 1.0) / 0.6 * 21)
+            rows = []
+            for r in range(4):
+                row = logo[r][:x] + [sp] * (20 - x)
+                row = [row[c] if c < x else (b if c > x else 124) for c in range(20)]
+                rows += row
+            return rows, glyphs
+        art = [row[:] for row in logo]
+        word = u'REBORN'
+        typed = int((t - 1.6) / 0.11) if t >= 1.6 else 0
+        typed = max(0, min(len(word), typed))
+        for i in range(typed):
+            art[1][13 + i] = ord(word[i])
+        if typed < len(word) and int(t * 6) % 2 == 0:
+            art[1][13 + typed] = b                     # the blinking cursor
+        if t >= 2.3:
+            n = min(6, int((t - 2.3) / 0.06) + 1)     # the underline draws itself
+            for i in range(n):
+                art[2][13 + i] = 12
+            line = (u'for Live %s' % version)[:20].rjust(20)
+            shift = max(0, 20 - int((t - 2.5) / 0.4 * 20)) if t >= 2.5 else 20
+            row3 = [sp] * shift + cls._mx_lcd(line, 20)[:20 - shift]
+            art[3] = row3
+        if 2.6 <= t < 3.7:
+            # twinkle: a star hops around the corners of REBORN
+            spots = ((0, 13), (0, 18), (0, 15), (2, 19), (0, 16), (2, 12))
+            r, c = spots[int(t * 8) % len(spots)]
+            if art[r][c] == sp:
+                art[r][c] = 14
+        if 2.95 <= t < 3.1:
+            # the flash: the big letters turn negative for a moment
+            inverse = {b: sp, sp: b}
+            for r in range(3):
+                art[r][:12] = [inverse.get(c, c) for c in art[r][:12]]
+        cells = sum(art, [])
+        if t >= 3.7:
+            # the logo crumbles: cells vanish in a fixed random order, from the bottom up
+            order = list(range(80))
+            random.Random(249).shuffle(order)
+            order.sort(key=lambda i: -(i // 20) + random.Random(i).random() * 2.5)
+            gone = int((t - 3.7) / 0.7 * 80)
+            for i in order[:gone]:
+                cells[i] = sp
+        return cells, glyphs
+
+    @classmethod
+    def _mx_splash_frame_blocks(cls, t):
+        """The welcome screen without custom characters (older firmware patch)."""
         b, space = cls.BLOCK, 32
         rows = [row % SCRIPT_VERSION if u'%s' in row else row for row in cls.SPLASH_LOGO]
         logo = [b if ch == u'#' else cls._mx_lcd(ch, 1)[0] for row in rows for ch in (row + u' ' * 20)[:20]]
+        t = t * 3.2 / cls.SPLASH_SECONDS
         if t < 0.6:                                    # blocks sweep in from the left
             n = int(t / 0.6 * 20) + 1
             return ([b] * n + [space] * (20 - n)) * 4
@@ -3367,6 +3505,73 @@ class MPK249MX(ControlSurface):
             return logo
         n = min(20, int((t - 2.6) / 0.6 * 20) + 1)    # and away, to the right
         return sum(([space] * n + logo[r * 20 + n:r * 20 + 20] for r in range(4)), [])
+
+    # Pads: pad 1 is bottom left, pad 16 top right. LED bits: pad n red 31+n, green 47+n, blue 63+n.
+    SPLASH_COLOURS = {'red': (1, 0, 0), 'yellow': (1, 1, 0), 'green': (0, 1, 0), 'cyan': (0, 1, 1),
+                      'blue': (0, 0, 1), 'magenta': (1, 0, 1), 'white': (1, 1, 1), None: (0, 0, 0)}
+    SPLASH_RAINBOW = ('red', 'yellow', 'green', 'cyan', 'blue', 'magenta')
+    SPLASH_RING = (0, 1, 2, 3, 7, 11, 15, 14, 13, 12, 8, 4)     # the 12 outer pads, clockwise from pad 1
+
+    @classmethod
+    def _mx_splash_lights(cls, t):
+        """The LEDs lit at time t (list of bit numbers for SysEx 03): pads and panel buttons."""
+        pads = [None] * 16
+        buttons = []
+        frame = int(t * 10)
+        rng = random.Random(frame * 7 + 1)
+        if t < 1.0:
+            # fire: rows light up from the bottom, red then yellow at the top, flickering
+            height = 4.4 * t / 0.9
+            for p in range(16):
+                row = p // 4
+                if row < height - 0.5 + rng.random() * 0.8:
+                    pads[p] = 'yellow' if row >= 2 or (row == 1 and rng.random() < 0.4) else 'red'
+        elif t < 1.6:
+            # the scanner: a white column crosses the pads, cyan behind it, the fire ahead
+            col = int((t - 1.0) / 0.6 * 4)
+            for p in range(16):
+                c = p % 4
+                pads[p] = 'white' if c == col else ('cyan' if c < col else ('red' if rng.random() < 0.7 else 'yellow'))
+        elif t < 2.3:
+            # rainbow wave along the diagonal
+            for p in range(16):
+                pads[p] = cls.SPLASH_RAINBOW[(p // 4 + p % 4 - frame) % 6]
+        elif t < 3.7:
+            if 2.95 <= t < 3.1:
+                pads = ['white'] * 16                   # flash with the display
+            else:
+                # a comet runs around the outer pads, the four in the middle breathe in magenta / blue
+                head = frame % 12
+                for k, colour in enumerate(('white', 'cyan', 'blue')):
+                    pads[cls.SPLASH_RING[(head - k) % 12]] = colour
+                inner = 'magenta' if (frame // 3) % 2 else 'blue'
+                for p in (5, 6, 9, 10):
+                    pads[p] = inner
+        else:
+            # sparkle out: fewer and fewer pads, random colours
+            left = 1.0 - (t - 3.7) / 0.7
+            for p in range(16):
+                if rng.random() < left * 0.8:
+                    pads[p] = rng.choice(cls.SPLASH_RAINBOW + ('white',))
+        bits = []
+        for p, colour in enumerate(pads):
+            r, g, b = cls.SPLASH_COLOURS[colour]
+            if r:
+                bits.append(32 + p)
+            if g:
+                bits.append(48 + p)
+            if b:
+                bits.append(64 + p)
+        if t < 3.7:
+            # switches S1-S8: a light bouncing left and right; pad banks and control banks chase too
+            k = frame % 14
+            s = k if k < 8 else 14 - k
+            buttons += [16 + s]
+            buttons += [8 + frame % 4, 24 + frame % 3]
+            buttons += [14] if (frame // 2) % 2 else [15]
+            if 2.95 <= t < 3.1:
+                buttons = list(range(28))               # everything on for the flash
+        return sorted(set(bits + buttons))
 
     def _mx_draw_display(self):
         if not DISPLAY_FULL:
@@ -3385,12 +3590,12 @@ class MPK249MX(ControlSurface):
                 self._mx_disp_sent = None
                 self._mx_chars_time = 0             # and load the bar characters again at once
         self._mx_disp_tick = getattr(self, '_mx_disp_tick', 0) + 1
-        if self._mx_disp_tick % 2:
-            return
-        cells = self._mx_splash()
+        cells = self._mx_splash()          # the welcome screen runs at every tick (10 frames a second)
         if cells is not None:
             self._mx_disp_sent = None
             self._mx_send_lcd(cells)
+            return
+        if self._mx_disp_tick % 2:
             return
         cells = self._mx_display_lines()
         self._mx_load_chars()     # the drawings of codes 8-14 first: the curve may change with the same codes
