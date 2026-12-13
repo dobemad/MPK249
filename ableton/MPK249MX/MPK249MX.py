@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.13.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.13.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3399,11 +3399,14 @@ class MPK249MX(ControlSurface):
         global _SPLASH_START
         now = time.time()
         s = _SPLASH_START
-        if s is None or now - s['last'] > 60:
+        if s is None or (not getattr(self, '_mx_splash_known', False) and now - s['last'] > 60):
             # Live starts the script, then may start it again a few seconds later when the Set is
             # loaded (log of 12 Dec). The module stays loaded: the second start goes on with the same
             # welcome screen instead of playing it again.
             s = _SPLASH_START = {'first': now, 'last': now, 'steady': 0, 'frame': -1}
+        # Only a new start of the script can play it again: while the keyboard shows its own menu
+        # (Edit, Global...) this is not called, and after a minute away it used to start over.
+        self._mx_splash_known = True
         gap = now - s['last']
         s['last'] = now
         if s['frame'] < 0:
