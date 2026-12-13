@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.12.5'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.12.6'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3356,8 +3356,9 @@ class MPK249MX(ControlSurface):
     # 3.7-4.5 s  the logo crumbles away cell by cell, the last pad goes dark
     # Pad lights (SysEx 03) only with the patched firmware: at the end 02 00 00 gives display and
     # LEDs back to the keyboard (the pad colours of the preset come back by themselves).
-    SPLASH_SECONDS = 4.5          # in the timeline below; it really lasts SPLASH_SECONDS * SPLASH_SLOW
-    SPLASH_SLOW = 1.6             # 1 = original speed; dobemad, 13 Dec: 'ancora un po' troppo rapida'
+    SPLASH_SECONDS = 4.5          # in the timeline below; it really lasts SPLASH_SECONDS + SPLASH_HOLD
+    SPLASH_HOLD_AT = 3.6          # the finished logo stays still here for SPLASH_HOLD seconds, to read it
+    SPLASH_HOLD = 2.0             # (dobemad, 13 Dec: fast animation, but a moment more to read it)
     SPLASH_LIGHTS = True          # False: welcome screen on the display only, pads untouched
     SPLASH_LOGO = (u'#   # ### # #       ',   # without custom characters: big MPK in full blocks (#)
                    u'## ## # # ##  REBORN',
@@ -3403,13 +3404,15 @@ class MPK249MX(ControlSurface):
         s['last'] = now
         if s['frame'] < 0:
             s['steady'] = s['steady'] + 1 if gap < 0.16 else 0
-            if s['steady'] < 10 and now - s['first'] < 20:
+            if s['steady'] < 20 and now - s['first'] < 20:
                 return [32] * 80            # Live still loading: blank screen, no lights yet
             s['frame'] = 0
         elif getattr(self, '_mx_splash_tick', None) != self._mx_disp_tick:
             s['frame'] += 1                 # one frame per display tick, shared by both starts
         self._mx_splash_tick = self._mx_disp_tick
-        t = s['frame'] * 0.1 / self.SPLASH_SLOW
+        t = s['frame'] * 0.1
+        if t >= self.SPLASH_HOLD_AT:
+            t = max(self.SPLASH_HOLD_AT, t - self.SPLASH_HOLD)
         if t >= self.SPLASH_SECONDS:
             if getattr(self, '_mx_splash_leds', False):
                 # lights back to the keyboard (02 00 00 also gives the display back: the next frame
@@ -3457,14 +3460,14 @@ class MPK249MX(ControlSurface):
             for c, ch in enumerate(row):
                 logo[r][c] = cls.SPLASH_ART_CODES[ch]
         if t < 1.0:
-            # flames: every column has its own height in pixels (0-32), rising with a flicker
-            rng = random.Random(int(t * 10))
+            # flames: every column has its own height in pixels (0-32), rising in a smooth wave
+            # (no random flicker: on the keyboard it looked like the animation was stuck)
             cells = []
             heights = []
             for x in range(20):
                 base = 48.0 * t / 0.9 - 6
-                wave = 5 * math.sin(x * 0.9 + t * 14) + 3 * math.sin(x * 2.3 - t * 9)
-                heights.append(max(0, int(base + wave + rng.randint(-2, 2))))
+                wave = 3 * math.sin(x * 0.7 + t * 6) + 2 * math.sin(x * 1.9 - t * 4)
+                heights.append(max(0, int(base + wave)))
             for r in range(4):
                 floor = (3 - r) * 8
                 for x in range(20):
