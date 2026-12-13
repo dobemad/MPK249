@@ -37,6 +37,7 @@ from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json,
                          SETTINGS_FILE)
 import mpk2_vector
 import mpk2_help
+import mpk2_splash
 
 APP_VERSION = "2.1.1"
 APP_TITLE = f"AKAI MPK249 Visual Preset Editor {APP_VERSION}"
@@ -2173,7 +2174,17 @@ def main():
     setup_logging()
     ctk.set_appearance_mode("dark")
     ctk.set_default_color_theme("blue")
-    App().mainloop()
+    app = App()
+    if not os.environ.get("MPK_NO_SPLASH"):
+        # MPK Reborn welcome screen, the same animation as the Remote Script on the keyboard;
+        # a click or a key skips it
+        try:
+            app.withdraw()
+            mpk2_splash.Splash(app, APP_VERSION, on_done=app.deiconify)
+        except Exception:
+            logging.exception("splash")
+            app.deiconify()
+    app.mainloop()
 
 
 if __name__ == "__main__":
