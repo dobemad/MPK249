@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.13.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.14'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -81,6 +81,9 @@ CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratter
                          # With an older patch keep it False: there 02 with data gives the display back.
 LED_LEVELS = True        # True with firmware patch "sblocco08_tutto_luci": SysEx 03 with 86 bytes = a level 0-8
                          # for every LED (729 colours per pad, fades). False: 03 on / off only (22 nibbles).
+PAD_PALETTE = True       # True with firmware patch "sblocco09_tutto_tavolozza": clips light their pad with
+                         # their own Live colour (palette colours 17-86 = Live colours 0-69, sent with
+                         # SysEx 03 70). False: the nearest of the 16 factory colours.
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
@@ -274,6 +277,9 @@ class MPK249MX(ControlSurface):
         self._mx_octaves = list(self.DEFAULT_OCTAVES)
         self._mx_bank_state = [None] * 4      # (role, identifiers) applied to each bank
         self._mx_bank_colours = [None] * 4    # colours sent for each bank
+        self._mx_palette = {}                 # palette index (17+) -> (r, g, b) levels 0-8 wanted
+        self._mx_palette_sent = {}            # ... and as last sent to the keyboard
+        self._mx_palette_time = 0.0
         self._mx_bank_listening = [False] * 4
         self._mx_drum_bank = None
         self._mx_roles_socket = None
@@ -454,6 +460,11 @@ class MPK249MX(ControlSurface):
         rebuild = False
         drum_bank = roles.index(self.ROLE_DRUMS) if self.ROLE_DRUMS in roles else None
         clip_index = 0
+        if PAD_PALETTE and self._mx_palette and time.time() - self._mx_palette_time > 5.0:
+            # the keyboard forgets the palette when switched off (and its pads go back to the preset):
+            # every 5 s send the palette again, then the colours
+            self._mx_palette_sent = {}
+            self._mx_bank_colours = [None] * 4
         for b, role in enumerate(roles):
             pads = self._mx_bank_pads[b]
             if role == self.ROLE_SCALE:
@@ -507,6 +518,7 @@ class MPK249MX(ControlSurface):
                     self._mx_send_udp(u'MPK249PADS\t%d\t%s\t%s' % (16 * b, ','.join(['x'] * 16), ','.join(['x'] * 16)))
                 else:
                     # written straight into the keyboard's RAM through the port 4 bridge (off 0x57C, on 0x5BC)
+                    self._mx_flush_palette()        # colours 17+ need their palette entry first
                     self._mx_ram_write(0x57C + 16 * b, colours[0])
                     self._mx_ram_write(0x5BC + 16 * b, colours[1])
         if drum_bank != self._mx_drum_bank:
@@ -570,6 +582,53 @@ class MPK249MX(ControlSurface):
         return nearest(((0, 1), (20, 2), (38, 3), (58, 4), (120, 5), (150, 6), (180, 7), (205, 8),
                         (235, 9), (275, 10), (320, 11), (340, 12), (360, 1)))
 
+    PALETTE_FIRST = 17                  # first palette colour (0-16 = the factory colours)
+
+    @staticmethod
+    def _mx_rgb_levels(rgb):
+        """Live colour (0xRRGGBB) -> pad LED levels (r, g, b) 0-8: brightest channel at 8, the others
+        by ratio squared (LEDs look brighter than their duty cycle; keeps pastel colours coloured)."""
+        channels = ((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF)
+        top = max(channels)
+        if top == 0:
+            return (0, 0, 0)
+        return tuple(int(round(8 * (c / float(top)) ** 2)) for c in channels)
+
+    def _mx_clip_colour(self, clip):
+        """Pad colour code of a clip: its own Live colour through the palette, or the nearest factory colour."""
+        if PAD_PALETTE:
+            try:
+                index = clip.color_index
+                if 0 <= index <= 110:
+                    code = self.PALETTE_FIRST + index
+                    self._mx_palette[code] = self._mx_rgb_levels(clip.color)
+                    return code
+            except Exception:
+                pass
+        return self._mx_pad_colour(clip.color)
+
+    def _mx_flush_palette(self):
+        """Send the palette entries the keyboard does not have yet (F0 47 00 24 03 len 70 ii r g b ... F7)."""
+        if not PAD_PALETTE:
+            return
+        todo = sorted(k for k, v in self._mx_palette.items() if self._mx_palette_sent.get(k) != v)
+        if not todo:
+            return
+        if not self._mx_palette_sent:
+            self._mx_palette_time = time.time()
+        while todo:
+            first = todo[0]
+            run = [first]
+            while len(run) < 20 and first + len(run) in self._mx_palette:
+                run.append(first + len(run))
+            data = [0x70, first]
+            for k in run:
+                data += list(self._mx_palette[k])
+                self._mx_palette_sent[k] = self._mx_palette[k]
+            n = len(data)
+            self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x03, (n >> 7) & 0x7F, n & 0x7F] + data + [0xF7])
+            todo = [k for k in todo if k not in run]
+
     GRID_BLINK_TICKS = 4                # a starting clip blinks every 0.4 s
 
     def _mx_grid_colours(self, grid):
@@ -584,7 +643,7 @@ class MPK249MX(ControlSurface):
                 off.append(self._mx_col('clip_empty', 0)); on.append(self._mx_col('clip_hit', 16))
                 continue
             clip = slot.clip
-            own = self._mx_pad_colour(clip.color)
+            own = self._mx_clip_colour(clip)
             stopped = self._mx_col('clip_stopped', own)
             playing = self._mx_col('clip_playing', own)
             if clip.is_recording:
@@ -3711,7 +3770,7 @@ class MPK249MX(ControlSurface):
         self._mx_send_lcd(cells)
 
     def _mx_ram_write(self, address, data):
-        data = [max(0, min(16, int(v))) for v in data]
+        data = [max(0, min(127 if PAD_PALETTE else 16, int(v))) for v in data]
         n = len(data)
         self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x31, ((n + 3) >> 7) & 0x7F, (n + 3) & 0x7F, n,
                              (address >> 7) & 0x7F, address & 0x7F] + data + [0xF7])
