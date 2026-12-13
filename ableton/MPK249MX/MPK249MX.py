@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.12.6'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.12.7'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3405,7 +3405,10 @@ class MPK249MX(ControlSurface):
         if s['frame'] < 0:
             s['steady'] = s['steady'] + 1 if gap < 0.16 else 0
             if s['steady'] < 20 and now - s['first'] < 20:
-                return [32] * 80            # Live still loading: blank screen, no lights yet
+                # Live still loading: low flames on the bottom row (dobemad, 13 Dec), no lights yet
+                self._mx_glyphs_wanted = self.SPLASH_FLAME_GLYPHS
+                self._mx_load_chars()
+                return self._mx_splash_embers(now)
             s['frame'] = 0
         elif getattr(self, '_mx_splash_tick', None) != self._mx_disp_tick:
             s['frame'] += 1                 # one frame per display tick, shared by both starts
@@ -3435,6 +3438,23 @@ class MPK249MX(ControlSurface):
                 self._mx_send_sysex(self._mx_led_message(bits))
         return cells
 
+    @classmethod
+    def _mx_splash_flames(cls, heights):
+        """80 cells from 20 heights in pixels (0-32), with the flame characters 8-14."""
+        cells = []
+        for r in range(4):
+            floor = (3 - r) * 8
+            for x in range(20):
+                level = max(0, min(8, heights[x] - floor))
+                cells.append(32 if level == 0 else cls.BLOCK if level == 8 else 8 + level - 1)
+        return cells
+
+    @classmethod
+    def _mx_splash_embers(cls, now):
+        """While Live loads: flames 1-6 pixels high on the bottom row, moving with the clock."""
+        return cls._mx_splash_flames([max(1, int(3.5 + 2 * math.sin(x * 0.7 + now * 3) +
+                                                 1.5 * math.sin(x * 1.9 - now * 2))) for x in range(20)])
+
     @staticmethod
     def _mx_led_message(bits):
         """SysEx 03: 88 LEDs, one bit each, 11 bytes sent as 22 nibbles (low nibble first)."""
@@ -3462,18 +3482,12 @@ class MPK249MX(ControlSurface):
         if t < 1.0:
             # flames: every column has its own height in pixels (0-32), rising in a smooth wave
             # (no random flicker: on the keyboard it looked like the animation was stuck)
-            cells = []
             heights = []
             for x in range(20):
-                base = 48.0 * t / 0.9 - 6
+                base = 3.5 + 44.0 * t / 0.9            # from the height of the loading flames
                 wave = 3 * math.sin(x * 0.7 + t * 6) + 2 * math.sin(x * 1.9 - t * 4)
-                heights.append(max(0, int(base + wave)))
-            for r in range(4):
-                floor = (3 - r) * 8
-                for x in range(20):
-                    level = max(0, min(8, heights[x] - floor))
-                    cells.append(sp if level == 0 else b if level == 8 else 8 + level - 1)
-            return cells, cls.SPLASH_FLAME_GLYPHS
+                heights.append(max(1, int(base + wave)))
+            return cls._mx_splash_flames(heights), cls.SPLASH_FLAME_GLYPHS
         glyphs = cls.SPLASH_LOGO_GLYPHS
         if t < 1.6:
             # the scanner: logo on its left, a bright bar, the fire still on its right
