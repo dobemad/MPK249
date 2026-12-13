@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.10'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.10.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -3645,7 +3645,8 @@ class MPK249MX(ControlSurface):
         return u'On' if flag else u'Off'
 
     # --- Chords rack put on the track by itself (dobemad, 6 Dec) ---
-    CHORDS_RACK = u'MPK249 Scala e Accordi'   # .adg in the User Library: Scale + Chord chains
+    CHORDS_RACK = u'MPK249 Scale and Chords'  # .adg in the User Library: Scale + Chord chains
+    CHORDS_RACK_OLD = u'MPK249 Scala e Accordi'  # its Italian name until 13 Dec: still found
 
     def _mx_chords_bank_active(self):
         body = getattr(self, '_mx_kbd_global', None)
@@ -3656,7 +3657,7 @@ class MPK249MX(ControlSurface):
 
     def _mx_has_chords(self, devices, depth=0):
         for device in devices:
-            if getattr(device, 'class_name', '') == 'MidiChord' or self.CHORDS_RACK in device.name or u'Accordi' in device.name:
+            if getattr(device, 'class_name', '') == 'MidiChord' or self.CHORDS_RACK in device.name or self.CHORDS_RACK_OLD in device.name:
                 return True
             if depth < 2 and getattr(device, 'can_have_chains', False):
                 for chain in device.chains:
@@ -3669,7 +3670,7 @@ class MPK249MX(ControlSurface):
         if item is not None:
             return item
         library = getattr(self.application().browser, 'user_library', None)
-        queue, seen = [library] if library is not None else [], 0
+        queue, seen, old = [library] if library is not None else [], 0, None
         while queue and seen < 4000:
             folder = queue.pop(0)
             seen += 1
@@ -3677,9 +3678,12 @@ class MPK249MX(ControlSurface):
                 if child.is_loadable and child.name.startswith(self.CHORDS_RACK):
                     self._mx_chords_item = child
                     return child
+                if child.is_loadable and old is None and child.name.startswith(self.CHORDS_RACK_OLD):
+                    old = child
                 if child.is_folder and child.name not in self.SKIP_FOLDERS:
                     queue.append(child)
-        return None
+        self._mx_chords_item = old
+        return old
 
     def _mx_chords_ensure(self):
         """Pad bank with the Chords role on a track with an instrument and no chord device:
