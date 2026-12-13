@@ -72,7 +72,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.11'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.12'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
 CUSTOM_CHARS = True      # True with firmware patch "sblocco06_manopola_caratteri": SysEx 02 with data loads
@@ -199,6 +199,10 @@ class MPK249MX(ControlSurface):
             self._mx_record_ticks = 0
             self._mx_metronome_was = None
 
+            self._mx_faders = volume_sliders        # faders A/B/C 1-8 (Faders: Mixer / Synth, dobemad 13 Dec)
+            if self.FADERS_FOOTSWITCH:
+                self._mx_footswitch = ButtonElement(True, MIDI_CC_TYPE, self.FADERS_FOOTSWITCH[0], self.FADERS_FOOTSWITCH[1], name='Faders_Footswitch')
+                self._mx_footswitch.add_value_listener(self._mx_on_footswitch)
             # --- ASSEGNAZIONE LAYER AL MIXER (Refactored with a loop) ---
             if TRACK_MAP:
                 # Faders A = volume, faders B = send A, faders C = send B of tracks 1-8.
@@ -1401,7 +1405,7 @@ class MPK249MX(ControlSurface):
         if cache is not None and cache[2] == stamp:
             self._mx_maps_cache = (now, cache[1], stamp)
             return cache[1]
-        maps = {}
+        maps, faders = {}, {}
         for n in names:
             try:
                 with open(os.path.join(folder, n), 'rb') as f:
@@ -1409,10 +1413,13 @@ class MPK249MX(ControlSurface):
                 pages = [pg for pg in data.get('pages', []) if pg.get('params')]
                 for dev in data.get('devices', []) or [os.path.splitext(n)[0]]:
                     maps[dev.lower()] = pages
+                    if data.get('faders'):
+                        faders[dev.lower()] = data['faders']
             except Exception as e:
                 self.log_message('MPK249MX map %s not read: %s' % (n, e))
         self.log_message('MPK249MX device maps: %s' % (u', '.join(sorted(maps)) or u'none'))
         self._mx_maps_cache = (now, maps, stamp)
+        self._mx_map_faders = faders
         return maps
 
     def _mx_device_map(self, device):
@@ -1503,7 +1510,80 @@ class MPK249MX(ControlSurface):
             pass
         return None
 
+    # --- Faders: Mixer / Synth (dobemad, 13 Dec): in Synth mode the 24 faders A/B/C drive the focused
+    # synth's "faders" of its map (maps/<synth>.json: "faders": [24 entries, A1-A8, B1-B8, C1-C8, null = none]);
+    # Mixer = volumes / send A / send B of tracks 1-8, as always. Menu > Faders, or the footswitch below.
+    # A fader takes the parameter over when it reaches its value (Live's Takeover Mode).
+    FADERS_FOOTSWITCH = None   # e.g. (0, 64): a footswitch sending CC 64 on channel 1 = held -> Mixer
+
+    def _mx_fader_params(self, device):
+        """The 24 parameters of the device's map for the faders, or None when it has none."""
+        if device is None or not TRACK_MAP:
+            return None
+        maps = self._mx_device_maps()
+        data = None
+        for name in (getattr(device, 'class_display_name', None), device.name):
+            if name and name.lower() in getattr(self, '_mx_map_faders', {}):
+                data = self._mx_map_faders[name.lower()]
+                break
+        if not data:
+            return None
+        by_name = {}
+        for p in device.parameters:
+            by_name.setdefault(p.name, p)
+        out = [by_name.get((e or {}).get('param') or (e or {}).get('name')) if e else None for e in data[:24]]
+        return out + [None] * (24 - len(out))
+
+    def _mx_faders_synth(self):
+        held = getattr(self, '_mx_footswitch_held', False)
+        return (self._mx_prefs().get('faders', u'mixer') == u'synth') != held
+
+    def _mx_apply_faders(self):
+        faders = getattr(self, '_mx_faders', None)
+        if not faders:
+            return
+        device = self._mx_focus_device() if hasattr(self, '_mx_focus_device') else None
+        params = self._mx_fader_params(device) if self._mx_faders_synth() else None
+        key = (tuple(id(p) if p is not None else 0 for p in params) if params else None)
+        if key == getattr(self, '_mx_faders_key', 'none'):
+            return
+        self._mx_faders_key = key
+        for i in range(8):
+            strip = self._mixer.channel_strip(i)
+            if params:
+                strip.set_volume_control(None)
+                strip.set_send_controls((None, None))
+            else:
+                for fader in (faders[i], faders[8 + i], faders[16 + i]):
+                    fader.release_parameter()
+                strip.set_volume_control(faders[i])
+                strip.set_send_controls((faders[8 + i], faders[16 + i]))
+        if params:
+            for fader, p in zip(faders, params):
+                fader.release_parameter()
+                if p is not None:
+                    fader.connect_to(p)
+        self.log_message('MPK249MX faders: %s' % ('synth (%s)' % device.name if params else 'mixer'))
+
+    def _mx_toggle_faders(self):
+        synth = self._mx_prefs().get('faders', u'mixer') != u'synth'
+        self._mx_set_pref('faders', u'synth' if synth else u'mixer')
+        device = self._mx_focus_device()
+        if synth and self._mx_fader_params(device) is None:
+            self._mx_disp_event = (u'Faders: Synth (none)', time.time())
+        else:
+            self._mx_disp_event = (u'Faders: %s' % (u'Synth' if synth else u'Mixer'), time.time())
+        self._mx_apply_faders()
+
+    def _mx_on_footswitch(self, value):
+        self._mx_footswitch_held = value >= 64
+        self._mx_apply_faders()
+
     def _mx_apply_knob_map(self):
+        try:
+            self._mx_apply_faders()
+        except Exception:
+            self.log_message('MPK249MX faders: %s' % traceback.format_exc())
         try:
             track = self.song().view.selected_track
             params = [self._mx_knob_resolve(track, e) for e in self._mx_knob_map_get(track)] if track is not None else [None] * 16
@@ -3174,6 +3254,8 @@ class MPK249MX(ControlSurface):
         track_name = track.name if track is not None else u''
         same = lambda a, b: self._mx_plain(a) == self._mx_plain(b)
         line1 = self._mx_lcd(track_name, 20)
+        if TRACK_MAP and self._mx_faders_synth():
+            line1 = self._mx_lcd(track_name, 15) + self._mx_lcd(u' FSyn', 5)   # faders on the synth
         param = getattr(self, '_mx_disp_param', None)
         event = getattr(self, '_mx_disp_event', None)
         if event is not None and now - event[1] < 2.5 and (param is None or event[1] >= param[3]):
@@ -3858,6 +3940,8 @@ class MPK249MX(ControlSurface):
         devices = [d for d in track.devices if not self._mx_is_ours(d)]
         if devices and TRACK_MAP:
             items.append((u'+Knobs A/B', 'sub', self._mx_menu_knobs))
+        if TRACK_MAP:
+            items.append((u'Faders: %s' % (u'Synth' if self._mx_faders_synth() else u'Mixer'), 'do', self._mx_toggle_faders))
         if devices:
             items.append((u'+Devices (%d)' % len(devices), 'sub', self._mx_menu_devices))
         items.append((u'Add effect', 'open', lambda: self._mx_add_open('audio_effects')))
