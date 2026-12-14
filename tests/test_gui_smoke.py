@@ -369,3 +369,17 @@ def test_drawing_labels_do_not_overlap(app, size):
         for tb, b in boxes[n + 1:]:
             overlap = a[0] < b[2] - 1 and b[0] < a[2] - 1 and a[1] < b[3] - 1 and b[1] < a[3] - 1
             assert not overlap, (size, ta, tb)
+
+
+@pytest.mark.parametrize("size", ["1200x800", "1418x760", "1900x1000"])
+def test_switch_labels_inside_the_red_strip(app, size):
+    app.geometry(size + "+0+0")
+    pump(app, 0.4)
+    kv = app.view
+    strip = next(i for i in kv.find_withtag("bg") if kv.type(i) == "rectangle"
+                 and kv.itemcget(i, "fill") == app.g.mpk2_vector.ACCENT)
+    _, top, _, bottom = kv.coords(strip)
+    for i in kv.find_withtag("bg"):
+        if kv.type(i) == "text" and kv.itemcget(i, "text") in {f"S{n}" for n in range(1, 9)}:
+            _, y = kv.coords(i)
+            assert abs(y - (top + bottom) / 2) <= 1, (size, kv.itemcget(i, "text"))

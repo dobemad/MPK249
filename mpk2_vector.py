@@ -170,7 +170,8 @@ def mixer_section(out, layout):
     for (_, ax, *_), (_, bx, *_ ) in zip(faders, faders[1:]):
         mid = (ax + bx) / 2 + faders[0][3] / 2
         out.append(("line", [mid, fy1 - 8, mid, fy2 + 4], "#4a1012", 1))
-    out.append(("rect", left, sy2 + 8, right, sy2 + 15, ACCENT, "", 0))
+    strip_top, strip_bottom = sy2 + 8, sy2 + 15
+    out.append(("rect", left, strip_top, right, strip_bottom, ACCENT, "", 0))
 
     for i, x, y, w, h in knobs:
         cx, cy, r = x + w / 2, y + h / 2, max(w, h) / 2 + 4
@@ -185,7 +186,8 @@ def mixer_section(out, layout):
         _text(out, cx, y + h + 8, f"F{i + 1}", 5.5)
     for i, x, y, w, h in switches:
         out.append(("round", x - 2, y - 2, x + w + 2, y + h + 2, 3, BUTTON_LIT, "#000000", 1))
-        _text(out, x + w / 2, y + h + 7.5, f"S{i + 1}", 5, "#ffffff", bold=True)
+        # S1..S8 are printed on the red strip: centred in its height, not on its top edge.
+        _text(out, x + w / 2, (strip_top + strip_bottom) / 2, f"S{i + 1}", 5, "#ffffff", bold=True)
 
 
 def shapes(layout):

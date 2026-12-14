@@ -70,3 +70,13 @@ def test_full_level_label_inside_the_bank_frame():
     g = layout.groups["pad_banks"]
     frame = next(s for s in shapes if s[0] == "round" and s[1] == g["x"] - 6)
     assert frame[2] < label[2] - label[4]      # frame top above the text, not across it
+
+
+def test_switch_labels_centred_on_the_red_strip():
+    shapes = v.shapes(Layout.load_default())
+    strip = next(s for s in shapes if s[0] == "rect" and s[5] == v.ACCENT)
+    labels = [s for s in shapes if s[0] == "text" and s[3] in {f"S{i}" for i in range(1, 9)}]
+    assert len(labels) == 8
+    for s in labels:
+        assert s[2] == (strip[2] + strip[4]) / 2 and s[6] == "center"
+        assert s[4] <= strip[4] - strip[2]          # the text is not taller than the strip
