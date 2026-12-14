@@ -14,7 +14,12 @@ Shapes are tuples:
   ("oval",  x1, y1, x2, y2, fill, outline, width)
   ("poly",  [x1, y1, x2, y2, ...], fill, outline, width)
   ("line",  [x1, y1, x2, y2, ...], colour, width)
-  ("text",  x, y, text, size, colour, anchor, bold)
+  ("text",  x, y, text, size, colour, anchor, bold, max_w)
+
+max_w is the room the text has, in picture pixels (None = no limit). The GUI
+makes the font smaller when a label is wider than that, because the width of
+the same text changes with the system font (Segoe UI on Windows, SF on Mac)
+and with the rounding of the font size to whole pixels at each window size.
 """
 
 BODY = "#161616"
@@ -48,12 +53,16 @@ def _bbox(boxes):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _button(out, cx, cy, label=None, lit=False, w=18, h=11, colour=None, label_above=True, size=5.5):
+def _text(out, x, y, text, size, colour=LABEL, anchor="center", bold=False, max_w=None):
+    out.append(("text", x, y, text, size, colour, anchor, bold, max_w))
+
+
+def _button(out, cx, cy, label=None, lit=False, w=18, h=11, colour=None, label_above=True, size=5.5, max_w=None):
     out.append(("round", cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, 2,
                 colour or (BUTTON_LIT if lit else BUTTON), "#000000", 1))
     if label:
         ly = cy - h / 2 - 5 if label_above else cy + h / 2 + 6
-        out.append(("text", cx, ly, label, size, LABEL, "center", False))
+        _text(out, cx, ly, label, size, max_w=max_w)
 
 
 def keybed(out):
@@ -77,18 +86,19 @@ def left_section(out, layout):
         out.append(("round", x + 1, 208, x + 23, 296, 9, "#2b2b2b", "#454545", 1))
         out.append(("line", [x + 3, 252, x + 21, 252], "#4c4c4c", 2))
     # Model name only, in a plain font: no maker's logo or lettering.
-    out.append(("text", 80, 328, "MPK249", 19, "#e6e6e6", "w", True))
+    _text(out, 80, 328, "MPK249", 19, "#e6e6e6", "w", True)
 
     # DAW control: a square pad behind the five buttons.
     bx1, by1, bx2, by2 = _bbox(layout.boxes("daw"))
     cx, cy = (bx1 + bx2) / 2, (by1 + by2) / 2
     r = max(bx2 - bx1, by2 - by1) / 2 + 5
     out.append(("round", cx - r, cy - r, cx + r, cy + r, 6, PANEL, PANEL_EDGE, 1))
-    out.append(("text", cx, cy - r - 6, "DAW CONTROL", 5.5, LABEL, "center", False))
+    _text(out, cx, cy - r - 6, "DAW CONTROL", 5.5, max_w=2 * r)
 
     for cx, cy, label in ((192, 268, "TAP TEMPO"), (228, 268, "NOTE REPEAT"),
                           (192, 302, "ARPEGGIATOR"), (228, 302, "LATCH")):
-        _button(out, cx, cy, label, lit=True, w=17, h=12)
+        # The two columns are only 36 px apart: each label gets 34 px of room.
+        _button(out, cx, cy, label, lit=True, w=17, h=12, max_w=34)
 
 
 def pad_section(out, layout):
@@ -99,11 +109,12 @@ def pad_section(out, layout):
     step = g.get("dy", 30) or 30
     for i, label in enumerate(("FULL LEVEL", "16 LEVEL")):
         y = g["y"] + g["h"] / 2 - (2 - i) * step
-        _button(out, cx, y, label, lit=True, w=g["w"], h=g["h"] * 0.7, size=5)
+        _button(out, cx, y, label, lit=True, w=g["w"], h=g["h"] * 0.7, size=5, max_w=g["w"] + 10)
     for i, (_, x, y, w, h) in enumerate(banks):
-        out.append(("text", x + w / 2, y - 5, "BANK " + "ABCD"[i], 5, LABEL, "center", False))
+        _text(out, x + w / 2, y - 5, "BANK " + "ABCD"[i], 5, max_w=w + 10)
     bx1, by1, bx2, by2 = _bbox(banks)
-    out.append(("round", bx1 - 6, by1 - 2 * step - 4, bx2 + 6, by2 + 6, 4, "", PANEL_EDGE, 1))
+    # The frame starts above the FULL LEVEL label, not across it.
+    out.append(("round", bx1 - 6, by1 - 2 * step - 13, bx2 + 6, by2 + 6, 4, "", PANEL_EDGE, 1))
 
     # Pads: a frame around the 4 x 4 grid, a dark well and the pad number under each box.
     pads = layout.boxes("pads")
@@ -119,7 +130,7 @@ def centre_section(out, layout):
     out.append(("round", x1 - 4, y1 - 4, x2 + 4, y2 + 4, 4, "#050505", "", 0))
     out.append(("rect", x1, y1, x2, y2, LCD, LCD_EDGE, 2))
     ex, ey, er = ENCODER
-    out.append(("text", ex, ey - er - 7, "PUSH TO ENTER", 5, LABEL, "center", False))
+    _text(out, ex, ey - er - 7, "PUSH TO ENTER", 5)
     out.append(("oval", ex - er, ey - er, ex + er, ey + er, "#1a1a1a", "#5a5a5a", 2))
     out.append(("oval", ex - er + 4, ey - er + 4, ex + er - 4, ey + er - 4, "#262626", "", 0))
     # Cursor buttons (left, up, down, right) under the encoder.
@@ -128,23 +139,23 @@ def centre_section(out, layout):
         out.append(("round", cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, 2, BUTTON, "#000000", 1))
 
     for i, label in enumerate(("PRESET", "EDIT", "GLOBAL", "PROG CHG", "PREVIEW", "LOOP")):
-        _button(out, 487 + i * 30.6, 244, label, lit=(i == 0), w=18, h=10)
+        _button(out, 487 + i * 30.6, 244, label, lit=(i == 0), w=18, h=10, max_w=29)
     for i, label in enumerate(("◀◀", "▶▶", "STOP", "PLAY")):
         _button(out, 490 + i * 37, 279, None, w=22, h=15, colour="#c9c9c9")
-        out.append(("text", 490 + i * 37, 266, label, 5.5, LABEL, "center", False))
+        _text(out, 490 + i * 37, 266, label, 5.5, max_w=35)
     _button(out, 638, 279, None, w=20, h=16, colour=ACCENT)
-    out.append(("text", 638, 266, "REC", 5.5, LABEL, "center", False))
+    _text(out, 638, 266, "REC", 5.5, max_w=35)
 
     # Octave buttons next to the control banks.
     g = layout.groups["control_banks"]
     cy = g["y"] + g["h"] / 2
     for i, label in enumerate(("DOWN", "UP")):
-        _button(out, 487 + i * 30, cy, label, lit=(i == 1), w=g["w"], h=g["h"] * 0.8)
-    out.append(("text", 502, cy + g["h"] / 2 + 6, "OCTAVE", 5, LABEL, "center", False))
+        _button(out, 487 + i * 30, cy, label, lit=(i == 1), w=g["w"], h=g["h"] * 0.8, max_w=28)
+    _text(out, 502, cy + g["h"] / 2 + 6, "OCTAVE", 5)
     for i, (_, x, y, w, h) in enumerate(layout.boxes("control_banks")):
-        out.append(("text", x + w / 2, y - 5, "ABC"[i], 5, LABEL, "center", False))
+        _text(out, x + w / 2, y - 5, "ABC"[i], 5)
     bx1, _, bx2, _ = _bbox(layout.boxes("control_banks"))
-    out.append(("text", (bx1 + bx2) / 2, cy + g["h"] / 2 + 6, "CONTROL BANK", 5, LABEL, "center", False))
+    _text(out, (bx1 + bx2) / 2, cy + g["h"] / 2 + 6, "CONTROL BANK", 5, max_w=bx2 - bx1 + 10)
 
 
 def mixer_section(out, layout):
@@ -159,22 +170,24 @@ def mixer_section(out, layout):
     for (_, ax, *_), (_, bx, *_ ) in zip(faders, faders[1:]):
         mid = (ax + bx) / 2 + faders[0][3] / 2
         out.append(("line", [mid, fy1 - 8, mid, fy2 + 4], "#4a1012", 1))
-    out.append(("rect", left, sy2 + 8, right, sy2 + 15, ACCENT, "", 0))
+    strip_top, strip_bottom = sy2 + 8, sy2 + 15
+    out.append(("rect", left, strip_top, right, strip_bottom, ACCENT, "", 0))
 
     for i, x, y, w, h in knobs:
         cx, cy, r = x + w / 2, y + h / 2, max(w, h) / 2 + 4
         out.append(("oval", cx - r, cy - r, cx + r, cy + r, "#0a0a0a", "#4d4d4d", 1))
-        out.append(("text", cx, cy + r + 6, f"K{i + 1}", 5.5, LABEL, "center", False))
+        _text(out, cx, cy + r + 6, f"K{i + 1}", 5.5)
     for i, x, y, w, h in faders:
         cx = x + w / 2
         out.append(("rect", cx - 1.5, y + 2, cx + 1.5, y + h - 2, SLOT, "#3a3a3a", 1))
         for t in range(9):                         # scale ticks
             ty = y + 4 + t * (h - 8) / 8
             out.append(("line", [x + w + 2, ty, x + w + 6, ty], "#555555", 1))
-        out.append(("text", cx, y + h + 8, f"F{i + 1}", 5.5, LABEL, "center", False))
+        _text(out, cx, y + h + 8, f"F{i + 1}", 5.5)
     for i, x, y, w, h in switches:
         out.append(("round", x - 2, y - 2, x + w + 2, y + h + 2, 3, BUTTON_LIT, "#000000", 1))
-        out.append(("text", x + w / 2, y + h + 7.5, f"S{i + 1}", 5, "#ffffff", "center", True))
+        # S1..S8 are printed on the red strip: centred in its height, not on its top edge.
+        _text(out, x + w / 2, (strip_top + strip_bottom) / 2, f"S{i + 1}", 5, "#ffffff", bold=True)
 
 
 def shapes(layout):

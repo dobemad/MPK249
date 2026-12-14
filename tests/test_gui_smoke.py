@@ -356,3 +356,30 @@ def test_send_autoselect_without_detour(app, active):
         assert [m[10] for m in selects] == [0, 29]                 # no answer: old way (via 1)
     assert app.driver.state["in"] == 0 and app.driver.state["out"] == 0
     assert not app.errors
+
+
+@pytest.mark.parametrize("size", ["900x600", "1200x800", "1418x760", "1600x900", "1900x1000"])
+def test_drawing_labels_do_not_overlap(app, size):
+    app.geometry(size + "+0+0")
+    pump(app, 0.4)
+    kv = app.view
+    texts = [i for i in kv.find_withtag("bg") if kv.type(i) == "text" and kv.itemcget(i, "text")]
+    boxes = [(kv.itemcget(i, "text"), kv.bbox(i)) for i in texts]
+    for n, (ta, a) in enumerate(boxes):
+        for tb, b in boxes[n + 1:]:
+            overlap = a[0] < b[2] - 1 and b[0] < a[2] - 1 and a[1] < b[3] - 1 and b[1] < a[3] - 1
+            assert not overlap, (size, ta, tb)
+
+
+@pytest.mark.parametrize("size", ["1200x800", "1418x760", "1900x1000"])
+def test_switch_labels_inside_the_red_strip(app, size):
+    app.geometry(size + "+0+0")
+    pump(app, 0.4)
+    kv = app.view
+    strip = next(i for i in kv.find_withtag("bg") if kv.type(i) == "rectangle"
+                 and kv.itemcget(i, "fill") == app.g.mpk2_vector.ACCENT)
+    _, top, _, bottom = kv.coords(strip)
+    for i in kv.find_withtag("bg"):
+        if kv.type(i) == "text" and kv.itemcget(i, "text") in {f"S{n}" for n in range(1, 9)}:
+            _, y = kv.coords(i)
+            assert abs(y - (top + bottom) / 2) <= 1, (size, kv.itemcget(i, "text"))

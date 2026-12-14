@@ -50,3 +50,33 @@ def test_rounded_points_stay_in_the_box():
     pts = v.rounded_points(10, 20, 30, 25, 8)
     xs, ys = pts[0::2], pts[1::2]
     assert min(xs) == 10 and max(xs) == 30 and min(ys) == 20 and max(ys) == 25
+
+
+def test_labels_between_close_buttons_have_a_width_limit():
+    # The GUI shrinks these labels to max_w, so they never run into each other
+    # with a wider system font (the Mac one) or at an unlucky window size.
+    texts = {s[3]: s for s in v.shapes(Layout.load_default()) if s[0] == "text"}
+    assert all(len(s) == 9 for s in texts.values())
+    for label in ("TAP TEMPO", "NOTE REPEAT", "ARPEGGIATOR", "LATCH", "PROG CHG", "PREVIEW", "FULL LEVEL"):
+        assert texts[label][8], label
+    tap, note = texts["TAP TEMPO"], texts["NOTE REPEAT"]
+    assert tap[8] / 2 + note[8] / 2 <= note[1] - tap[1]
+
+
+def test_full_level_label_inside_the_bank_frame():
+    layout = Layout.load_default()
+    shapes = v.shapes(layout)
+    label = next(s for s in shapes if s[0] == "text" and s[3] == "FULL LEVEL")
+    g = layout.groups["pad_banks"]
+    frame = next(s for s in shapes if s[0] == "round" and s[1] == g["x"] - 6)
+    assert frame[2] < label[2] - label[4]      # frame top above the text, not across it
+
+
+def test_switch_labels_centred_on_the_red_strip():
+    shapes = v.shapes(Layout.load_default())
+    strip = next(s for s in shapes if s[0] == "rect" and s[5] == v.ACCENT)
+    labels = [s for s in shapes if s[0] == "text" and s[3] in {f"S{i}" for i in range(1, 9)}]
+    assert len(labels) == 8
+    for s in labels:
+        assert s[2] == (strip[2] + strip[4]) / 2 and s[6] == "center"
+        assert s[4] <= strip[4] - strip[2]          # the text is not taller than the strip

@@ -1012,6 +1012,7 @@ class KeyboardView(tk.Canvas):
         self.display = display          # () -> (line1, line2) shown on the drawn display
         self.on_click, self.describe, self.on_status = on_click, describe, on_status
         self.font_family = tkfont.nametofont("TkDefaultFont").actual("family")
+        self._fonts = {}                # (pixel size, bold) -> tkfont.Font, to measure labels
         self.scale_factor, self.off_x, self.off_y = 1.0, 0.0, 0.0
         self._render_job = None
         self.items = {}                 # canvas item id -> (group, key)
@@ -1058,7 +1059,17 @@ class KeyboardView(tk.Canvas):
         s = self.scale_factor
         pts = lambda flat: [c for i in range(0, len(flat), 2) for c in self.to_screen(flat[i], flat[i + 1])]
         lw = lambda w: max(1, round(w * s)) if w else 0
-        for shape in mpk2_vector.shapes(self.layout):
+        shapes = mpk2_vector.shapes(self.layout)
+        # Labels on the same row (same y and size) that had to shrink share the
+        # smallest size, so a row of buttons does not get mixed text sizes.
+        row_size = {}
+        for shape in shapes:
+            if shape[0] == "text" and shape[8]:
+                _, x, y, text, size, colour, anchor, bold, max_w = shape
+                key = (round(y, 1), size, bold)
+                px = self._fit_px(text, size * s, bold, max_w * s)
+                row_size[key] = min(row_size.get(key, px), px)
+        for shape in shapes:
             kind = shape[0]
             if kind == "rect":
                 _, x1, y1, x2, y2, fill, outline, width = shape
@@ -1074,9 +1085,10 @@ class KeyboardView(tk.Canvas):
                 _, flat, colour, width = shape
                 self.create_line(pts(flat), fill=colour, width=lw(width), tags=("bg",))
             elif kind == "text":
-                _, x, y, text, size, colour, anchor, bold = shape
+                _, x, y, text, size, colour, anchor, bold, max_w = shape
                 if size * s < 4.5: continue               # too small to read: leave it out, do not overlap
-                font = (self.font_family, -max(5, round(size * s))) + (("bold",) if bold else ())
+                px = row_size.get((round(y, 1), size, bold), max(5, round(size * s)))
+                font = (self.font_family, -px) + (("bold",) if bold else ())
                 self.create_text(*self.to_screen(x, y), text=text, fill=colour, font=font, anchor=anchor, tags=("bg",))
         x1, y1, x2, y2 = mpk2_vector.DISPLAY
         for i in range(2):
@@ -1087,6 +1099,26 @@ class KeyboardView(tk.Canvas):
         if self.style != "vector" or not self.display: return
         for i, line in enumerate(self.display()):
             self.itemconfigure(f"lcd{i}", text=line)
+
+    def _fit_px(self, text, px, bold, max_w):
+        """Font size of about px pixels, made smaller until the text fits in max_w pixels.
+
+        The same label is wider with the Mac system font than with Segoe UI, and
+        the size is rounded to whole pixels, so at some window sizes neighbouring
+        labels ran into each other (TAP TEMPO / NOTE REPEAT). Measuring the text
+        keeps every label inside its room on every OS and at every size.
+        """
+        size = max(5, round(px))
+        while size > 4 and self._measure(text, size, bold) > max_w:   # 4 only in very small windows
+            size -= 1
+        return size
+
+    def _measure(self, text, size, bold):
+        key = (size, bold)
+        if key not in self._fonts:
+            self._fonts[key] = tkfont.Font(root=self, family=self.font_family, size=-size,
+                                           weight="bold" if bold else "normal")
+        return self._fonts[key].measure(text)
 
     def _font(self, px):
         return (self.font_family, -max(7, round(px * self.scale_factor)))   # negative = pixels, same on every OS
