@@ -30,13 +30,16 @@ except ImportError:  # the editor still works on files without MIDI
 from mpk2_rammap import live_messages, ram_to_dump, default_template, read_request, read_global_request, parse_read_answer, RAM_SIZE
 from mpk2_preset import (MPK2Preset, tail_is_blank, repair_tail, note_map, color_map, channel_map, key1_map_rev,
                          key2_map_rev, daw_names, note_map_rev, settings_for, setting_options, fields_for)
-from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS, port_model
+from mpk2_midi import (SysexAssembler, find_mpk_ports, is_preset_dump, select_preset_message, MODEL_IDS, port_model,
+                       mac_safe_rtmidi)
 from mpk2_device import (Exchange, GLOBAL_FIELDS, decode_globals, encode_global, firmware_is_old,
                          save_globals_message)
 from mpk2_layout import (Layout, fit, resource_path, user_config_dir, load_json, save_json,
                          SETTINGS_FILE)
 import mpk2_vector
 import mpk2_help
+
+rtmidi = mac_safe_rtmidi(rtmidi, sys.platform)   # macOS: CoreMIDI calls off the Tk main thread, see mpk2_midi.py
 
 APP_VERSION = "2.1.1"
 APP_TITLE = f"AKAI MPK249 Visual Preset Editor {APP_VERSION}"

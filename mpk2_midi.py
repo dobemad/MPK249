@@ -9,6 +9,8 @@ The MPK2 series only exchanges SysEx on its 4th USB port:
   Linux   : "MPK249:MPK249 MIDI 4 20:3" (ALSA)
 """
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 MODELS = ("MPK249", "MPK261", "MPK225")
 MODEL_IDS = {0x24: "MPK249", 0x25: "MPK261", 0x23: "MPK225"}
@@ -116,3 +118,72 @@ class SysexAssembler:
                 elif len(self.buffer) > self.max_len:
                     self.buffer = None
         return done
+
+
+# --- macOS: keep CoreMIDI's run loop off the Tk main thread --------------------
+# On macOS RtMidi spins the calling thread's CFRunLoop (CFRunLoopRunInMode) when it
+# counts ports, reads a port name or opens a port, i.e. in MidiIn()/MidiOut(),
+# get_ports(), open_port(). Done on the main thread, that lets AppKit update the
+# menu bar (menuNeedsUpdate: -> Tk -postcommand -> Python) while Python is still
+# inside the rtmidi call, and Python aborts ("PyEval_RestoreThread" fatal error).
+# Seen on macOS 26 at launch (dobemad, Dec 2026). The wrapper below runs those
+# calls on one worker thread with its own run loop; everything else is unchanged.
+_RUNLOOP_METHODS = frozenset({"get_ports", "get_port_count", "get_port_name", "open_port", "open_virtual_port"})
+
+
+class _OffMainThread:
+    def __init__(self):
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="coremidi")
+        self._worker = None
+
+    def run(self, fn, *args, **kwargs):
+        if threading.current_thread() is self._worker:
+            return fn(*args, **kwargs)
+        return self._pool.submit(self._call, fn, args, kwargs).result()
+
+    def _call(self, fn, args, kwargs):
+        self._worker = threading.current_thread()
+        return fn(*args, **kwargs)
+
+
+class _SafePort:
+    """A MidiIn/MidiOut whose run-loop calls happen on the worker thread."""
+
+    def __init__(self, port, runner):
+        self._port, self._runner = port, runner
+
+    def __getattr__(self, name):
+        attr = getattr(self._port, name)
+        if name in _RUNLOOP_METHODS and callable(attr):
+            return lambda *a, **k: self._runner.run(attr, *a, **k)
+        return attr
+
+    def __enter__(self):
+        self._port.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        return self._port.__exit__(*exc)
+
+
+class _SafeRtmidi:
+    """Stands in for the rtmidi module; only MidiIn and MidiOut are wrapped."""
+
+    def __init__(self, module):
+        self._module, self._runner = module, _OffMainThread()
+
+    def MidiIn(self, *a, **k):
+        return _SafePort(self._runner.run(self._module.MidiIn, *a, **k), self._runner)
+
+    def MidiOut(self, *a, **k):
+        return _SafePort(self._runner.run(self._module.MidiOut, *a, **k), self._runner)
+
+    def __getattr__(self, name):
+        return getattr(self._module, name)
+
+
+def mac_safe_rtmidi(module, platform):
+    """On macOS return a wrapper of the rtmidi module (see above); elsewhere the module itself."""
+    if module is None or platform != "darwin":
+        return module
+    return _SafeRtmidi(module)
