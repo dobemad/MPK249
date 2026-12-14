@@ -1,5 +1,7 @@
+import threading
+
 from conftest import make_dump
-from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, port4_score
+from mpk2_midi import SysexAssembler, find_mpk_ports, is_preset_dump, mac_safe_rtmidi, port4_score
 
 WINDOWS_IN = ["MPK249 0", "MIDIIN2 (MPK249) 1", "MIDIIN3 (MPK249) 2", "MIDIIN4 (MPK249) 3"]
 WINDOWS_OUT = ["Microsoft GS Wavetable Synth 0", "MPK249 1", "MIDIOUT2 (MPK249) 2", "MIDIOUT3 (MPK249) 3", "MIDIOUT4 (MPK249) 4"]
@@ -82,3 +84,45 @@ def test_select_preset_message():
     import pytest
     with pytest.raises(ValueError):
         select_preset_message(0)
+
+
+class _FakePort:
+    def __init__(self):
+        self.created_on = threading.current_thread()
+        self.calls = {}
+
+    def get_ports(self):
+        self.calls["get_ports"] = threading.current_thread()
+        return ["MPK249 Remote"]
+
+    def open_port(self, n):
+        self.calls["open_port"] = threading.current_thread()
+
+    def send_message(self, msg):
+        self.calls["send_message"] = threading.current_thread()
+
+
+class _FakeRtmidi:
+    __version__ = "fake"
+    MidiIn = MidiOut = _FakePort
+
+
+def test_mac_safe_rtmidi_only_wraps_on_mac():
+    fake = _FakeRtmidi()
+    assert mac_safe_rtmidi(fake, "win32") is fake
+    assert mac_safe_rtmidi(fake, "linux") is fake
+    assert mac_safe_rtmidi(None, "darwin") is None
+
+
+def test_mac_safe_rtmidi_moves_runloop_calls_off_the_calling_thread():
+    safe = mac_safe_rtmidi(_FakeRtmidi(), "darwin")
+    assert safe.__version__ == "fake"
+    me = threading.current_thread()
+    for port in (safe.MidiIn(), safe.MidiOut()):
+        assert port._port.created_on is not me
+        assert port.get_ports() == ["MPK249 Remote"]
+        port.open_port(0)
+        port.send_message([0xF0, 0xF7])
+        assert port._port.calls["get_ports"] is not me
+        assert port._port.calls["open_port"] is not me
+        assert port._port.calls["send_message"] is me   # no run loop involved: stays where it is
