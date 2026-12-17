@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.16.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.17'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -370,6 +370,10 @@ class MPK249MX(ControlSurface):
             self._mx_prefs_cache = prefs
         return prefs
 
+    def _mx_set_pad_style(self, value):
+        self._mx_set_pref('pad_colours', value)
+        self._mx_bank_colours = [None] * 4    # repaint the scale and chord banks
+
     def _mx_set_pref(self, key, value):
         prefs = self._mx_prefs()
         prefs[key] = value
@@ -516,12 +520,20 @@ class MPK249MX(ControlSurface):
             if role == self.ROLE_DRUMS:
                 colours = self._mx_drum_colours(track, rack)
             elif role == self.ROLE_SCALE:
-                colours = (tuple(self._mx_col('scale_root') if (i % n) == 0 else self._mx_col('scale_note') for i in range(16)),
-                           (self._mx_col('scale_hit'),) * 16)
+                tc = self._mx_track_pad_colours(track)
+                if tc:
+                    colours = (tuple(tc[1] if (i % n) == 0 else tc[0] for i in range(16)), (self._mx_col('scale_hit'),) * 16)
+                else:
+                    colours = (tuple(self._mx_col('scale_root') if (i % n) == 0 else self._mx_col('scale_note') for i in range(16)),
+                               (self._mx_col('scale_hit'),) * 16)
             elif role == self.ROLE_CHORDS:
-                colours = (tuple(self._mx_col('chord_root') if i % 8 in (0, 7) else
-                                 self._mx_col('chord_triad' if i < 8 else 'chord_seventh') for i in range(16)),
-                           (self._mx_col('chord_hit'),) * 16)
+                tc = self._mx_track_pad_colours(track)
+                if tc:
+                    colours = (tuple(tc[1] if i % 8 in (0, 7) else tc[0] for i in range(16)), (self._mx_col('chord_hit'),) * 16)
+                else:
+                    colours = (tuple(self._mx_col('chord_root') if i % 8 in (0, 7) else
+                                     self._mx_col('chord_triad' if i < 8 else 'chord_seventh') for i in range(16)),
+                               (self._mx_col('chord_hit'),) * 16)
             elif role == self.ROLE_CLIPS:
                 colours = self._mx_grid_colours(clip_index)
                 clip_index += 1
@@ -632,6 +644,28 @@ class MPK249MX(ControlSurface):
             except Exception:
                 pass
         return self._mx_pad_colour(clip.color)
+
+    TRACK_ROOT_CODE = 17 + 70           # palette entry for the root pad in the track's colour (after Live's 70)
+
+    def _mx_track_pad_colours(self, track):
+        """Display > Pads: Track colour (dobemad, 17 Dec): scale and chord banks take the selected track's
+        colour, the root pads the same colour brighter and whiter. (note code, root code), or None."""
+        if not PAD_PALETTE or track is None or self._mx_prefs().get('pad_colours', u'roles') != u'track':
+            return None
+        try:
+            index = track.color_index
+            if not 0 <= index < 70:
+                return None
+            table = self._mx_pad_table()
+            levels = tuple(table[index]) if index in table else self._mx_rgb_levels(track.color)
+        except Exception:
+            return None
+        code = self.PALETTE_FIRST + index
+        self._mx_palette[code] = levels
+        top = max(levels) or 1
+        self._mx_palette[self.TRACK_ROOT_CODE] = tuple(
+            min(LED_MAX, int(round(v * LED_MAX / float(top) * 0.7 + LED_MAX * 0.3))) for v in levels)
+        return code, self.TRACK_ROOT_CODE
 
     def _mx_pad_table(self):
         """Live colour index -> (r, g, b) levels tuned by eye with taratura_colori.py (pad_colours.json
@@ -4399,6 +4433,8 @@ class MPK249MX(ControlSurface):
             names = dict(views)
             styles = ((u'filled', u'Filled'), (u'line', u'Line'))
             maps = ((u'grid', u'4+4 one page'), (u'pages', u'4+4 two pages'))
+            pads = ((u'roles', u'By role'), (u'track', u'Track colour'))
+            pad_style = self._mx_prefs().get('pad_colours', u'roles')
             map_style = self._mx_prefs().get('map_style', u'grid')
             style = self._mx_prefs().get('curve_style', u'filled')
             return self._mx_frame(u'Display', [
@@ -4411,6 +4447,9 @@ class MPK249MX(ControlSurface):
                 (u'+Knob map: %s' % dict(maps).get(map_style, u'4+4 one page'), 'sub', lambda: self._mx_frame(
                     u'Knob map', [(label, 'pick', (lambda v=v: self._mx_set_pref('map_style', v))) for v, label in maps],
                     index=[v for v, l in maps].index(map_style) if map_style in dict(maps) else 0)),
+                (u'+Pads: %s' % dict(pads).get(pad_style, u'By role'), 'sub', lambda: self._mx_frame(
+                    u'Pad colours', [(label, 'pick', (lambda v=v: self._mx_set_pad_style(v))) for v, label in pads],
+                    index=[v for v, l in pads].index(pad_style) if pad_style in dict(pads) else 0)),
             ], rebuild=build)
         return build()
 
