@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.17'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.17.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -645,11 +645,13 @@ class MPK249MX(ControlSurface):
                 pass
         return self._mx_pad_colour(clip.color)
 
-    TRACK_ROOT_CODE = 17 + 70           # palette entry for the root pad in the track's colour (after Live's 70)
+    TRACK_NOTE_CODE = 17 + 70           # palette entry: the other scale pads, the track's colour dimmed
+    TRACK_NOTE_DIM = 0.4                # their brightness against the root (dobemad 17 Dec: accent too weak)
 
     def _mx_track_pad_colours(self, track):
         """Display > Pads: Track colour (dobemad, 17 Dec): scale and chord banks take the selected track's
-        colour, the root pads the same colour brighter and whiter. (note code, root code), or None."""
+        colour: the root pads exactly as tuned, the other pads the same colour dimmed, like Push.
+        (note code, root code), or None."""
         if not PAD_PALETTE or track is None or self._mx_prefs().get('pad_colours', u'roles') != u'track':
             return None
         try:
@@ -662,10 +664,10 @@ class MPK249MX(ControlSurface):
             return None
         code = self.PALETTE_FIRST + index
         self._mx_palette[code] = levels
-        top = max(levels) or 1
-        self._mx_palette[self.TRACK_ROOT_CODE] = tuple(
-            min(LED_MAX, int(round(v * LED_MAX / float(top) * 0.7 + LED_MAX * 0.3))) for v in levels)
-        return code, self.TRACK_ROOT_CODE
+        # dimmed in proportion; a channel that is on stays at least 1 so the hue holds
+        self._mx_palette[self.TRACK_NOTE_CODE] = tuple(
+            max(1, int(round(v * self.TRACK_NOTE_DIM))) if v else 0 for v in levels)
+        return self.TRACK_NOTE_CODE, code
 
     def _mx_pad_table(self):
         """Live colour index -> (r, g, b) levels tuned by eye with taratura_colori.py (pad_colours.json
