@@ -790,11 +790,11 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
         p.rootColour = juce::jlimit (0, 16, e->getIntAttribute ("rootColour", 1));
         p.scaleColour = juce::jlimit (0, 16, e->getIntAttribute ("scaleColour", 9));
         p.onColour = juce::jlimit (0, 16, e->getIntAttribute ("onColour", 16));
-        p.chordBank = juce::jlimit (-1, 3, e->getIntAttribute ("chordBank", -1));
+        p.chordBank = -1;   // chord pads left the plugin (17 Dec): in Live the script's Chords role plays them
         p.chordColour = juce::jlimit (0, 16, e->getIntAttribute ("chordColour", 10));
         setPadScale (p);
         scaleAfterLayout = e->getBoolAttribute ("afterLayout", false);
-        followLiveScale = e->getBoolAttribute ("followLive", false);
+        followLiveScale = false;   // left the plugin (17 Dec): it only worked without the script it needed
     }
     juce::Array<Layout> list;
     for (auto* e : xml->getChildWithTagNameIterator ("Layout"))

@@ -115,6 +115,7 @@ std::string optionLabel (const Field&, int value);   // the option's label, or t
 // in Live the MPK249MX script expects the LiveSuit controls.
 std::vector<std::string> changedControls (const Bytes& dump, const Bytes& reference);
 std::string noteName (int note);                     // 60 -> "C4"
+std::string octaveLabel (int note);                  // 48 -> "C3  (note 48, Live C2)": one way to name octaves in every tab
 extern const char* const kDawNames[5];               // Enter, Left, Right, Up, Down (dump order)
 
 // RAM writes for the keyboard's channel and octave (preset header, RAM 0x016-0x017).

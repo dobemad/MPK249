@@ -14,13 +14,11 @@ public:
 
 private:
     void store();
-    void timerCallback() override;   // shows Live's scale when it changes
+    void timerCallback() override;   // shows when the MPK249MX script plays the pads
     void refreshLive();
     MPKLayoutsProcessor& proc;
-    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, chordLabel, rootColLabel, scaleColLabel, onColLabel, keysNote, liveInfo;
-    juce::ComboBox root, scale, octave, bank, chords, rootCol, scaleCol, onCol;
-    juce::ToggleButton followLive { "Follow Live's scale (needs the MPK249MX script)" };
-    juce::String shownLive;
+    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, rootColLabel, scaleColLabel, onColLabel, keysNote, liveInfo;
+    juce::ComboBox root, scale, octave, bank, rootCol, scaleCol, onCol;
     bool shownBlocked = false;
     juce::ToggleButton colours { "Colour the pads (root / other notes)" }, afterLayout { "Add the scale to every layout sent" };
     juce::TextButton send { "Send scale to pads" }, drumPads { "Set bank A: chromatic drum pads" };
@@ -171,7 +169,7 @@ private:
                      remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },
                      editable { "Make editable" }, installScript { "Install Ableton script..." };
     juce::ToggleButton pcToggle { "Program Change selects layout" }, loadToggle { "Send the layout when the project opens" },
-                      paramToggle { "Ableton script link: knob you turn on the screen, clip colours on pad bank D" };
+                      paramToggle { "Link with the MPK249MX script (Live): tracks, pad roles and colours, knobs view" };
     juce::TextEditor labelEdit, displayEdit;
     juce::ListBox list { "Layouts", this };
     juce::StringArray portNames;

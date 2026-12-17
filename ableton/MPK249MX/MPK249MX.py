@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.17.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.17.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -1139,7 +1139,7 @@ class MPK249MX(ControlSurface):
     def _mx_send_display(self, name, value_text, value127):
         self._mx_disp_param = (name, value_text, value127, time.time())
         # One small UDP packet to the plugin: "MPK249PARAM\t<name>\t<value text>\t<0-127>".
-        self._mx_send_udp(u'MPK249PARAM\t%s\t%s\t%d' % (name, value_text, value127))
+        self._mx_send_screen(u'MPK249PARAM\t%s\t%s\t%d' % (name, value_text, value127))
 
     # --- Knobs view for the plugin (dobemad, 13 Dec): the 16 knobs A/B of the focused device, with the page
     # of its map, for the plugin's Knobs tab and its overlay. Sent only when something changes (at most
@@ -1204,6 +1204,13 @@ class MPK249MX(ControlSurface):
         device = self._mx_focus_device()
         if device is not None and self._mx_device_map(device):
             self._mx_map_set_page(device, page - 1)
+
+    def _mx_send_screen(self, text):
+        """Text for the plugin to write as the preset name (8 characters). With DISPLAY_FULL the script
+        draws the whole display itself: nothing is sent, so the port 4 bridge stays free for the
+        script's own display and LED messages (dobemad, 17 Dec)."""
+        if not DISPLAY_FULL:
+            self._mx_send_udp(text)
 
     def _mx_send_udp(self, text):
         # Nobody listening = nothing happens.
@@ -2448,7 +2455,7 @@ class MPK249MX(ControlSurface):
             self._mx_prehear_item = folder[index]
             self.show_message('MPK249MX: > %s   (switch 24 = load, 23 = cancel)' % name)
         self._mx_disp_browse = name
-        self._mx_send_udp(u'MPK249TEXT\t%s' % name)
+        self._mx_send_screen(u'MPK249TEXT\t%s' % name)
 
     def _mx_on_grid_page(self, value):
         steps = self._mx_knob_steps('grid page', value)
@@ -2665,7 +2672,7 @@ class MPK249MX(ControlSurface):
         self._mx_disp_event = (message, time.time())
         self.log_message('MPK249MX say: ' + message)
         self.show_message('MPK249MX: ' + message)
-        self._mx_send_udp(u'MPK249TEXT\t%s' % screen)
+        self._mx_send_screen(u'MPK249TEXT\t%s' % screen)
 
     def _mx_fixed_record(self):
         song = self.song()
@@ -4969,7 +4976,7 @@ class MPK249MX(ControlSurface):
         self._mx_disp_browse = None
         self.log_message('MPK249MX preset: ' + message)
         self.show_message('MPK249MX: ' + message)
-        self._mx_send_udp(u'MPK249TEXT\t%s' % screen)
+        self._mx_send_screen(u'MPK249TEXT\t%s' % screen)
 
     def disconnect(self):
         sock = getattr(self, '_mx_kbd_socket', None)

@@ -337,6 +337,13 @@ std::string noteName (int note)
     return std::string (kNoteNames[note % 12]) + std::to_string (note / 12 - 1);
 }
 
+std::string octaveLabel (int note)
+{
+    note = std::clamp (note, 0, 127);
+    return noteName (note) + "  (note " + std::to_string (note) + ", Live " + kNoteNames[note % 12]
+           + std::to_string (note / 12 - 2) + ")";
+}
+
 namespace
 {
 std::vector<Option> opts (std::initializer_list<const char*> labels)

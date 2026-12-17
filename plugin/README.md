@@ -26,7 +26,7 @@ colours and the name on the screen. No extra app and no virtual MIDI port needed
   plugins in the project only one sends (the master if there is one, else the first loaded); in Live
   with the MPK249MX script the script sends the selected track's layout instead.
 
-## Pad scales
+## Pad scales (DAWs other than Live)
 
 The **Pad scales** tab puts a scale on the pads: root, scale (major, minors, modes,
 pentatonics, blues, chromatic), lowest octave, one bank or all four (the scale goes on
@@ -36,21 +36,16 @@ A preview shows the 16 pads. **Send scale to pads** writes it into the active pr
 you change layout.
 
 Only the pads: the keyboard does not let a preset remap its keys. For the keys use your
-DAW's scale tool (in Live, the Scale MIDI effect). Note names follow the editor app:
-C4 = 60 (Ableton calls the same note C3).
+DAW's scale tool. Note names follow the editor app: C4 = 60 (Live and most DAWs call the
+same note C3); the octave lists show both. In Live with the MPK249MX script the script plays
+the pads (see the Pads tab below), so this tab does nothing there.
 
-### Live's scale and chord pads (with the MPK249MX script)
+### Chord pads in Live (Chords role of the MPK249MX script)
 
-**Follow Live's scale** (off by default; tick it, then choose the bank, e.g. B): the MPK249MX script sends Live's current scale (the
-Scale menu of Live 12 / 13, also changed with knobs C5 and C6) and root and scale come from
-there. Every layout sent carries the pads in that scale, and when the scale changes the script
-sends the selected track's layout again. Needs the plugin's link with the script (*Show the
-knob you turn on the keyboard screen* on).
-
-**Chord pads**: one bank (bank C in the track-centred map) plays chords of the scale. Pads 1-7
-send degrees I-VII as notes 96-107 (Live: C6-B6), pads 9-15 the same degrees as notes 108-119
-(Live: C7-B7); pads 8 and 16 repeat pads 1 and 9. A MIDI Effect Rack before the synth turns
-them into chords:
+A bank with the **Chords** role (Pads tab) plays chords of Live's scale (root and scale also
+with knobs K5C and K6C). Pads 1-7 send degrees I-VII as notes 96-107 (Live: C6-B6), pads 9-15
+the same degrees as notes 108-119 (Live: C7-B7); pads 8 and 16 repeat pads 1 and 9. A MIDI
+Effect Rack before the synth turns them into chords:
 
 | Chain | Key zone (Live names) | Devices |
 | --- | --- | --- |
@@ -64,7 +59,7 @@ every sound you make from it has keys in the scale and chords on the pads.
 ## In Ableton Live and in other DAWs
 
 Some parts work only in Ableton Live with the MPK249MX script: the Tracks and Colours tabs, the
-(Live) pad roles and the script link. In any other DAW the plugin hides them or switches them off,
+(Live) pad roles, the Knobs tab and the script link. In any other DAW the plugin hides them or switches them off,
 and the Layouts tab says so. Layouts, the preset editor, Pad scales (Scale written by the plugin)
 and the arpeggiator work everywhere.
 
@@ -180,23 +175,13 @@ Two versions come in the same download:
 The **Send now** parameter sends the current layout again when it goes from off to on:
 map it to a button if you want to restore the layout by hand.
 
-### Parameter display (experimental)
+### The keyboard's display and the pad colours in Live
 
-The MPK249MX script watches the parameter that each knob and fader controls. When you
-turn one, Live's status bar shows "device | parameter: value", and the script sends the
-same to the plugin (UDP on 127.0.0.1:47249, this computer only). The plugin writes it on
-the keyboard's screen in place of the preset name: 5 letters of the name and the value
-0-127, e.g. "Fltr1 64". After 1.5 s without changes it puts the layout's name back. One
-plugin anywhere in the set is enough; switch it off with "Ableton script link". Whether the screen updates at once after a RAM write is still to be
-checked: `tools/mpk249_display_test.py` tests it without Live.
-
-### Clip grid on pad bank D (experimental)
-
-With the LiveSuit template, pad bank D (pads 49-64, notes C4..D6 on USB A5) is a 4x4
-clip launcher: the pads fire the clips of 4 tracks x 4 scenes starting at the selected
-track and scene (top row = selected scene). The script sends the clip colours to the
-plugin, which writes them in the pads' RAM: empty slot off, clip in its colour (nearest of
-the 16 pad colours), playing clip blinking. Bank A stays the Drum Rack.
+The MPK249MX script draws the whole display itself (track, knob turned with its value,
+scale, preset) and writes the pad colours of every role (Drum Rack sounds, scale, chords,
+clips) straight into the keyboard through MPK249MX_Port4. The plugin only chooses the roles
+and colours (Pads and Colours tabs); *Link with the MPK249MX script* in the Layouts tab
+switches the whole link off.
 
 ## Other hosts
 

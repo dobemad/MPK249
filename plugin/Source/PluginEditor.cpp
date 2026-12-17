@@ -10,7 +10,7 @@ const juce::Colour bg (0xff1e1f22), panel (0xff2a2c31), accent (0xff3b82c4), liv
 const char* const kHelp = R"(MPK249 LAYOUTS - HELP
 
 WHAT IT DOES
-The plugin makes no sound. It keeps a list of keyboard layouts inside your project and puts one on the MPK249 when you ask: through the Layout parameter, the "Send now" parameter, the buttons here, or (in Ableton) by selecting the track that holds it. It talks to the keyboard on its 4th MIDI port (Windows MIDIOUT4, macOS "MPK249 Remote"): on Windows turn that port off in the DAW's MIDI settings so the plugin can open it.
+The plugin makes no sound. It keeps a list of keyboard layouts inside your project and puts one on the MPK249 when you ask: through the Layout parameter, the "Send now" parameter, the buttons here, or (in Ableton) by selecting the track that holds it. It talks to the keyboard on its 4th MIDI port (Windows MIDIOUT4, macOS "MPK249 Remote"): on Windows turn that port off in the DAW's MIDI settings so the plugin can open it. In Live the MPK249MX_Port4 control surface holds port 4 and the plugin sends through it.
 
 TABS
 Layouts - the list. Number N is the layout that goes on the keyboard when the Layout parameter is N.
@@ -22,26 +22,30 @@ Layouts - the list. Number N is the layout that goes on the keyboard when the La
   Send the layout when the project opens: the project brings its keyboard back.
   Program Change / CC (AU and Standalone only; the VST3 receives neither): select a layout from MIDI messages.
 Edit - the preset editor. Pick a layout, click a control on the drawing, change its fields below it. "Show what each control does in Live" writes on the drawing the job each knob, fader and switch has with the MPK249MX script (from the CC and channel it sends: give a control another one's CC and it takes over that job); with no layout the drawing shows LiveSuit (preset 25). A-D (pads) and A-C (knobs, faders, switches) change bank. Click the keys for the keyboard's own MIDI channel and octave: every live layout sends them too, so each track can play the keys on its own channel. With "Keyboard follows the edits" each change goes to the keyboard at once (only the changed byte, so it is instant). New layout: start from a template (Ableton + MPK249MX = your LiveSuit, or Generic, a plain MIDI CC layout) or copy the current one. Save as .syx: a file you can load in the editor app or send to a keyboard slot. Save preset: saves the layout on the keyboard as one of its 30 presets, for good (asks first; 25 is the LiveSuit the Ableton script needs). Stored presets can't be edited here: the plugin has no copy of them.
-Pad scales - root, scale or mode (major, minor, dorian, phrygian, lydian, mixolydian, locrian, pentatonics, blues, chromatic), lowest octave, bank and colours. "Add the scale to every layout sent" folds the scale into each live layout. The keys can't be remapped by a preset: for them use the DAW's scale tool (Live: Scale MIDI effect).
+Pad scales - for DAWs other than Live: root, scale or mode (major, minor, dorian, phrygian, lydian, mixolydian, locrian, pentatonics, blues, chromatic), lowest octave, bank and colours, written into the keyboard's pads. "Add the scale to every layout sent" folds the scale into each live layout. "Set bank A: chromatic drum pads" = notes 36-51, like a drum rack in any DAW. The keys can't be remapped by a preset: for them use the DAW's scale tool. In Live with the MPK249MX script the script plays the pads (Pads tab), so this tab does nothing there. Note names: C4 = 60 (Live and most DAWs call it C3); the octave lists show both.
+Arp - the keyboard's arpeggiator, written live into the active preset's RAM. Click the 16 steps (or drag over them) to switch them on or off; "Steps" sets the pattern length. Type, Division, Range, Gate and Swing are the keyboard's own settings. "Add the arpeggiator to every layout sent" puts these settings back after each layout. "Keyboard tempo follows the DAW" (not in Live, where the keyboard follows Live's MIDI clock) sets the keyboard's clock to Internal (Global setting, not saved) and writes the DAW's tempo whenever it changes: the arp then runs even with the transport stopped, at the right tempo but not locked to the bar.
+Pads - one role for each pad bank A-D. Any DAW: "Scale written by the plugin" (a root, scale and octave of its own for that bank) or "Preset notes" (the layout's own pads). Live only, played by the MPK249MX script: Drums (the selected track's Drum Rack, pads coloured by sound), Live's scale, Chords, Clips 4x4. The roles are written into MPK249MX_settings.txt in the script's folder, so they stay in sets without the plugin.
+Colours - Live only: the pad colours the script uses for each role. With Display > Pads: Track colour in the keyboard's menu, scale and chord banks take the selected track's colour instead.
+Tracks - Live only: switch Master on and choose a layout for each track of the set; selecting a track puts its layout on the keyboard. A track with its own MPK249 Layouts wins.
+Knobs - Live only: the knobs A and B of the device in focus, with the pages of its map (Remote Scripts/MPK249MX/maps), and an optional overlay above Live.
 
 PARAMETERS (seen by the DAW)
 Layout (0-128): N puts layout N on the keyboard when it changes; 0 does nothing. Automate it, draw it in a clip envelope, or map it to a control (Ctrl+M in Live).
 Send now: sends the current layout again when it goes from off to on. The MPK249MX script presses it when you select a track.
 
 ABLETON AND THE MPK249MX SCRIPT
-Install the MPK249MX folder in User Library/Remote Scripts, choose it as Control Surface with input and output "MPK249" (port 1). Leave port 4 off. Put one plugin on each track that needs its own layout: selecting the track puts that layout on the keyboard.
-Parameter display: when you turn a knob or move a fader, the script shows "device | parameter: value" in Live's status bar and sends it to the plugin, which writes it on the keyboard's screen in place of the preset name (5 letters + the value 0-127, e.g. "Fltr1 64") and puts the name back after 1.5 s. One plugin anywhere in the set is enough. Clip grid: pad bank D (pads 49-64) launches the clips of 4 tracks x 4 scenes starting at the selected track and scene, and its pads take the clip colours (empty slot = off, playing clip = blinking). Turn both off with "Ableton script link" in the Layouts tab.
-
-ARP
-Arp - the keyboard's arpeggiator, written live into the active preset's RAM. Click the 16 steps (or drag over them) to switch them on or off; "Steps" sets the pattern length. Type, Division, Range, Gate and Swing are the keyboard's own settings. "Add the arpeggiator to every layout sent" puts these settings back after each layout. "Keyboard tempo follows the DAW" sets the keyboard's clock to Internal (Global setting, not saved) and writes the DAW's tempo whenever it changes: the arp then runs even with the transport stopped, at the right tempo but not locked to the bar. Switch it off to go back to the External clock.
-The script listens to these CCs, so a layout that keeps them keeps the DAW controls working:
-  Transport: Play 118, Stop 117, Loop 114, Record 119, Back 116 (Arrangement), Forward 115 (Session) - channel 1
-  DAW buttons: Up 88 / Down 89 (scenes), Left 20 / Right 21 (tracks) - channel 1
-  Faders A-C: CC 12-19 on channels 1-3 = volume of tracks 1-24
-  Knobs A-C: CC 22-29 on channels 2-4, relative (Inc/Dec) = pan of tracks 1-24
-  Switches A-C: CC 32-39 on channels 2-4 = arm tracks 1-24
-  Knobs on channel 1, CC 22-29, relative = parameters of the selected device
-Everything else is free: use other CCs (or other channels) and map them with Ctrl+M to any parameter, e.g. a synth's filter.
+"Install Ableton script..." (Layouts tab) copies MPK249MX and MPK249MX_Port4 into User Library/Remote Scripts. In Live's MIDI settings: MPK249MX as Control Surface with input and output "MPK249" (port 1); MPK249MX_Port4 in another row with input and output on the MPK249's port 4, so Live holds port 4 and the plugin sends through it. Keep preset 25 (LiveSuit) on the keyboard. The script draws the keyboard's display itself (knob turned, track, scale, preset). "Link with the MPK249MX script" in the Layouts tab switches the whole link off.
+The script listens to these CCs (LiveSuit), so a layout that keeps them keeps the Live controls working:
+  Transport: Play 118, Stop 117, Loop 114, Record 119, Back 116, Forward 115 - channel 1
+  DAW buttons: Up 88 / Down 89 (scenes), Left 20 / Right 21 (tracks), Enter 90 - channel 1
+  Knobs A (channel 1, CC 22-29): the device in focus (a rack: macros 1-8; a device with a map: its pages)
+  Knobs B (channel 2, CC 22-29): macros 9-16 of the rack (other devices: parameters 9-16)
+  Knobs C (channel 3, CC 22-29): K1C pan, K2C send A, K3C send B, K4C groove, K5C root and K6C scale of Live's scale, K7C drum page / clip grid, K8C presets
+  Faders A / B / C (channels 1-3, CC 12-19): volume / send A / send B of tracks 1-8
+  Switches A (channel 2, CC 32-39): select track 1-8 (press again: arm); switches B (channel 3): mute tracks 1-8
+  Switches C (channel 4): S1C undo 32, S2C quantize 33, S3C duplicate 34, S4C metronome 35, S5C scale 36, S6C length 37, S7C / S8C preset -/+ 112 / 113
+  Pads A-D: notes 60-86 on channels 2-5; the script turns them into drums, scale, chords or clips (Pads tab)
+Edit > "Show what each control does in Live" uses the same list. Everything else is free: use other CCs (or other channels) and map them with Ctrl+M.
 
 OTHER DAWS
 Automate the Layout parameter (Bitwig, Reaper, Cubase, Studio One, Logic), or set it from each patch/rackspace (MainStage, Gig Performer).
@@ -64,29 +68,22 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
     setup (scaleLabel, "Scale:", scale);
     setup (octaveLabel, "Lowest octave:", octave);
     setup (bankLabel, "Pads:", bank);
-    setup (chordLabel, "Chord pads:", chords);
     setup (rootColLabel, "Root colour:", rootCol);
     setup (scaleColLabel, "Other notes:", scaleCol);
     setup (onColLabel, "When hit:", onCol);
     for (int i = 0; i < 12; ++i) root.addItem (mpk::kNoteNames[i], i + 1);
     for (size_t i = 0; i < mpk::scales().size(); ++i) scale.addItem (mpk::scales()[i].name, (int) i + 1);
-    for (int o = -1; o <= 8; ++o) octave.addItem ("C" + juce::String (o) + "  (note " + juce::String (12 * (o + 1)) + ")", o + 2);
+    for (int o = -1; o <= 8; ++o) octave.addItem (mpk::octaveLabel (12 * (o + 1)), o + 2);
     const char* banks[] = { "Bank A", "Bank B", "Bank C", "Bank D", "All banks (A to D, going up)" };
     for (int b = 0; b < 5; ++b) bank.addItem (banks[b], b + 1);
-    chords.addItem ("Off", 1);
-    for (int b = 0; b < 4; ++b) chords.addItem (juce::String ("Bank ") + (char) ('A' + b) + "  (1-7 triads, 9-15 sevenths)", b + 2);
     for (auto* box : { &rootCol, &scaleCol, &onCol })
         for (int c = 0; c < 17; ++c) box->addItem (mpk::kPadColours[c], c + 1);
     root.setSelectedId (ps.root + 1, juce::dontSendNotification);
     scale.setSelectedId (ps.scale + 1, juce::dontSendNotification);
     octave.setSelectedId (ps.octave + 2, juce::dontSendNotification);
     bank.setSelectedId (ps.bank + 1, juce::dontSendNotification);
-    chords.setSelectedId (ps.chordBank + 2, juce::dontSendNotification);
-    followLive.setToggleState (proc.followLiveScale.load(), juce::dontSendNotification);
-    followLive.onClick = [this] { proc.followLiveScale = followLive.getToggleState(); refreshLive(); repaint(); };
     liveInfo.setColour (juce::Label::textColourId, textDim);
     liveInfo.setFont (juce::FontOptions (12.5f));
-    addAndMakeVisible (followLive);
     addAndMakeVisible (liveInfo);
     rootCol.setSelectedId (ps.rootColour + 1, juce::dontSendNotification);
     scaleCol.setSelectedId (ps.scaleColour + 1, juce::dontSendNotification);
@@ -100,21 +97,18 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
     // without the MPK249MX script's pad translation. Then Send.
     drumPads.setTooltip ("Bank A, chromatic from note 36: pad 1 = note 36 ... pad 16 = note 51, like a Drum Rack. Press Send after.");
     drumPads.onClick = [this] {
-        followLive.setToggleState (false, juce::dontSendNotification);
-        proc.followLiveScale = false;
         root.setSelectedId (1, juce::dontSendNotification);
         for (size_t i = 0; i < mpk::scales().size(); ++i)
             if (juce::String (mpk::scales()[i].name) == "Chromatic") scale.setSelectedId ((int) i + 1, juce::dontSendNotification);
         octave.setSelectedId (2 + 2, juce::dontSendNotification);   // octave 2 = note 36
         bank.setSelectedId (1, juce::dontSendNotification);
-        chords.setSelectedId (1, juce::dontSendNotification);
         store();
         refreshLive();
     };
     send.setColour (juce::TextButton::buttonColourId, accent);
     keysNote.setText ("Only the pads: the keyboard does not let presets remap its keys. For the keys use your DAW's "
-                      "scale tool (in Live: the Scale MIDI effect with Use Current Scale). Chord pads need a rack in Live "
-                      "(see the plugin README). Written into the active preset's RAM: instant, not saved on the keyboard.",
+                      "scale tool (in Live: the Scale MIDI effect with Use Current Scale). Note names: C4 = 60 (Live and "
+                      "most DAWs call it C3). Written into the active preset's RAM: instant, not saved on the keyboard.",
                       juce::dontSendNotification);
     keysNote.setColour (juce::Label::textColourId, textDim);
     keysNote.setFont (juce::FontOptions (12.5f));
@@ -127,29 +121,17 @@ ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
 
 void ScalePanel::refreshLive()
 {
-    int r = 0;
-    std::vector<int> steps;
-    juce::String name;
-    const bool known = MPKLayoutsProcessor::getLiveScale (r, steps, name);
-    const bool follow = followLive.getToggleState();
-    root.setEnabled (! (follow && known));
-    scale.setEnabled (! (follow && known));
-    shownLive = known ? juce::String (mpk::kNoteNames[r]) + " " + name : juce::String();
     shownBlocked = proc.scaleBlockedOnBankA();
-    liveInfo.setText (shownBlocked ? juce::String ("In Live the MPK249MX script plays the pads: bank A Drum Rack, B scale, C chords (knobs C5 / C6).")
-                      : ! follow ? juce::String ("Root and scale chosen here.")
-                      : known ? "Live's scale: " + shownLive + " (change it in Live or with knobs C5 / C6)"
-                              : juce::String ("Waiting for Live's scale from the MPK249MX script..."),
+    liveInfo.setText (shownBlocked ? juce::String ("In Live the MPK249MX script plays the pads in Live's scale (knobs K5C / K6C) "
+                                                   "with the roles of the Pads tab: this tab is for the other DAWs.")
+                                   : juce::String ("Root and scale chosen here."),
                       juce::dontSendNotification);
+    send.setEnabled (! shownBlocked);
 }
 
 void ScalePanel::timerCallback()
 {
-    int r = 0;
-    std::vector<int> steps;
-    juce::String name;
-    const auto now = MPKLayoutsProcessor::getLiveScale (r, steps, name) ? juce::String (mpk::kNoteNames[r]) + " " + name : juce::String();
-    if (now != shownLive || proc.scaleBlockedOnBankA() != shownBlocked) { refreshLive(); repaint(); }
+    if (proc.scaleBlockedOnBankA() != shownBlocked) { refreshLive(); repaint(); }
 }
 
 void ScalePanel::store()
@@ -159,7 +141,7 @@ void ScalePanel::store()
     p.scale = scale.getSelectedId() - 1;
     p.octave = octave.getSelectedId() - 2;
     p.bank = bank.getSelectedId() - 1;
-    p.chordBank = chords.getSelectedId() - 2;
+    p.chordBank = -1;
     p.chordColour = proc.getPadScale().chordColour;
     p.colours = colours.getToggleState();
     p.rootColour = rootCol.getSelectedId() - 1;
@@ -229,8 +211,6 @@ void ScalePanel::resized()
     line (scaleLabel, scale);
     line (octaveLabel, octave);
     line (bankLabel, bank);
-    line (chordLabel, chords);
-    followLive.setBounds (r.removeFromTop (24));
     liveInfo.setBounds (r.removeFromTop (20));
     r.removeFromTop (4);
     colours.setBounds (r.removeFromTop (26));
@@ -298,6 +278,9 @@ ArpPanel::ArpPanel (MPKLayoutsProcessor& p) : proc (p), arp (p.getArp())
 void ArpPanel::timerCallback()
 {
     const int bpm = proc.hostBpm.load();
+    // In Live the keyboard follows Live's MIDI clock: the option is hidden there, unless it is on
+    // (then it stays, with the warning, so it can be switched off).
+    tempo.setVisible (! MPKLayoutsProcessor::liveFeatures() || proc.tempoFollowsHost.load());
     // The keyboard's clock is Internal while this is on: the DAW's MIDI clock (Clock External) is ignored.
     tempoInfo.setText (! proc.tempoFollowsHost.load() ? juce::String()
                        : MPKLayoutsProcessor::scriptActive() ? juce::String ("Warning: in Live the keyboard follows Live's MIDI clock (Clock External). Switch this off.")
@@ -942,7 +925,7 @@ PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p)
         bankLabel[b].setFont (juce::FontOptions (15.0f, juce::Font::bold));
         addAndMakeVisible (bankLabel[b]);
         for (int r = 0; r < mpk::kRoleCount; ++r) role[b].addItem (kRoleNames[r], r + 1);
-        for (int o = -1; o <= 7; ++o) octave[b].addItem ("C" + juce::String (o) + " (note " + juce::String (12 * (o + 2)) + ")", o + 2);
+        for (int o = -1; o <= 7; ++o) octave[b].addItem (mpk::octaveLabel (12 * (o + 2)), o + 2);
         for (int n = 0; n < 12; ++n) root[b].addItem (mpk::kNoteNames[n], n + 1);
         for (size_t s = 0; s < mpk::scales().size(); ++s) scale[b].addItem (mpk::scales()[s].name, (int) s + 1);
         for (auto* c : { &role[b], &octave[b], &root[b], &scale[b] })
@@ -961,7 +944,7 @@ PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p)
         refresh();
     };
     addAndMakeVisible (reset);
-    note.setText ("(Live) roles: the MPK249MX script plays the bank in Live, in Live's scale (knobs C5 / C6), and colours it: "
+    note.setText ("(Live) roles: the MPK249MX script plays the bank in Live, in Live's scale (knobs K5C / K6C), and colours it: "
                   "Drum Rack pads by sound (on a track without a Drum Rack: Live's scale), clips by clip colour. "
                   "Several Clips banks = the next 4 tracks each. Keep preset 25 (LiveSuit) on the keyboard.\n"
                   "Scale written by the plugin: its own root and scale, in any DAW, written into the keyboard with every layout. "
@@ -1072,7 +1055,9 @@ ColoursPanel::ColoursPanel (MPKLayoutsProcessor& p) : proc (p)
     addAndMakeVisible (reset);
     note.setText ("Pad colours of the (Live) roles of the Pads tab, used by the MPK249MX script in Ableton Live. "
                   "Drum Rack pads take the colour of their sound, read from the pad names. "
-                  "Pad hit = colour while the pad is held. Saved in the set; the script gets them within 2 s.",
+                  "Pad hit = colour while the pad is held. Saved in the set; the script gets them within 2 s. "
+                  "With Display > Pads: Track colour in the keyboard's menu the scale and chord banks take the selected "
+                  "track's colour instead of the scale and chord colours chosen here.",
                   juce::dontSendNotification);
     note.setColour (juce::Label::textColourId, textDim);
     note.setJustificationType (juce::Justification::topLeft);
