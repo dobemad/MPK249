@@ -111,11 +111,12 @@ them, with the pages of its map. **Edit map...** makes or changes that map:
 
 1. Select the synth in Live (its title bar), then press *Edit map...*: the script sends the list of its
    parameters (MPK249MX 0.18 or newer).
-2. Pick a page (or *Add page*, give it a name), click a knob K1A-K8A, double-click a parameter: it goes
-   on that knob and the next knob is selected.
-3. *Save map* writes `Remote Scripts/MPK249MX/maps/<synth>.json`. The script reads it within 5 s:
-   knobs A = the page, knobs B = the next one, the panel arrows change page. Other parts of an existing
-   map (e.g. its faders) are kept.
+2. Pick a page (or *Add page*, give it a name) and click a knob K1A-K8A. Then click a parameter in the
+   list, or simply **move it in the synth's window** (learn): it goes on that knob and the next knob is
+   selected. Parameters turned from the keyboard's own knobs are not learned.
+3. Every change is saved at once in `Remote Scripts/MPK249MX/maps/<synth>.json`, and the script puts it
+   on the knobs within a second: knobs A = the page, knobs B = the next one, the panel arrows change page.
+   Other parts of an existing map (e.g. its faders) are kept.
 
 **Keyboard presets**: numbers 1-30 (e.g. `1, 7`). Choosing one of them on the keyboard selects that
 synth in Live, so the knobs get its pages at once. A preset that is in no map's list is matched by its

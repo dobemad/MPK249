@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.18'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.18.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -1157,6 +1157,11 @@ class MPK249MX(ControlSurface):
         if now - getattr(self, '_mx_knobs_time', 0) < self.KNOBS_EVERY:
             return
         self._mx_knobs_time = now
+        self._mx_learn_tick()
+        if getattr(self, '_mx_maps_changed', False):
+            # 17 Dec: a saved map reached the knobs only after selecting another device
+            self._mx_maps_changed = False
+            self._mx_apply_knob_map()
         device = self._mx_focus_device()
         name = device.name if device is not None else u''
         pages = self._mx_device_map(device) if device is not None else None
@@ -1540,7 +1545,7 @@ class MPK249MX(ControlSurface):
     # File: {"devices": ["Sylenth1"], "pages": [{"name": "Filter A", "params": [{"name": "Cutoff",
     #        "param": "<Live parameter name>", "id": <NKS id>}, ... up to 8, null = empty knob]}]}
     MAPS_DIR = u'maps'
-    MAPS_CHECK = 5.0                            # seconds between two looks at the folder
+    MAPS_CHECK = 1.0                            # seconds between two looks at the folder (the plugin's editor saves often)
 
     def _mx_device_maps(self):
         now = time.time()
@@ -1574,6 +1579,8 @@ class MPK249MX(ControlSurface):
             except Exception as e:
                 self.log_message('MPK249MX map %s not read: %s' % (n, e))
         self.log_message('MPK249MX device maps: %s' % (u', '.join(sorted(maps)) or u'none'))
+        if cache is not None:
+            self._mx_maps_changed = True        # a map was saved (e.g. by the plugin's editor): knobs again
         self._mx_maps_cache = (now, maps, stamp)
         self._mx_map_faders = faders
         self._mx_map_presets = presets
@@ -1632,6 +1639,28 @@ class MPK249MX(ControlSurface):
                     self._mx_kbd_event('Map %s' % device.name)
                     return
         self.log_message('MPK249MX preset %d %s: map %s, but no such device in the set' % (number, name, dev))
+
+    # --- Learn for the plugin's map editor (dobemad, 17 Dec): while the editor is open the plugin sends
+    # "MPK249LEARN\t1" every 2 s; the script then reports the parameter of the focused device that you
+    # move with the mouse: "MPK249TOUCHED\t<device>\t<parameter name>".
+    def _mx_learn_tick(self):
+        if time.time() > getattr(self, '_mx_learn_until', 0.0):
+            return
+        device = self._mx_focus_device()
+        if device is None:
+            return
+        params = list(device.parameters)[1:]
+        values = [p.value for p in params]
+        seen = getattr(self, '_mx_learn_seen', None)
+        self._mx_learn_seen = (device, values)
+        if seen is None or seen[0] != device or len(seen[1]) != len(values):
+            return
+        key = lambda q: getattr(q, '_live_ptr', id(q))
+        on_knobs = set(key(t) for t in (self._mx_knob_target(slot) for slot in range(16)) if t is not None)
+        for p, old, new in zip(params, seen[1], values):
+            if old != new and key(p) not in on_knobs:   # turned on the keyboard: not learned
+                self._mx_send_udp(u'MPK249TOUCHED\t%s\t%s' % (device.name.replace(u'\t', u' '), p.name.replace(u'\t', u' ')))
+                return
 
     # --- Parameter list for the plugin's map editor (dobemad, 17 Dec): the plugin asks with
     # "MPK249PARAMLIST" on UDP 47251; the answer goes in chunks of 40 names:
@@ -4077,6 +4106,10 @@ class MPK249MX(ControlSurface):
             except Exception:
                 break
             text = data.decode('ascii', 'replace')
+            if text.startswith('MPK249LEARN'):
+                self._mx_learn_until = time.time() + 5.0 if text.strip().endswith('1') else 0.0   # map editor open
+                self._mx_learn_seen = None
+                continue
             if text.startswith('MPK249PARAMLIST'):
                 self._mx_send_param_list()              # the plugin's map editor
                 continue

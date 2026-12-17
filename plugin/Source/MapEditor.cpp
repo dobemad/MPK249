@@ -54,6 +54,38 @@ bool get (juce::String& device, juce::String& className, juce::StringArray& list
     return true;
 }
 
+namespace
+{
+    int touchedCount = 0;
+    juce::String touchedDevice, touchedName;
+}
+
+void storeTouched (const juce::String& packet)
+{
+    juce::StringArray parts;
+    parts.addTokens (packet, "\t", {});
+    if (parts.size() < 3 || parts[0] != "MPK249TOUCHED") return;
+    std::lock_guard<std::mutex> g (lock);
+    touchedDevice = parts[1];
+    touchedName = parts[2];
+    ++touchedCount;
+}
+
+int touched (juce::String& device, juce::String& name)
+{
+    std::lock_guard<std::mutex> g (lock);
+    device = touchedDevice;
+    name = touchedName;
+    return touchedCount;
+}
+
+void learn (bool on)
+{
+    juce::DatagramSocket socket (false);
+    const juce::String text = juce::String ("MPK249LEARN\t") + (on ? "1" : "0");
+    socket.write ("127.0.0.1", 47251, text.toRawUTF8(), (int) text.getNumBytesAsUTF8());
+}
+
 void request()
 {
     {
@@ -79,22 +111,10 @@ struct MapEditor::ParamList : public juce::ListBoxModel
         g.setFont (juce::FontOptions (13.0f));
         g.drawText (owner.shownParams[row], 6, 0, w - 8, h, juce::Justification::centredLeft);
     }
-    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override
     {
-        // Double-click: onto the selected knob, then the next knob is selected.
-        if (! juce::isPositiveAndBelow (row, owner.shownParams.size())) return;
-        auto& pg = owner.page (owner.currentPage);
-        if (pg.isVoid()) return;
-        auto* list = pg["params"].getArray();
-        if (list == nullptr) return;
-        while (list->size() < kSlots) list->add (juce::var());
-        auto* entry = new juce::DynamicObject();
-        entry->setProperty ("name", owner.shownParams[row]);
-        entry->setProperty ("param", owner.shownParams[row]);
-        list->set (owner.selectedSlot, juce::var (entry));
-        owner.selectedSlot = (owner.selectedSlot + 1) % kSlots;
-        owner.dirty = true;
-        owner.refreshSlots();
+        // One click: onto the selected knob, then the next knob is selected.
+        if (juce::isPositiveAndBelow (row, owner.shownParams.size())) owner.assign (owner.shownParams[row]);
     }
     MapEditor& owner;
 };
@@ -149,17 +169,18 @@ MapEditor::MapEditor() : paramModel (std::make_unique<ParamList> (*this)), pageM
     pageNameLabel.setText ("Page name:", juce::dontSendNotification);
     presetsLabel.setText ("Keyboard presets:", juce::dontSendNotification);
     slotsHead.setText ("Knobs of this page (knobs A; knobs B show the next page)", juce::dontSendNotification);
-    help.setText ("Pick a page, click a knob, then double-click a parameter (the next knob is selected after it). "
+    help.setText ("Pick a page and click a knob, then click a parameter in the list or move it in the plugin's window: "
+                  "it goes on that knob and the next knob is selected. Every change is saved at once. "
                   "Keyboard presets: numbers 1-30, e.g. \"1, 7\": choosing one on the keyboard selects this synth in Live. "
                   "Without them a preset whose name matches the synth (e.g. SYLENTH1) does the same.",
                   juce::dontSendNotification);
     presets.setTextToShowWhenEmpty ("e.g. 1, 7", dimColour);
     presets.setInputRestrictions (40, "0123456789, ");
-    presets.onTextChange = [this] { dirty = true; };
+    presets.onTextChange = [this] { changed(); };
     pageName.onTextChange = [this]
     {
         auto& pg = page (currentPage);
-        if (auto* o = pg.getDynamicObject()) { o->setProperty ("name", pageName.getText()); dirty = true; pages.repaintRow (currentPage); }
+        if (auto* o = pg.getDynamicObject()) { o->setProperty ("name", pageName.getText()); changed(); pages.repaintRow (currentPage); }
     };
     search.onTextChange = [this] { filterParams(); };
 
@@ -179,7 +200,7 @@ MapEditor::MapEditor() : paramModel (std::make_unique<ParamList> (*this)), pageM
         if (auto* list = page (currentPage)["params"].getArray(); list != nullptr && selectedSlot < list->size())
         {
             list->set (selectedSlot, juce::var());
-            dirty = true;
+            changed();
             refreshSlots();
         }
     };
@@ -193,7 +214,7 @@ MapEditor::MapEditor() : paramModel (std::make_unique<ParamList> (*this)), pageM
         for (int i = 0; i < kSlots; ++i) empty.add (juce::var());
         pg->setProperty ("params", empty);
         pagesArray->insert (currentPage + 1, juce::var (pg));
-        dirty = true;
+        changed();
         refreshPages();
         pages.selectRow (juce::jmin (currentPage + 1, pagesArray->size() - 1));
     };
@@ -202,7 +223,7 @@ MapEditor::MapEditor() : paramModel (std::make_unique<ParamList> (*this)), pageM
         auto* pagesArray = map["pages"].getArray();
         if (pagesArray == nullptr || pagesArray->size() <= 1) return;
         pagesArray->remove (currentPage);
-        dirty = true;
+        changed();
         refreshPages();
         pages.selectRow (juce::jmin (currentPage, pagesArray->size() - 1));
     };
@@ -213,7 +234,7 @@ MapEditor::MapEditor() : paramModel (std::make_unique<ParamList> (*this)), pageM
         const int to = currentPage + delta;
         if (! juce::isPositiveAndBelow (to, pagesArray->size())) return;
         pagesArray->swap (currentPage, to);
-        dirty = true;
+        changed();
         refreshPages();
         pages.selectRow (to);
     };
@@ -222,11 +243,12 @@ MapEditor::MapEditor() : paramModel (std::make_unique<ParamList> (*this)), pageM
     reload.onClick = [this] { start(); };
     saveButton.onClick = [this] { save(); };
     saveButton.setColour (juce::TextButton::buttonColourId, accentColour.darker (0.6f));
-    close.onClick = [this] { if (onClose) onClose(); };
+    close.onClick = [this] { stopTimer(); MapParams::learn (false); if (onClose) onClose(); };
+    saveButton.setVisible (false);                       // every change is saved at once
 
     for (auto* c : std::initializer_list<juce::Component*> { &title, &status, &searchLabel, &pageNameLabel, &presetsLabel, &slotsHead,
                                                              &help, &search, &pageName, &presets, &params, &pages, &reload,
-                                                             &saveButton, &close, &addPage, &removePage, &pageUp, &pageDown, &clearSlot })
+                                                             &close, &addPage, &removePage, &pageUp, &pageDown, &clearSlot })
         addAndMakeVisible (c);
 }
 
@@ -256,18 +278,58 @@ void MapEditor::start()
     title.setText ("Map editor", juce::dontSendNotification);
     status.setText ("Asking the MPK249MX script for the device in focus...", juce::dontSendNotification);
     MapParams::request();
+    juce::String d, n;
+    shownTouched = MapParams::touched (d, n);           // only parameters moved from now on
+    lastLearn = 0.0;
     startTimer (100);
+}
+
+void MapEditor::assign (const juce::String& parameter)
+{
+    auto& pg = page (currentPage);
+    auto* list = pg["params"].getArray();
+    if (list == nullptr) return;
+    while (list->size() < kSlots) list->add (juce::var());
+    auto* entry = new juce::DynamicObject();
+    entry->setProperty ("name", parameter);
+    entry->setProperty ("param", parameter);
+    list->set (selectedSlot, juce::var (entry));
+    const int slot = selectedSlot;
+    selectedSlot = (selectedSlot + 1) % kSlots;
+    changed();
+    refreshSlots();
+    status.setText (parameter + " on K" + juce::String (slot + 1) + "A (saved). Now K" + juce::String (selectedSlot + 1)
+                    + "A: click a parameter or move one in the plugin's window.", juce::dontSendNotification);
+}
+
+void MapEditor::changed()
+{
+    dirty = true;
+    save();
 }
 
 void MapEditor::timerCallback()
 {
-    if (! waiting) { stopTimer(); return; }
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (! waiting)
+    {
+        if (! isShowing()) return;                       // another tab: no learning
+        // Learn: keep the script reporting the parameter moved with the mouse, and take it.
+        if (now - lastLearn > 2000.0) { lastLearn = now; MapParams::learn (true); }
+        juce::String d, name;
+        const int n = MapParams::touched (d, name);
+        if (n != shownTouched)
+        {
+            shownTouched = n;
+            if (map.isObject() && name.isNotEmpty() && d == device) assign (name);
+        }
+        return;
+    }
     juce::String d, c;
     juce::StringArray names;
     if (MapParams::get (d, c, names))
     {
         waiting = false;
-        stopTimer();
         device = d;
         className = c;
         allParams = names;
@@ -277,8 +339,7 @@ void MapEditor::timerCallback()
     if (juce::Time::getMillisecondCounterHiRes() - askedAt > 3000.0)
     {
         waiting = false;
-        stopTimer();
-        status.setText ("No answer from the MPK249MX script (version 0.18 or newer, in Live, with MPK249MX_Port4).",
+        status.setText ("No answer from the MPK249MX script (version 0.18.2 or newer, in Live, with MPK249MX_Port4).",
                         juce::dontSendNotification);
     }
 }
@@ -366,7 +427,6 @@ bool MapEditor::save()
         return false;
     }
     dirty = false;
-    status.setText ("Saved " + file.getFullPathName() + ": the script uses it within 5 s.", juce::dontSendNotification);
     return true;
 }
 
