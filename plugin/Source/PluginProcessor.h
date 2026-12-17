@@ -94,6 +94,7 @@ public:
     mpk::PadScale getPadScale() const;
     void setPadScale (const mpk::PadScale&);
     void sendPadScale();                                 // put the scale on the pads now
+    void sendPluginBanks();                              // the "Scale written by the plugin" banks, now
     std::atomic<bool> scaleAfterLayout { false };        // add the scale to every layout sent
     static juce::String describe (const mpk::PadScale&);
     // Live's current scale, sent by the MPK249MX script ("MPK249SCALE" packets). Shared by every

@@ -4,27 +4,6 @@
 #include "PresetEditor.h"
 #include "KnobsView.h"
 
-// Pad scales: tonic, scale, octave, bank and colours, with a preview of the 4x4 pads.
-class ScalePanel : public juce::Component, private juce::Timer
-{
-public:
-    explicit ScalePanel (MPKLayoutsProcessor&);
-    void paint (juce::Graphics&) override;
-    void resized() override;
-
-private:
-    void store();
-    void timerCallback() override;   // shows when the MPK249MX script plays the pads
-    void refreshLive();
-    MPKLayoutsProcessor& proc;
-    juce::Label rootLabel, scaleLabel, octaveLabel, bankLabel, rootColLabel, scaleColLabel, onColLabel, keysNote, liveInfo;
-    juce::ComboBox root, scale, octave, bank, rootCol, scaleCol, onCol;
-    bool shownBlocked = false;
-    juce::ToggleButton colours { "Colour the pads (root / other notes)" }, afterLayout { "Add the scale to every layout sent" };
-    juce::TextButton send { "Send scale to pads" }, drumPads { "Set bank A: chromatic drum pads" };
-    juce::Rectangle<int> preview;
-};
-
 // Arpeggiator: a 16-step grid (click to switch a step on or off), type, division, range,
 // gate, swing. Every change goes straight into the keyboard's RAM.
 class ArpPanel : public juce::Component, private juce::Timer
@@ -54,25 +33,6 @@ private:
     juce::TextButton send { "Send to keyboard" };
 };
 
-// Pads: the role of each pad bank (A-D). In Live the MPK249MX script plays Drums, Scale, Chords and
-// Clips; Plugin writes a scale of its own into the bank (any DAW); Preset leaves the layout's notes.
-class PadsPanel : public juce::Component, private juce::Timer
-{
-public:
-    explicit PadsPanel (MPKLayoutsProcessor&);
-    void resized() override;
-    void refresh();
-
-private:
-    void timerCallback() override;
-    void store();
-    MPKLayoutsProcessor& proc;
-    juce::Label header[5], bankLabel[4], note, liveInfo;
-    juce::ComboBox role[4], octave[4], root[4], scale[4];
-    juce::TextButton reset { "Default: A drums, B scale, C chords, D clips" };
-    bool shownLive = false;
-};
-
 // Colours: the pad colours the MPK249MX script uses in Live (drum sounds, scale, chords, clips).
 class ColoursPanel : public juce::Component
 {
@@ -89,6 +49,37 @@ private:
     juce::OwnedArray<juce::ComboBox> boxes;
     juce::Label note;
     juce::TextButton reset { "Default colours" };
+};
+
+// Pads: the role of each pad bank (A-D). In Live the MPK249MX script plays Drums, Scale, Chords and
+// Clips; Plugin writes a scale of its own into the bank (any DAW); Preset leaves the layout's notes.
+class PadsPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit PadsPanel (MPKLayoutsProcessor&);
+    void resized() override;
+    void refresh();
+
+private:
+    void timerCallback() override;
+    void store();
+    MPKLayoutsProcessor& proc;
+    juce::Label header[5], bankLabel[4], note, liveInfo;
+    juce::ComboBox role[4], octave[4], root[4], scale[4];
+    juce::TextButton reset { "Default: A drums, B scale, C chords, D clips" },
+                     drumBank { "Bank A: chromatic drum pads (any DAW)" },
+                     sendBanks { "Send to keyboard" };
+    // Colours of the "Scale written by the plugin" banks (any DAW)
+    juce::Label pluginHead, rootColLabel, scaleColLabel, onColLabel, liveHead;
+    juce::ComboBox rootCol, scaleCol, onCol;
+    juce::ToggleButton colourPads { "Colour the pads" };
+    // Colours of the (Live) roles, used by the MPK249MX script
+    ColoursPanel colours;
+    bool shownLive = false;
+    int shownLiveFeatures = -1;
+    void storeColours();
+public:
+    int preferredHeight() const;
 };
 
 // Tracks: this plugin as master. Live's selected track (from the MPK249MX script) gets the
@@ -148,12 +139,11 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 
     void showTab (int);
-    juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, scalesTab { "Pad scales" }, arpTab { "Arp" }, helpTab { "Help" },
-                     tracksTab { "Tracks" }, padsTab { "Pads" }, coloursTab { "Colours" }, knobsTab { "Knobs" };
-    ScalePanel scalePanel;
+    juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, arpTab { "Arp" }, helpTab { "Help" },
+                     tracksTab { "Tracks" }, padsTab { "Pads" }, knobsTab { "Knobs" };
     TracksPanel tracksPanel;
     PadsPanel padsPanel;
-    ColoursPanel coloursPanel;
+    juce::Viewport padsView;
     KnobsPanel knobsPanel;
     ArpPanel arpPanel;
     PresetEditorPanel editPanel;

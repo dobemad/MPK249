@@ -22,10 +22,8 @@ Layouts - the list. Number N is the layout that goes on the keyboard when the La
   Send the layout when the project opens: the project brings its keyboard back.
   Program Change / CC (AU and Standalone only; the VST3 receives neither): select a layout from MIDI messages.
 Edit - the preset editor. Pick a layout, click a control on the drawing, change its fields below it. "Show what each control does in Live" writes on the drawing the job each knob, fader and switch has with the MPK249MX script (from the CC and channel it sends: give a control another one's CC and it takes over that job); with no layout the drawing shows LiveSuit (preset 25). A-D (pads) and A-C (knobs, faders, switches) change bank. Click the keys for the keyboard's own MIDI channel and octave: every live layout sends them too, so each track can play the keys on its own channel. With "Keyboard follows the edits" each change goes to the keyboard at once (only the changed byte, so it is instant). New layout: start from a template (Ableton + MPK249MX = your LiveSuit, or Generic, a plain MIDI CC layout) or copy the current one. Save as .syx: a file you can load in the editor app or send to a keyboard slot. Save preset: saves the layout on the keyboard as one of its 30 presets, for good (asks first; 25 is the LiveSuit the Ableton script needs). Stored presets can't be edited here: the plugin has no copy of them.
-Pad scales - for DAWs other than Live: root, scale or mode (major, minor, dorian, phrygian, lydian, mixolydian, locrian, pentatonics, blues, chromatic), lowest octave, bank and colours, written into the keyboard's pads. "Add the scale to every layout sent" folds the scale into each live layout. "Set bank A: chromatic drum pads" = notes 36-51, like a drum rack in any DAW. The keys can't be remapped by a preset: for them use the DAW's scale tool. In Live with the MPK249MX script the script plays the pads (Pads tab), so this tab does nothing there. Note names: C4 = 60 (Live and most DAWs call it C3); the octave lists show both.
 Arp - the keyboard's arpeggiator, written live into the active preset's RAM. Click the 16 steps (or drag over them) to switch them on or off; "Steps" sets the pattern length. Type, Division, Range, Gate and Swing are the keyboard's own settings. "Add the arpeggiator to every layout sent" puts these settings back after each layout. "Keyboard tempo follows the DAW" (not in Live, where the keyboard follows Live's MIDI clock) sets the keyboard's clock to Internal (Global setting, not saved) and writes the DAW's tempo whenever it changes: the arp then runs even with the transport stopped, at the right tempo but not locked to the bar.
-Pads - one role for each pad bank A-D. Any DAW: "Scale written by the plugin" (a root, scale and octave of its own for that bank) or "Preset notes" (the layout's own pads). Live only, played by the MPK249MX script: Drums (the selected track's Drum Rack, pads coloured by sound), Live's scale, Chords, Clips 4x4. The roles are written into MPK249MX_settings.txt in the script's folder, so they stay in sets without the plugin.
-Colours - Live only: the pad colours the script uses for each role. With Display > Pads: Track colour in the keyboard's menu, scale and chord banks take the selected track's colour instead.
+Pads - one role for each pad bank A-D, and the pad colours. Any DAW: "Scale written by the plugin" (a root, scale and octave of its own for that bank, written into the keyboard with every layout; "Bank A: chromatic drum pads" = notes 36-51, like a drum rack) or "Preset notes" (the layout's own pads). The colours of the plugin's scale banks (root, other notes, when hit) are under the table. Only the pads: for the keys use the DAW's scale tool. Live only, played by the MPK249MX script: Drums (the selected track's Drum Rack, pads coloured by sound), Live's scale, Chords, Clips 4x4, with their colours at the bottom of the tab. With Display > Pads: Track colour in the keyboard's menu, scale and chord banks take the selected track's colour instead. The Live roles and colours are written into MPK249MX_settings.txt in the script's folder, so they stay in sets without the plugin. Note names: C4 = 60 (Live and most DAWs call it C3); the octave lists show both.
 Tracks - Live only: switch Master on and choose a layout for each track of the set; selecting a track puts its layout on the keyboard. A track with its own MPK249 Layouts wins.
 Knobs - Live only: the knobs A and B of the device in focus, with the pages of its map (Remote Scripts/MPK249MX/maps), and an optional overlay above Live.
 
@@ -54,171 +52,13 @@ LOG
 Every send is written to <user app data>/MPK249 Layouts/log.txt (Windows: %AppData%) with the time it took.
 )";
 
-// --- ScalePanel -------------------------------------------------------------------
-ScalePanel::ScalePanel (MPKLayoutsProcessor& p) : proc (p)
-{
-    const auto ps = proc.getPadScale();
-    auto setup = [this] (juce::Label& l, const juce::String& text, juce::ComboBox& box) {
-        l.setText (text, juce::dontSendNotification);
-        addAndMakeVisible (l);
-        addAndMakeVisible (box);
-        box.onChange = [this] { store(); };
-    };
-    setup (rootLabel, "Root:", root);
-    setup (scaleLabel, "Scale:", scale);
-    setup (octaveLabel, "Lowest octave:", octave);
-    setup (bankLabel, "Pads:", bank);
-    setup (rootColLabel, "Root colour:", rootCol);
-    setup (scaleColLabel, "Other notes:", scaleCol);
-    setup (onColLabel, "When hit:", onCol);
-    for (int i = 0; i < 12; ++i) root.addItem (mpk::kNoteNames[i], i + 1);
-    for (size_t i = 0; i < mpk::scales().size(); ++i) scale.addItem (mpk::scales()[i].name, (int) i + 1);
-    for (int o = -1; o <= 8; ++o) octave.addItem (mpk::octaveLabel (12 * (o + 1)), o + 2);
-    const char* banks[] = { "Bank A", "Bank B", "Bank C", "Bank D", "All banks (A to D, going up)" };
-    for (int b = 0; b < 5; ++b) bank.addItem (banks[b], b + 1);
-    for (auto* box : { &rootCol, &scaleCol, &onCol })
-        for (int c = 0; c < 17; ++c) box->addItem (mpk::kPadColours[c], c + 1);
-    root.setSelectedId (ps.root + 1, juce::dontSendNotification);
-    scale.setSelectedId (ps.scale + 1, juce::dontSendNotification);
-    octave.setSelectedId (ps.octave + 2, juce::dontSendNotification);
-    bank.setSelectedId (ps.bank + 1, juce::dontSendNotification);
-    liveInfo.setColour (juce::Label::textColourId, textDim);
-    liveInfo.setFont (juce::FontOptions (12.5f));
-    addAndMakeVisible (liveInfo);
-    rootCol.setSelectedId (ps.rootColour + 1, juce::dontSendNotification);
-    scaleCol.setSelectedId (ps.scaleColour + 1, juce::dontSendNotification);
-    onCol.setSelectedId (ps.onColour + 1, juce::dontSendNotification);
-    colours.setToggleState (ps.colours, juce::dontSendNotification);
-    afterLayout.setToggleState (proc.scaleAfterLayout.load(), juce::dontSendNotification);
-    colours.onClick = [this] { store(); };
-    afterLayout.onClick = [this] { proc.scaleAfterLayout = afterLayout.getToggleState(); };
-    send.onClick = [this] { proc.sendPadScale(); };
-    // Drum pads with plain notes 36-51 (C1-D#2 in Live): the 16 pads of a Drum Rack in any DAW,
-    // without the MPK249MX script's pad translation. Then Send.
-    drumPads.setTooltip ("Bank A, chromatic from note 36: pad 1 = note 36 ... pad 16 = note 51, like a Drum Rack. Press Send after.");
-    drumPads.onClick = [this] {
-        root.setSelectedId (1, juce::dontSendNotification);
-        for (size_t i = 0; i < mpk::scales().size(); ++i)
-            if (juce::String (mpk::scales()[i].name) == "Chromatic") scale.setSelectedId ((int) i + 1, juce::dontSendNotification);
-        octave.setSelectedId (2 + 2, juce::dontSendNotification);   // octave 2 = note 36
-        bank.setSelectedId (1, juce::dontSendNotification);
-        store();
-        refreshLive();
-    };
-    send.setColour (juce::TextButton::buttonColourId, accent);
-    keysNote.setText ("Only the pads: the keyboard does not let presets remap its keys. For the keys use your DAW's "
-                      "scale tool (in Live: the Scale MIDI effect with Use Current Scale). Note names: C4 = 60 (Live and "
-                      "most DAWs call it C3). Written into the active preset's RAM: instant, not saved on the keyboard.",
-                      juce::dontSendNotification);
-    keysNote.setColour (juce::Label::textColourId, textDim);
-    keysNote.setFont (juce::FontOptions (12.5f));
-    keysNote.setJustificationType (juce::Justification::topLeft);
-    for (auto* c : std::initializer_list<juce::Component*> { &colours, &afterLayout, &send, &drumPads, &keysNote })
-        addAndMakeVisible (c);
-    refreshLive();
-    startTimer (500);
-}
-
-void ScalePanel::refreshLive()
-{
-    shownBlocked = proc.scaleBlockedOnBankA();
-    liveInfo.setText (shownBlocked ? juce::String ("In Live the MPK249MX script plays the pads in Live's scale (knobs K5C / K6C) "
-                                                   "with the roles of the Pads tab: this tab is for the other DAWs.")
-                                   : juce::String ("Root and scale chosen here."),
-                      juce::dontSendNotification);
-    send.setEnabled (! shownBlocked);
-}
-
-void ScalePanel::timerCallback()
-{
-    if (proc.scaleBlockedOnBankA() != shownBlocked) { refreshLive(); repaint(); }
-}
-
-void ScalePanel::store()
-{
-    mpk::PadScale p;
-    p.root = root.getSelectedId() - 1;
-    p.scale = scale.getSelectedId() - 1;
-    p.octave = octave.getSelectedId() - 2;
-    p.bank = bank.getSelectedId() - 1;
-    p.chordBank = -1;
-    p.chordColour = proc.getPadScale().chordColour;
-    p.colours = colours.getToggleState();
-    p.rootColour = rootCol.getSelectedId() - 1;
-    p.scaleColour = scaleCol.getSelectedId() - 1;
-    p.onColour = onCol.getSelectedId() - 1;
-    proc.setPadScale (p);
-    for (auto* box : { &rootCol, &scaleCol, &onCol }) box->setEnabled (p.colours);
-    repaint();
-}
-
+// --- Pad colours (swatches) --------------------------------------------------
 static juce::Colour padColour (int code)
 {
     static const juce::uint32 c[17] = { 0xff2a2a2a, 0xffe0242b, 0xffff7a1a, 0xffffaa00, 0xffffe41a, 0xff2ec42e, 0xff00c48c,
                                         0xff1ad6d6, 0xff4aa8ff, 0xff2a4dff, 0xff8a3cff, 0xffff63c8, 0xffff1a8c, 0xffc7a8ff,
                                         0xffb0f5b0, 0xffffbfdc, 0xff9a9a9a };
     return juce::Colour (c[juce::jlimit (0, 16, code)]);
-}
-
-void ScalePanel::paint (juce::Graphics& g)
-{
-    // Preview: the 16 pads of the chosen bank (bank A when all banks), pad 1 bottom left.
-    const auto p = proc.effectivePadScale();
-    const int bankIndex = p.bank >= 4 ? 0 : p.bank;
-    const auto notes = p.steps.empty() ? mpk::scaleNotes (p.root, p.scale, p.octave, p.bank >= 4 ? 64 : 16)
-                                       : mpk::scaleNotes (p.root, p.steps, p.octave, p.bank >= 4 ? 64 : 16);
-    g.setColour (textDim);
-    g.setFont (juce::FontOptions (12.5f));
-    g.drawText ("Preview: bank " + juce::String::charToString ((juce::juce_wchar) ('A' + bankIndex)),
-                preview.getX(), preview.getY() - 20, preview.getWidth(), 18, juce::Justification::centredLeft);
-    const float cell = (float) juce::jmin (preview.getWidth(), preview.getHeight()) / 4.0f;
-    for (int i = 0; i < 16; ++i)
-    {
-        const int n = notes[(size_t) i];
-        const bool isRoot = (n - p.root) % 12 == 0;
-        const int col = i % 4, row = 3 - i / 4;
-        auto r = juce::Rectangle<float> (preview.getX() + col * cell, preview.getY() + row * cell, cell, cell).reduced (4.0f);
-        const auto fill = p.colours ? padColour (isRoot ? p.rootColour : p.scaleColour) : padColour (0);
-        g.setColour (fill);
-        g.fillRoundedRectangle (r, 6.0f);
-        g.setColour (fill.getPerceivedBrightness() > 0.6f ? juce::Colours::black : juce::Colours::white);
-        g.setFont (juce::FontOptions (13.0f, isRoot ? juce::Font::bold : juce::Font::plain));
-        g.drawText (juce::String (mpk::kNoteNames[n % 12]) + juce::String (n / 12 - 1), r, juce::Justification::centred);
-    }
-}
-
-void ScalePanel::resized()
-{
-    auto r = getLocalBounds();
-    keysNote.setBounds (r.removeFromBottom (54));
-    r.removeFromBottom (6);
-    auto right = r.removeFromRight (juce::jmin (260, r.getWidth() / 2));
-    right.removeFromTop (22);
-    // The button sits under the preview, so it keeps its size however small the window is.
-    const int side = juce::jmax (0, juce::jmin (right.getWidth(), right.getHeight() - 76));
-    preview = right.withSizeKeepingCentre (side, side).withY (right.getY());
-    const int buttonWidth = juce::jmin (right.getWidth(), juce::jmax (side, 180));
-    send.setBounds (juce::Rectangle<int> (side >= buttonWidth ? preview.getX() : right.getX(), preview.getBottom() + 12, buttonWidth, 32));
-    drumPads.setBounds (send.getBounds().translated (0, 38).withHeight (26));
-    r.removeFromRight (16);
-    auto line = [&r] (juce::Label& l, juce::Component& c) {
-        auto row = r.removeFromTop (28);
-        l.setBounds (row.removeFromLeft (110));
-        c.setBounds (row);
-        r.removeFromTop (6);
-    };
-    line (rootLabel, root);
-    line (scaleLabel, scale);
-    line (octaveLabel, octave);
-    line (bankLabel, bank);
-    liveInfo.setBounds (r.removeFromTop (20));
-    r.removeFromTop (4);
-    colours.setBounds (r.removeFromTop (26));
-    r.removeFromTop (4);
-    line (rootColLabel, rootCol);
-    line (scaleColLabel, scaleCol);
-    line (onColLabel, onCol);
-    afterLayout.setBounds (r.removeFromTop (26));
 }
 
 // --- Arpeggiator ----------------------------------------------------------------
@@ -510,7 +350,7 @@ void TracksPanel::resized()
 }
 
 // --- Editor ---------------------------------------------------------------------
-MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), scalePanel (p), tracksPanel (p), padsPanel (p), coloursPanel (p), arpPanel (p), editPanel (p)
+MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcessorEditor (p), proc (p), tracksPanel (p), padsPanel (p), arpPanel (p), editPanel (p)
 {
     title.setText ("MPK249 Layouts", juce::dontSendNotification);
     title.setFont (juce::FontOptions (20.0f, juce::Font::bold));
@@ -538,29 +378,27 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
                                                              &loadToggle, &paramToggle, &installScript, &status })
         addAndMakeVisible (c);
 
-    for (auto* t : { &layoutsTab, &scalesTab })
+    for (auto* t : { &layoutsTab })
     {
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
     }
-    for (auto* t : { &editTab, &arpTab, &helpTab, &tracksTab, &padsTab, &coloursTab, &knobsTab })
+    for (auto* t : { &editTab, &arpTab, &helpTab, &tracksTab, &padsTab, &knobsTab })
     {
         addAndMakeVisible (t);
         t->setClickingTogglesState (false);
     }
     layoutsTab.onClick = [this] { showTab (0); };
     editTab.onClick = [this] { editPanel.reload(); showTab (2); };
-    scalesTab.onClick = [this] { showTab (1); };
     helpTab.onClick = [this] { showTab (3); };
     arpTab.onClick = [this] { showTab (4); };
     tracksTab.onClick = [this] { tracksPanel.refresh(); showTab (5); };
     padsTab.onClick = [this] { padsPanel.refresh(); showTab (6); };
-    coloursTab.onClick = [this] { coloursPanel.refresh(); showTab (7); };
     knobsTab.onClick = [this] { showTab (8); };
     addChildComponent (knobsPanel);
-    addChildComponent (padsPanel);
-    addChildComponent (coloursPanel);
-    addChildComponent (scalePanel);
+    padsView.setViewedComponent (&padsPanel, false);   // the Pads tab scrolls when the window is small
+    padsView.setScrollBarsShown (true, false);
+    addChildComponent (padsView);
     addChildComponent (tracksPanel);
     addChildComponent (arpPanel);
     addChildComponent (editPanel);
@@ -655,20 +493,16 @@ void MPKLayoutsEditor::showTab (int t)
     pcToggle.setVisible (t == 0 && midiOptions);
     channelBox.setVisible (t == 0 && midiOptions);
     ccBox.setVisible (t == 0 && midiOptions);
-    scalePanel.setVisible (t == 1);
     editPanel.setVisible (t == 2);
     helpText.setVisible (t == 3);
     arpPanel.setVisible (t == 4);
     tracksPanel.setVisible (t == 5);
-    padsPanel.setVisible (t == 6);
-    coloursPanel.setVisible (t == 7);
+    padsView.setVisible (t == 6);
     knobsPanel.setVisible (t == 8);
     knobsTab.setColour (juce::TextButton::buttonColourId, t == 8 ? accent : panel);
-    coloursTab.setColour (juce::TextButton::buttonColourId, t == 7 ? accent : panel);
     padsTab.setColour (juce::TextButton::buttonColourId, t == 6 ? accent : panel);
     if (t == 0) refresh();
     layoutsTab.setColour (juce::TextButton::buttonColourId, t == 0 ? accent : panel);
-    scalesTab.setColour (juce::TextButton::buttonColourId, t == 1 ? accent : panel);
     editTab.setColour (juce::TextButton::buttonColourId, t == 2 ? accent : panel);
     helpTab.setColour (juce::TextButton::buttonColourId, t == 3 ? accent : panel);
     arpTab.setColour (juce::TextButton::buttonColourId, t == 4 ? accent : panel);
@@ -809,17 +643,16 @@ void MPKLayoutsEditor::applyLiveFeatures()
     const bool live = MPKLayoutsProcessor::liveFeatures();
     shownLiveFeatures = (int) live;
     tracksTab.setVisible (live);
-    coloursTab.setVisible (live);
     knobsTab.setVisible (live);
     paramToggle.setEnabled (live);
     help.setText (juce::String ("Layout N goes on the keyboard when the Layout parameter is N (automation, clip envelope), "
                                 "or on Program Change N. Live layouts are written into the active preset's RAM: instant, not saved.")
                       + (live ? juce::String()
-                              : juce::String ("\nNot in Ableton Live: the Live-only parts (Tracks, Colours and Knobs tabs, (Live) pad roles, "
+                              : juce::String ("\nNot in Ableton Live: the Live-only parts (Tracks and Knobs tabs, (Live) pad roles and their colours, "
                                               "script link) are hidden or off. They need Live and the MPK249MX script.")),
                   juce::dontSendNotification);
     padsPanel.refresh();
-    if (! live && (tab == 5 || tab == 7 || tab == 8)) showTab (0);
+    if (! live && (tab == 5 || tab == 8)) showTab (0);
     resized();
 }
 
@@ -829,23 +662,14 @@ void MPKLayoutsEditor::resized()
 {
     auto r = getLocalBounds().reduced (14);
     auto top = r.removeFromTop (28);
-    helpTab.setBounds (top.removeFromRight (70));
-    top.removeFromRight (6);
-    arpTab.setBounds (top.removeFromRight (60));
-    top.removeFromRight (6);
-    tracksTab.setBounds (top.removeFromRight (70));
-    top.removeFromRight (6);
-    coloursTab.setBounds (top.removeFromRight (70));
-    top.removeFromRight (6);
-    knobsTab.setBounds (top.removeFromRight (60));
-    top.removeFromRight (6);
-    padsTab.setBounds (top.removeFromRight (60));
-    top.removeFromRight (6);
-    scalesTab.setBounds (top.removeFromRight (100));
-    top.removeFromRight (6);
-    editTab.setBounds (top.removeFromRight (70));
-    top.removeFromRight (6);
-    layoutsTab.setBounds (top.removeFromRight (90));
+    // Right to left; a hidden tab (outside Live) leaves no hole.
+    for (auto [t, w] : { std::pair<juce::TextButton*, int> { &helpTab, 70 }, { &arpTab, 60 }, { &tracksTab, 70 },
+                         { &knobsTab, 60 }, { &padsTab, 60 }, { &editTab, 70 }, { &layoutsTab, 90 } })
+    {
+        if (! t->isVisible()) continue;
+        t->setBounds (top.removeFromRight (w));
+        top.removeFromRight (6);
+    }
     title.setBounds (top.removeFromLeft (170));
     buildLabel.setBounds (top.withTrimmedBottom (4));
     r.removeFromTop (4);
@@ -860,10 +684,10 @@ void MPKLayoutsEditor::resized()
     r.removeFromTop (10);
 
     status.setBounds (r.removeFromBottom (24));
-    scalePanel.setBounds (r);
     tracksPanel.setBounds (r);
-    padsPanel.setBounds (r);
-    coloursPanel.setBounds (r);
+    padsView.setBounds (r);
+    padsPanel.setSize (juce::jmax (0, r.getWidth() - padsView.getScrollBarThickness() - 4),
+                       juce::jmax (r.getHeight(), padsPanel.preferredHeight()));
     knobsPanel.setBounds (r);
     arpPanel.setBounds (r);
     editPanel.setBounds (r);
@@ -910,7 +734,7 @@ void MPKLayoutsEditor::resized()
 static const char* const kRoleNames[] = { "Drums (Live)", "Live's scale (Live)", "Chords (Live)", "Clips 4x4 (Live)",
                                            "Scale written by the plugin", "Preset notes (untouched)" };
 
-PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p)
+PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p), colours (p)
 {
     const char* heads[] = { "Bank", "Role", "From octave", "Root", "Scale" };
     for (int i = 0; i < 5; ++i)
@@ -943,13 +767,52 @@ PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p)
         proc.setBanks (b);
         refresh();
     };
-    addAndMakeVisible (reset);
+    // Bank A as the 16 pads of a drum rack in any DAW: notes 36-51 (Live: C1-D#2).
+    drumBank.setTooltip ("Bank A: Scale written by the plugin, chromatic from note 36 (pad 1 = 36 ... pad 16 = 51), like a drum rack.");
+    drumBank.onClick = [this]
+    {
+        auto b = proc.getBanks();
+        auto& s = b[0];
+        s.role = mpk::kRolePlugin;
+        s.root = 0;
+        s.octave = 1;                                    // note 36
+        for (size_t i = 0; i < mpk::scales().size(); ++i)
+            if (juce::String (mpk::scales()[i].name) == "Chromatic") s.scale = (int) i;
+        proc.setBanks (b);
+        refresh();
+    };
+    sendBanks.setTooltip ("Writes the \"Scale written by the plugin\" banks into the keyboard now (they also go with every layout).");
+    sendBanks.onClick = [this] { proc.sendPluginBanks(); };
+    sendBanks.setColour (juce::TextButton::buttonColourId, accent);
+    for (auto* c : { &reset, &drumBank, &sendBanks }) addAndMakeVisible (c);
+
+    pluginHead.setText ("Colours of the \"Scale written by the plugin\" banks", juce::dontSendNotification);
+    liveHead.setText ("Colours of the (Live) roles, used by the MPK249MX script", juce::dontSendNotification);
+    for (auto* h : { &pluginHead, &liveHead }) { h->setFont (juce::FontOptions (15.0f, juce::Font::bold)); addAndMakeVisible (h); }
+    const auto ps = proc.getPadScale();
+    auto setupColour = [this] (juce::Label& l, const juce::String& text, juce::ComboBox& box, int value)
+    {
+        l.setText (text, juce::dontSendNotification);
+        for (int c = 0; c < 17; ++c) box.addItem (mpk::kPadColours[c], c + 1);
+        box.setSelectedId (value + 1, juce::dontSendNotification);
+        box.onChange = [this] { storeColours(); };
+        addAndMakeVisible (l);
+        addAndMakeVisible (box);
+    };
+    setupColour (rootColLabel, "Root:", rootCol, ps.rootColour);
+    setupColour (scaleColLabel, "Other notes:", scaleCol, ps.scaleColour);
+    setupColour (onColLabel, "When hit:", onCol, ps.onColour);
+    colourPads.setToggleState (ps.colours, juce::dontSendNotification);
+    colourPads.onClick = [this] { storeColours(); };
+    addAndMakeVisible (colourPads);
+    addChildComponent (colours);
+
     note.setText ("(Live) roles: the MPK249MX script plays the bank in Live, in Live's scale (knobs K5C / K6C), and colours it: "
                   "Drum Rack pads by sound (on a track without a Drum Rack: Live's scale), clips by clip colour. "
-                  "Several Clips banks = the next 4 tracks each. Keep preset 25 (LiveSuit) on the keyboard.\n"
-                  "Scale written by the plugin: its own root and scale, in any DAW, written into the keyboard with every layout. "
-                  "Preset notes: the layout's own pads.\n"
-                  "In Live the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts in the set.",
+                  "Several Clips banks = the next 4 tracks each. Keep preset 25 (LiveSuit) on the keyboard. "
+                  "In Live the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts in the set.\n"
+                  "Any DAW: Scale written by the plugin = its own root, scale and octave, written into the keyboard with every layout "
+                  "(only the pads: for the keys use the DAW's scale tool). Preset notes = the layout's own pads.",
                   juce::dontSendNotification);
     note.setColour (juce::Label::textColourId, textDim);
     note.setJustificationType (juce::Justification::topLeft);
@@ -960,9 +823,22 @@ PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p)
     startTimer (1000);
 }
 
+void PadsPanel::storeColours()
+{
+    auto p = proc.getPadScale();
+    p.colours = colourPads.getToggleState();
+    p.rootColour = rootCol.getSelectedId() - 1;
+    p.scaleColour = scaleCol.getSelectedId() - 1;
+    p.onColour = onCol.getSelectedId() - 1;
+    proc.setPadScale (p);
+    for (auto* box : { &rootCol, &scaleCol, &onCol }) box->setEnabled (p.colours);
+    proc.sendPluginBanks();                              // the plugin banks show the new colours at once
+}
+
 void PadsPanel::refresh()
 {
     const auto b = proc.getBanks();
+    bool anyPlugin = false;
     for (int i = 0; i < 4; ++i)
     {
         const auto& s = b[(size_t) i];
@@ -971,16 +847,31 @@ void PadsPanel::refresh()
         root[i].setSelectedId (s.root + 1, juce::dontSendNotification);
         scale[i].setSelectedId (s.scale + 1, juce::dontSendNotification);
         const bool own = s.role == mpk::kRolePlugin;
+        anyPlugin = anyPlugin || own;
         octave[i].setEnabled (own || s.role == mpk::kRoleScale || s.role == mpk::kRoleDrums);
         root[i].setEnabled (own);
         scale[i].setEnabled (own);
     }
+    const bool coloured = colourPads.getToggleState();
+    for (auto* box : { &rootCol, &scaleCol, &onCol }) box->setEnabled (coloured && anyPlugin);
+    colourPads.setEnabled (anyPlugin);
+    sendBanks.setEnabled (anyPlugin);
     shownLive = MPKLayoutsProcessor::scriptActive();
     const bool live = MPKLayoutsProcessor::liveFeatures();
     for (int i = 0; i < 4; ++i)
         for (int r = 0; r < mpk::kRoleCount; ++r)
             role[i].setItemEnabled (r + 1, live || r >= mpk::kRolePlugin);   // (Live) roles: only in Live
     reset.setEnabled (live);
+    if ((int) live != shownLiveFeatures)
+    {
+        shownLiveFeatures = (int) live;
+        reset.setVisible (live);
+        liveHead.setVisible (live);
+        colours.setVisible (live);
+        resized();
+        if (auto* parent = getParentComponent()) parent->resized();   // the viewport's height follows
+    }
+    colours.refresh();
     liveInfo.setText (! live ? "Not in Ableton Live: the (Live) roles are off. Use \"Scale written by the plugin\" or \"Preset notes\"."
                       : shownLive ? "MPK249MX script running: the (Live) roles are active."
                                   : "No MPK249MX script: only \"Scale written by the plugin\" and \"Preset notes\" do something.",
@@ -1004,13 +895,21 @@ void PadsPanel::store()
 
 void PadsPanel::timerCallback()
 {
-    if (MPKLayoutsProcessor::scriptActive() != shownLive) refresh();
+    if (MPKLayoutsProcessor::scriptActive() != shownLive || (int) MPKLayoutsProcessor::liveFeatures() != shownLiveFeatures) refresh();
+}
+
+static constexpr int kColoursHeight = 360;   // the (Live) colours grid under the roles
+
+int PadsPanel::preferredHeight() const
+{
+    // roles table + buttons + info + plugin colours + note (+ the Live colours)
+    return 22 + 4 * 34 + 10 + 28 + 8 + 22 + 10 + 24 + 34 + 8 + 100 + (shownLiveFeatures == 1 ? 10 + 24 + kColoursHeight : 0);
 }
 
 void PadsPanel::resized()
 {
     auto r = getLocalBounds();
-    const int widths[] = { 70, 230, 150, 70, 200 };
+    const int widths[] = { 70, 230, 190, 70, 200 };
     auto row = r.removeFromTop (22);
     for (int i = 0; i < 5; ++i) { header[i].setBounds (row.removeFromLeft (widths[i])); row.removeFromLeft (8); }
     for (int b = 0; b < 4; ++b)
@@ -1021,14 +920,36 @@ void PadsPanel::resized()
         for (int i = 0; i < 5; ++i) { cells[i]->setBounds (row.removeFromLeft (widths[i])); row.removeFromLeft (8); }
     }
     r.removeFromTop (10);
-    reset.setBounds (r.removeFromTop (28).removeFromLeft (340));
+    row = r.removeFromTop (28);
+    if (reset.isVisible()) { reset.setBounds (row.removeFromLeft (320)); row.removeFromLeft (10); }
+    drumBank.setBounds (row.removeFromLeft (280));
     r.removeFromTop (8);
     liveInfo.setBounds (r.removeFromTop (22));
-    note.setBounds (r.removeFromTop (110));
+    r.removeFromTop (10);
+    pluginHead.setBounds (r.removeFromTop (24));
+    row = r.removeFromTop (28);
+    r.removeFromTop (6);
+    colourPads.setBounds (row.removeFromLeft (140));
+    for (auto [label, box] : { std::pair<juce::Label*, juce::ComboBox*> { &rootColLabel, &rootCol },
+                               { &scaleColLabel, &scaleCol }, { &onColLabel, &onCol } })
+    {
+        label->setBounds (row.removeFromLeft (label == &scaleColLabel ? 88 : 64));
+        box->setBounds (row.removeFromLeft (110));
+        row.removeFromLeft (12);
+    }
+    sendBanks.setBounds (row.removeFromLeft (150));
+    r.removeFromTop (8);
+    note.setBounds (r.removeFromTop (100));
+    if (shownLiveFeatures == 1)
+    {
+        r.removeFromTop (10);
+        liveHead.setBounds (r.removeFromTop (24));
+        colours.setBounds (r.removeFromTop (kColoursHeight));
+    }
 }
 
 //==============================================================================
-// Colours tab
+// Colours of the (Live) roles: shown at the bottom of the Pads tab
 ColoursPanel::ColoursPanel (MPKLayoutsProcessor& p) : proc (p)
 {
     const auto& keys = mpk::colourKeys();
@@ -1053,8 +974,7 @@ ColoursPanel::ColoursPanel (MPKLayoutsProcessor& p) : proc (p)
     }
     reset.onClick = [this] { proc.setColours (mpk::defaultColours()); refresh(); };
     addAndMakeVisible (reset);
-    note.setText ("Pad colours of the (Live) roles of the Pads tab, used by the MPK249MX script in Ableton Live. "
-                  "Drum Rack pads take the colour of their sound, read from the pad names. "
+    note.setText ("Drum Rack pads take the colour of their sound, read from the pad names. "
                   "Pad hit = colour while the pad is held. Saved in the set; the script gets them within 2 s. "
                   "With Display > Pads: Track colour in the keyboard's menu the scale and chord banks take the selected "
                   "track's colour instead of the scale and chord colours chosen here.",

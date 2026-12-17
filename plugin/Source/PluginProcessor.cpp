@@ -150,8 +150,8 @@ void MPKLayoutsProcessor::parameterChanged (const juce::String& id, float value)
             }
             if (index > 0)
                 sender.request (index, "Send now, track " + getTrackName());
-            else if (scaleGoesWithLayouts())
-                sendPadScale();   // no layouts, but the pads follow Live's scale: send the scale alone
+            else if (! pluginBankMessages().empty())
+                sendPluginBanks();   // no layouts: the plugin's scale banks alone
             else
                 LayoutSender::writeLog ("Send now on track " + getTrackName() + ": the layout list is empty");
             resendTempo();   // also when the layout is skipped: the tempo may have been changed on the keyboard
@@ -323,11 +323,17 @@ MPKLayoutsProcessor::Banks MPKLayoutsProcessor::getBanks() const { const juce::S
 std::vector<mpk::Bytes> MPKLayoutsProcessor::pluginBankMessages() const
 {
     std::vector<mpk::Bytes> msgs;
+    const auto look = getPadScale();      // the colours of the plugin's scale banks (Pads tab)
+    const auto all = getBanks();
     for (int b = 0; b < 4; ++b)
     {
-        const auto& s = getBanks()[(size_t) b];
+        const auto& s = all[(size_t) b];
         if (s.role != mpk::kRolePlugin) continue;
         mpk::PadScale p;
+        p.colours = look.colours;
+        p.rootColour = look.rootColour;
+        p.scaleColour = look.scaleColour;
+        p.onColour = look.onColour;
         p.root = s.root;
         p.scale = s.scale;
         p.octave = s.octave + 1;                         // PadScale counts C1 = octave 2
@@ -457,6 +463,15 @@ juce::String MPKLayoutsProcessor::describe (const mpk::PadScale& p)
     if (p.chordBank >= 0 && p.chordBank <= 3 && p.bank < 4 && p.chordBank != p.bank)
         text << ", chords on " << banks[p.chordBank];
     return text;
+}
+
+void MPKLayoutsProcessor::sendPluginBanks()
+{
+    auto msgs = pluginBankMessages();
+    if (msgs.empty()) return;
+    LayoutSender::Job job { "plugin scale banks", std::move (msgs) };
+    job.key = "banks";
+    sender.requestMessages (std::move (job));
 }
 
 void MPKLayoutsProcessor::sendPadScale()
@@ -795,6 +810,27 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
         setPadScale (p);
         scaleAfterLayout = e->getBoolAttribute ("afterLayout", false);
         followLiveScale = false;   // left the plugin (17 Dec): it only worked without the script it needed
+        // 17 Dec: the Pad scales tab became the "Scale written by the plugin" role of the Pads tab.
+        // A project that added its scale to every layout gets that role on the same bank(s) (all
+        // banks: going up two octaves a bank). Not in Live, where the script blocked the old tab.
+        auto b = getBanks();
+        bool anyPlugin = false;
+        for (const auto& s : b) anyPlugin = anyPlugin || s.role == mpk::kRolePlugin;
+        if (scaleAfterLayout && ! anyPlugin && ! juce::PluginHostType().isAbletonLive())
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                if (p.bank < 4 && p.bank != i) continue;
+                auto& s = b[(size_t) i];
+                s.role = mpk::kRolePlugin;
+                s.root = p.root;
+                s.scale = p.scale;
+                s.octave = juce::jlimit (-1, 7, p.octave - 1 + (p.bank < 4 ? 0 : 2 * i));
+            }
+            const juce::ScopedLock sl (layoutLock);
+            banks = b;
+        }
+        scaleAfterLayout = false;
     }
     juce::Array<Layout> list;
     for (auto* e : xml->getChildWithTagNameIterator ("Layout"))

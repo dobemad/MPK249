@@ -26,20 +26,6 @@ colours and the name on the screen. No extra app and no virtual MIDI port needed
   plugins in the project only one sends (the master if there is one, else the first loaded); in Live
   with the MPK249MX script the script sends the selected track's layout instead.
 
-## Pad scales (DAWs other than Live)
-
-The **Pad scales** tab puts a scale on the pads: root, scale (major, minors, modes,
-pentatonics, blues, chromatic), lowest octave, one bank or all four (the scale goes on
-from bank A to D), and colours: the root notes in one colour, the other notes in another.
-A preview shows the 16 pads. **Send scale to pads** writes it into the active preset's RAM
-(instant, not saved). Tick *Add the scale to every layout sent* to keep the scale when
-you change layout.
-
-Only the pads: the keyboard does not let a preset remap its keys. For the keys use your
-DAW's scale tool. Note names follow the editor app: C4 = 60 (Live and most DAWs call the
-same note C3); the octave lists show both. In Live with the MPK249MX script the script plays
-the pads (see the Pads tab below), so this tab does nothing there.
-
 ### Chord pads in Live (Chords role of the MPK249MX script)
 
 A bank with the **Chords** role (Pads tab) plays chords of Live's scale (root and scale also
@@ -58,12 +44,12 @@ every sound you make from it has keys in the scale and chords on the pads.
 
 ## In Ableton Live and in other DAWs
 
-Some parts work only in Ableton Live with the MPK249MX script: the Tracks and Colours tabs, the
-(Live) pad roles, the Knobs tab and the script link. In any other DAW the plugin hides them or switches them off,
-and the Layouts tab says so. Layouts, the preset editor, Pad scales (Scale written by the plugin)
+Some parts work only in Ableton Live with the MPK249MX script: the Tracks and Knobs tabs, the
+(Live) pad roles with their colours, and the script link. In any other DAW the plugin hides them or switches them off,
+and the Layouts tab says so. Layouts, the preset editor, the Pads tab's "Scale written by the plugin"
 and the arpeggiator work everywhere.
 
-## Pads tab: a role for each pad bank
+## Pads tab: roles and colours of the pad banks
 
 One row per bank (A-D), with a role:
 
@@ -73,11 +59,23 @@ One row per bank (A-D), with a role:
 | Scale written by the plugin (root, scale, octave of its own) | this plugin, into the keyboard's notes, with every layout | any DAW |
 | Preset notes | nobody: the layout's own pads | any DAW |
 
+- **Bank A: chromatic drum pads** sets bank A to notes 36-51 (pad 1 = 36), like a drum rack in any DAW.
+- Under the table: the colours of the plugin's scale banks (root, other notes, when hit) and
+  **Send to keyboard** (they also go with every layout). Only the pads: the keyboard does not let a
+  preset remap its keys, for those use the DAW's scale tool.
+- In Live, at the bottom: the colours of the (Live) roles (Drum Rack sounds, scale, chords, clips).
+  With *Display > Pads: Track colour* in the keyboard's menu, scale and chord banks take the selected
+  track's colour instead.
+- Octaves are written as `C3  (note 48, Live C2)`: C4 = 60 as in the editor app, Live's name beside it.
+
 Four scales on four banks, all banks as clip grids, bank D left to the preset: any mix works. In Live
-the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts loaded,
-are written, with the Colours tab, into `MPK249MX_settings.txt` in the script's folder
+the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts loaded, and
+are written, with their colours, into `MPK249MX_settings.txt` in the script's folder
 (`User Library/Remote Scripts/MPK249MX`) when they change. The script reads that file when Live starts
 and whenever it changes, so the roles and colours stay even in a set without the plugin.
+
+Projects saved with the old *Pad scales* tab and *Add the scale to every layout sent* open with the
+same scale as "Scale written by the plugin" on that bank (outside Live).
 
 ## Edit tab: the preset editor
 
@@ -180,7 +178,7 @@ map it to a button if you want to restore the layout by hand.
 The MPK249MX script draws the whole display itself (track, knob turned with its value,
 scale, preset) and writes the pad colours of every role (Drum Rack sounds, scale, chords,
 clips) straight into the keyboard through MPK249MX_Port4. The plugin only chooses the roles
-and colours (Pads and Colours tabs); *Link with the MPK249MX script* in the Layouts tab
+and colours (Pads tab); *Link with the MPK249MX script* in the Layouts tab
 switches the whole link off.
 
 ## Other hosts
