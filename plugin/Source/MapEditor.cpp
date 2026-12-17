@@ -58,6 +58,7 @@ namespace
 {
     int touchedCount = 0;
     juce::String touchedDevice, touchedName;
+    int touchedIndex = -1;
 }
 
 void storeTouched (const juce::String& packet)
@@ -68,14 +69,16 @@ void storeTouched (const juce::String& packet)
     std::lock_guard<std::mutex> g (lock);
     touchedDevice = parts[1];
     touchedName = parts[2];
+    touchedIndex = parts.size() > 3 ? parts[3].getIntValue() : -1;
     ++touchedCount;
 }
 
-int touched (juce::String& device, juce::String& name)
+int touched (juce::String& device, juce::String& name, int* index)
 {
     std::lock_guard<std::mutex> g (lock);
     device = touchedDevice;
     name = touchedName;
+    if (index != nullptr) *index = touchedIndex;
     return touchedCount;
 }
 
@@ -114,7 +117,7 @@ struct MapEditor::ParamList : public juce::ListBoxModel
     void listBoxItemClicked (int row, const juce::MouseEvent&) override
     {
         // One click: onto the selected knob, then the next knob is selected.
-        if (juce::isPositiveAndBelow (row, owner.shownParams.size())) owner.assign (owner.shownParams[row]);
+        if (juce::isPositiveAndBelow (row, owner.shownParams.size())) owner.assign (owner.shownParams[row], owner.shownIndex[row]);
     }
     MapEditor& owner;
 };
@@ -297,7 +300,7 @@ void MapEditor::start()
     startTimer (100);
 }
 
-void MapEditor::assign (const juce::String& parameter)
+void MapEditor::assign (const juce::String& parameter, int index)
 {
     auto& pg = page (currentPage);
     auto* list = pg["params"].getArray();
@@ -306,6 +309,7 @@ void MapEditor::assign (const juce::String& parameter)
     auto* entry = new juce::DynamicObject();
     entry->setProperty ("name", parameter);
     entry->setProperty ("param", parameter);
+    if (index > 0) entry->setProperty ("index", index);   // Live's parameter number: names can repeat (Diva: two "Attack")
     list->set (selectedSlot, juce::var (entry));
     const int slot = selectedSlot;
     selectedSlot = (selectedSlot + 1) % kSlots;
@@ -343,7 +347,8 @@ void MapEditor::timerCallback()
         if (! isShowing()) { learnButton.setToggleState (false, juce::dontSendNotification); MapParams::learn (false); return; }
         if (now - lastLearn > 2000.0) { lastLearn = now; MapParams::learn (true); }
         juce::String d, name;
-        const int n = MapParams::touched (d, name);
+        int index = -1;
+        const int n = MapParams::touched (d, name, &index);
         if (n != shownTouched)
         {
             shownTouched = n;
@@ -351,7 +356,7 @@ void MapEditor::timerCallback()
             {
                 learnButton.setToggleState (false, juce::dontSendNotification);
                 MapParams::learn (false);
-                assign (name);
+                assign (name, index);
             }
         }
         return;
@@ -464,9 +469,17 @@ bool MapEditor::save()
 void MapEditor::filterParams()
 {
     shownParams.clear();
+    shownIndex.clear();
     const auto f = search.getText().trim();
-    for (auto& p : allParams)
-        if (p.isNotEmpty() && (f.isEmpty() || p.containsIgnoreCase (f))) shownParams.add (p);
+    for (int i = 0; i < allParams.size(); ++i)
+    {
+        const auto& p = allParams[i];
+        if (p.isNotEmpty() && (f.isEmpty() || p.containsIgnoreCase (f)))
+        {
+            shownParams.add (p);
+            shownIndex.add (i + 1);                      // Live's index: 0 is "Device On", not in the list
+        }
+    }
     params.updateContent();
     params.repaint();
 }

@@ -13,9 +13,9 @@ namespace MapParams
     void storeChunk (const juce::String& packet);        // "MPK249PARAMLIST\t<device>\t<class>\t<first>\t<total>\t<names>"
     bool get (juce::String& device, juce::String& className, juce::StringArray& names);   // true when complete
     void request();                                      // asks the script (UDP 47251)
-    // Learn: the parameter you move with the mouse in Live ("MPK249TOUCHED\t<device>\t<name>").
+    // Learn: the parameter you move with the mouse in Live ("MPK249TOUCHED\t<device>\t<name>\t<Live index>").
     void storeTouched (const juce::String& packet);
-    int touched (juce::String& device, juce::String& name);   // a number that goes up with each one
+    int touched (juce::String& device, juce::String& name, int* index = nullptr);   // a number that goes up with each one
     void learn (bool on);                                // tells the script (UDP 47251)
 }
 
@@ -46,6 +46,7 @@ private:
 
     juce::String device, className;
     juce::StringArray allParams, shownParams;
+    juce::Array<int> shownIndex;
     juce::File file;
     juce::var map;                                       // the whole JSON object
     int currentPage = 0, selectedSlot = 0;
@@ -55,7 +56,7 @@ private:
     juce::Label title, status, searchLabel, pageNameLabel, presetsLabel, slotsHead, help;
     juce::TextEditor search, pageName, presets;
     juce::ListBox params, pages;
-    void assign (const juce::String& parameter);        // onto the selected knob, then the next knob
+    void assign (const juce::String& parameter, int index);        // onto the selected knob, then the next knob
     void changed();                                      // saves at once: the script reads it within a second
     int shownTouched = 0;
     double lastLearn = 0.0, lastListAsk = 0.0;

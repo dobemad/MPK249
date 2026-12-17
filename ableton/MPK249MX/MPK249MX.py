@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.18.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.18.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -1670,7 +1670,8 @@ class MPK249MX(ControlSurface):
             if key(p) in on_knobs or key(p) in noisy:
                 continue
             self._mx_learn_until = 0.0                # one parameter per press of Learn
-            self._mx_send_udp(u'MPK249TOUCHED\t%s\t%s' % (device.name.replace(u'\t', u' '), p.name.replace(u'\t', u' ')))
+            self._mx_send_udp(u'MPK249TOUCHED\t%s\t%s\t%d' % (device.name.replace(u'\t', u' '), p.name.replace(u'\t', u' '),
+                                                               params.index(p) + 1))
             return
 
     # --- Parameter list for the plugin's map editor (dobemad, 17 Dec): the plugin asks with
@@ -1722,7 +1723,12 @@ class MPK249MX(ControlSurface):
         for entry in (pages[page].get('params') or [])[:8]:
             target = None
             if entry:
-                target = by_name.get(entry.get('param') or entry.get('name'))
+                want = entry.get('param') or entry.get('name')
+                k = entry.get('index')
+                if isinstance(k, int) and 0 < k < len(params) and (not want or params[k].name == want):
+                    target = params[k]                  # 17 Dec: by number, names can repeat (Diva: two "Attack")
+                if target is None:
+                    target = by_name.get(want)
                 if target is None and entry.get('param') is None and isinstance(entry.get('id'), int):
                     k = entry['id'] + 1                 # Live's parameter 0 is "Device On"
                     target = params[k] if k < len(params) else None
