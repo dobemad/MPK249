@@ -136,7 +136,10 @@ MapEditor::MapEditor() : paramModel (std::make_unique<ParamList> (*this)), pageM
         lb->setColour (juce::ListBox::backgroundColourId, cellColour);
     }
     title.setFont (juce::FontOptions (16.0f, juce::Font::bold));
-    for (auto* l : { &status, &help })
+    status.setColour (juce::Label::textColourId, juce::Colour (0xffffb74d));
+    status.setFont (juce::FontOptions (12.5f));
+    status.setJustificationType (juce::Justification::topLeft);
+    for (auto* l : { &help })
     {
         l->setColour (juce::Label::textColourId, dimColour);
         l->setFont (juce::FontOptions (12.5f));
@@ -330,8 +333,14 @@ void MapEditor::loadMap()
     juce::StringArray numbers;
     if (auto* a = map["presets"].getArray()) for (auto& v : *a) numbers.add (v.toString());
     presets.setText (numbers.joinIntoString (", "), juce::dontSendNotification);
-    status.setText ((file.existsAsFile() ? "Editing " : "New map: ") + file.getFullPathName() + "  -  "
-                    + juce::String (allParams.size()) + " parameters", juce::dontSendNotification);
+    if (allParams.isEmpty())
+        // Plugins with many parameters show none in Live until they are configured (Sylenth1, Diva...).
+        status.setText ("Live shows no parameters of " + key + ": press Configure on its title bar in Live, move the "
+                        "parameters you want, press Configure again (right-click the title > Save as Default "
+                        "Configuration keeps them), then \"Read the device again\".", juce::dontSendNotification);
+    else
+        status.setText ((file.existsAsFile() ? "Editing " : "New map: ") + file.getFullPathName() + "  -  "
+                        + juce::String (allParams.size()) + " parameters", juce::dontSendNotification);
     dirty = false;
     currentPage = 0;
     selectedSlot = 0;
@@ -417,7 +426,7 @@ void MapEditor::resized()
     top.removeFromRight (6);
     reload.setBounds (top.removeFromRight (170));
     title.setBounds (top);
-    status.setBounds (r.removeFromTop (20));
+    status.setBounds (r.removeFromTop (34));
     help.setBounds (r.removeFromBottom (36));
     r.removeFromTop (6);
 
