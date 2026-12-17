@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.18.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.18.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -1656,11 +1656,22 @@ class MPK249MX(ControlSurface):
         if seen is None or seen[0] != device or len(seen[1]) != len(values):
             return
         key = lambda q: getattr(q, '_live_ptr', id(q))
+        now = time.time()
+        noisy = getattr(self, '_mx_learn_noisy', set())
+        moved = [p for p, old, new in zip(params, seen[1], values) if old != new]
+        if now < getattr(self, '_mx_learn_settle', 0.0):
+            noisy.update(key(p) for p in moved)      # moving by itself (LFO, automation, the plugin's own updates)
+            return
+        disp = getattr(self, '_mx_disp_param', None)
+        if disp is not None and now - disp[3] < 1.0:
+            return                                    # a knob or fader of the keyboard is moving: never learned
         on_knobs = set(key(t) for t in (self._mx_knob_target(slot) for slot in range(16)) if t is not None)
-        for p, old, new in zip(params, seen[1], values):
-            if old != new and key(p) not in on_knobs:   # turned on the keyboard: not learned
-                self._mx_send_udp(u'MPK249TOUCHED\t%s\t%s' % (device.name.replace(u'\t', u' '), p.name.replace(u'\t', u' ')))
-                return
+        for p in moved:
+            if key(p) in on_knobs or key(p) in noisy:
+                continue
+            self._mx_learn_until = 0.0                # one parameter per press of Learn
+            self._mx_send_udp(u'MPK249TOUCHED\t%s\t%s' % (device.name.replace(u'\t', u' '), p.name.replace(u'\t', u' ')))
+            return
 
     # --- Parameter list for the plugin's map editor (dobemad, 17 Dec): the plugin asks with
     # "MPK249PARAMLIST" on UDP 47251; the answer goes in chunks of 40 names:
@@ -4107,7 +4118,12 @@ class MPK249MX(ControlSurface):
                 break
             text = data.decode('ascii', 'replace')
             if text.startswith('MPK249LEARN'):
-                self._mx_learn_until = time.time() + 5.0 if text.strip().endswith('1') else 0.0   # map editor open
+                on = text.strip().endswith('1')
+                if on and time.time() > getattr(self, '_mx_learn_until', 0.0):
+                    # 17 Dec: Learn armed. Parameters that move by themselves in the first moment are ignored.
+                    self._mx_learn_settle = time.time() + 0.8
+                    self._mx_learn_noisy = set()
+                self._mx_learn_until = time.time() + 5.0 if on else 0.0   # Learn button of the map editor
                 self._mx_learn_seen = None
                 continue
             if text.startswith('MPK249PARAMLIST'):

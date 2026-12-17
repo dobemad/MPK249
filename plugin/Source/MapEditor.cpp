@@ -169,8 +169,8 @@ MapEditor::MapEditor() : paramModel (std::make_unique<ParamList> (*this)), pageM
     pageNameLabel.setText ("Page name:", juce::dontSendNotification);
     presetsLabel.setText ("Keyboard presets:", juce::dontSendNotification);
     slotsHead.setText ("Knobs of this page (knobs A; knobs B show the next page)", juce::dontSendNotification);
-    help.setText ("Pick a page and click a knob, then click a parameter in the list or move it in the plugin's window: "
-                  "it goes on that knob and the next knob is selected. Every change is saved at once. "
+    help.setText ("Pick a page and click a knob, then click a parameter in the list (or press Learn and move it with the "
+                  "mouse in the plugin's window): it goes on that knob and the next knob is selected. Every change is saved at once. "
                   "Keyboard presets: numbers 1-30, e.g. \"1, 7\": choosing one on the keyboard selects this synth in Live. "
                   "Without them a preset whose name matches the synth (e.g. SYLENTH1) does the same.",
                   juce::dontSendNotification);
@@ -195,6 +195,18 @@ MapEditor::MapEditor() : paramModel (std::make_unique<ParamList> (*this)), pageM
         };
         addAndMakeVisible (b);
     }
+    learnButton.setClickingTogglesState (true);
+    learnButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd08a2a));
+    learnButton.onClick = [this]
+    {
+        juce::String d, n;
+        shownTouched = MapParams::touched (d, n);       // only what moves after the press
+        lastLearn = 0.0;
+        if (! learnButton.getToggleState()) MapParams::learn (false);
+        status.setText (learnButton.getToggleState()
+                            ? "Learn: move ONE parameter with the mouse in the plugin's window (not with the keyboard)."
+                            : "Learn off.", juce::dontSendNotification);
+    };
     clearSlot.onClick = [this]
     {
         if (auto* list = page (currentPage)["params"].getArray(); list != nullptr && selectedSlot < list->size())
@@ -243,12 +255,12 @@ MapEditor::MapEditor() : paramModel (std::make_unique<ParamList> (*this)), pageM
     reload.onClick = [this] { start(); };
     saveButton.onClick = [this] { save(); };
     saveButton.setColour (juce::TextButton::buttonColourId, accentColour.darker (0.6f));
-    close.onClick = [this] { stopTimer(); MapParams::learn (false); if (onClose) onClose(); };
+    close.onClick = [this] { stopTimer(); learnButton.setToggleState (false, juce::dontSendNotification); MapParams::learn (false); if (onClose) onClose(); };
     saveButton.setVisible (false);                       // every change is saved at once
 
     for (auto* c : std::initializer_list<juce::Component*> { &title, &status, &searchLabel, &pageNameLabel, &presetsLabel, &slotsHead,
                                                              &help, &search, &pageName, &presets, &params, &pages, &reload,
-                                                             &close, &addPage, &removePage, &pageUp, &pageDown, &clearSlot })
+                                                             &close, &addPage, &removePage, &pageUp, &pageDown, &clearSlot, &learnButton })
         addAndMakeVisible (c);
 }
 
@@ -281,6 +293,7 @@ void MapEditor::start()
     juce::String d, n;
     shownTouched = MapParams::touched (d, n);           // only parameters moved from now on
     lastLearn = 0.0;
+    learnButton.setToggleState (false, juce::dontSendNotification);
     startTimer (100);
 }
 
@@ -299,7 +312,7 @@ void MapEditor::assign (const juce::String& parameter)
     changed();
     refreshSlots();
     status.setText (parameter + " on K" + juce::String (slot + 1) + "A (saved). Now K" + juce::String (selectedSlot + 1)
-                    + "A: click a parameter or move one in the plugin's window.", juce::dontSendNotification);
+                    + "A: click a parameter, or press Learn and move one in the plugin's window.", juce::dontSendNotification);
 }
 
 void MapEditor::changed()
@@ -313,15 +326,33 @@ void MapEditor::timerCallback()
     const double now = juce::Time::getMillisecondCounterHiRes();
     if (! waiting)
     {
-        if (! isShowing()) return;                       // another tab: no learning
-        // Learn: keep the script reporting the parameter moved with the mouse, and take it.
+        // 17 Dec: parameters added in Live (Configure) show up in the list without reloading.
+        if (isShowing() && now - lastListAsk > 2000.0) { lastListAsk = now; MapParams::request(); }
+        {
+            juce::String d, c;
+            juce::StringArray names;
+            if (MapParams::get (d, c, names) && d == device && names != allParams)
+            {
+                allParams = names;
+                filterParams();
+            }
+        }
+        // Learn (17 Dec): only while the Learn button is on, and only ONE parameter per press, so nothing
+        // is assigned by itself and the keyboard's knobs never change the map.
+        if (! learnButton.getToggleState()) return;
+        if (! isShowing()) { learnButton.setToggleState (false, juce::dontSendNotification); MapParams::learn (false); return; }
         if (now - lastLearn > 2000.0) { lastLearn = now; MapParams::learn (true); }
         juce::String d, name;
         const int n = MapParams::touched (d, name);
         if (n != shownTouched)
         {
             shownTouched = n;
-            if (map.isObject() && name.isNotEmpty() && d == device) assign (name);
+            if (map.isObject() && name.isNotEmpty() && d == device)
+            {
+                learnButton.setToggleState (false, juce::dontSendNotification);
+                MapParams::learn (false);
+                assign (name);
+            }
         }
         return;
     }
@@ -465,7 +496,7 @@ void MapEditor::refreshSlots()
     }
     const bool hasMap = map.isObject();
     for (auto* c : std::initializer_list<juce::Component*> { &saveButton, &addPage, &removePage, &pageUp, &pageDown, &clearSlot,
-                                                             &pageName, &presets })
+                                                             &pageName, &presets, &learnButton })
         c->setEnabled (hasMap);
     repaint();
 }
@@ -517,7 +548,10 @@ void MapEditor::resized()
     presetsLabel.setBounds (presetRow.removeFromLeft (120));
     presets.setBounds (presetRow);
     r.removeFromBottom (8);
-    clearSlot.setBounds (r.removeFromBottom (26).removeFromLeft (120));
+    auto slotButtons = r.removeFromBottom (26);
+    clearSlot.setBounds (slotButtons.removeFromLeft (120));
+    slotButtons.removeFromLeft (6);
+    learnButton.setBounds (slotButtons.removeFromLeft (90));
     r.removeFromBottom (6);
     slotsHead.setBounds (r.removeFromTop (20));
     const int h = juce::jmin (64, (r.getHeight() - 6) / 2);

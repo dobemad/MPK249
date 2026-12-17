@@ -58,9 +58,9 @@ private:
     void assign (const juce::String& parameter);        // onto the selected knob, then the next knob
     void changed();                                      // saves at once: the script reads it within a second
     int shownTouched = 0;
-    double lastLearn = 0.0;
+    double lastLearn = 0.0, lastListAsk = 0.0;
     juce::TextButton reload { "Read the device again" }, saveButton { "Save map" }, close { "Close" },
                      addPage { "Add page" }, removePage { "Remove page" }, pageUp { "Up" }, pageDown { "Down" },
-                     clearSlot { "Clear knob" };
+                     clearSlot { "Clear knob" }, learnButton { "Learn" };
     juce::OwnedArray<juce::TextButton> slots;
 };
