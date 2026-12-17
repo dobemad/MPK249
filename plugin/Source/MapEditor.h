@@ -1,0 +1,58 @@
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+
+// Map editor (Knobs tab, Live only): pages of 8 parameters for the device in focus in Live, saved as
+// <Remote Scripts>/MPK249MX/maps/<device>.json, the file the MPK249MX script reads (knobs A = the
+// page, knobs B = the next one). The parameter names come from the script ("MPK249PARAMLIST").
+// Other fields of an existing map (e.g. "faders") are kept as they are.
+// "Keyboard presets": choosing one of them on the keyboard focuses this synth in Live; without such a
+// line the script matches the preset's name against the maps' device names.
+namespace MapParams
+{
+    // Shared by every instance (any thread): the parameter list of the focused device, sent in chunks.
+    void storeChunk (const juce::String& packet);        // "MPK249PARAMLIST\t<device>\t<class>\t<first>\t<total>\t<names>"
+    bool get (juce::String& device, juce::String& className, juce::StringArray& names);   // true when complete
+    void request();                                      // asks the script (UDP 47251)
+}
+
+class MapEditor : public juce::Component, private juce::Timer
+{
+public:
+    MapEditor();
+    ~MapEditor() override;
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    std::function<void()> onClose;
+    void start();                                        // asks the script for the focused device
+
+private:
+    void timerCallback() override;
+    void loadMap();                                      // the existing map of the device, or a new one
+    bool save();
+    void refreshPages();
+    void refreshSlots();
+    void filterParams();
+    juce::var& page (int index);
+    juce::File mapsFolder() const;
+
+    struct ParamList;
+    struct PageList;
+    std::unique_ptr<ParamList> paramModel;
+    std::unique_ptr<PageList> pageModel;
+
+    juce::String device, className;
+    juce::StringArray allParams, shownParams;
+    juce::File file;
+    juce::var map;                                       // the whole JSON object
+    int currentPage = 0, selectedSlot = 0;
+    bool waiting = false, dirty = false;
+    double askedAt = 0.0;
+
+    juce::Label title, status, searchLabel, pageNameLabel, presetsLabel, slotsHead, help;
+    juce::TextEditor search, pageName, presets;
+    juce::ListBox params, pages;
+    juce::TextButton reload { "Read the device again" }, saveButton { "Save map" }, close { "Close" },
+                     addPage { "Add page" }, removePage { "Remove page" }, pageUp { "Up" }, pageDown { "Down" },
+                     clearSlot { "Clear knob" };
+    juce::OwnedArray<juce::TextButton> slots;
+};

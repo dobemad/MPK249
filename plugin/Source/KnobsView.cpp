@@ -261,8 +261,13 @@ void Overlay::timerCallback()
 // ------------------------------------------------------------------ Knobs tab
 KnobsPanel::KnobsPanel()
 {
-    for (auto* c : std::initializer_list<juce::Component*> { &prev, &next, &overlay, &position, &note, &pagesHead, &list })
+    for (auto* c : std::initializer_list<juce::Component*> { &prev, &next, &overlay, &position, &note, &pagesHead, &list, &editMap })
         addAndMakeVisible (c);
+    // The map editor covers the tab while it is open (pages of parameters for the synth in focus).
+    addChildComponent (mapEditor);
+    editMap.setTooltip ("Make or change the pages of parameters of the device in focus in Live (maps/<synth>.json)");
+    editMap.onClick = [this] { mapEditor.setVisible (true); mapEditor.toFront (true); mapEditor.start(); };
+    mapEditor.onClose = [this] { mapEditor.setVisible (false); };
     prev.onClick = [this] { if (hasState && state.page > 1) KnobsView::requestPage (state.page - 1); };
     next.onClick = [this] { if (hasState && state.page < state.pages) KnobsView::requestPage (state.page + 1); };
     overlay.setToggleState (KnobsView::overlayOn.load(), juce::dontSendNotification);
@@ -343,7 +348,9 @@ void KnobsPanel::resized()
     overlay.setBounds (row.removeFromLeft (460));
     position.setBounds (row.removeFromLeft (140));
     r.removeFromBottom (8);
+    mapEditor.setBounds (getLocalBounds());
     auto arrows = r.removeFromTop (28);
+    editMap.setBounds (arrows.removeFromLeft (120));
     next.setBounds (arrows.removeFromRight (40));
     arrows.removeFromRight (6);
     prev.setBounds (arrows.removeFromRight (40));

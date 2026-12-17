@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.17.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.18'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -1557,7 +1557,7 @@ class MPK249MX(ControlSurface):
         if cache is not None and cache[2] == stamp:
             self._mx_maps_cache = (now, cache[1], stamp)
             return cache[1]
-        maps, faders = {}, {}
+        maps, faders, presets = {}, {}, {}
         for n in names:
             try:
                 with open(os.path.join(folder, n), 'rb') as f:
@@ -1567,12 +1567,88 @@ class MPK249MX(ControlSurface):
                     maps[dev.lower()] = pages
                     if data.get('faders'):
                         faders[dev.lower()] = data['faders']
+                devs = data.get('devices', []) or [os.path.splitext(n)[0]]
+                for number in data.get('presets', []) or []:
+                    if isinstance(number, int) and 1 <= number <= 30 and devs:
+                        presets[number] = devs[0].lower()   # keyboard preset -> this map (wins over the name)
             except Exception as e:
                 self.log_message('MPK249MX map %s not read: %s' % (n, e))
         self.log_message('MPK249MX device maps: %s' % (u', '.join(sorted(maps)) or u'none'))
         self._mx_maps_cache = (now, maps, stamp)
         self._mx_map_faders = faders
+        self._mx_map_presets = presets
         return maps
+
+    # --- Keyboard preset -> synth map (dobemad, 17 Dec): choosing a preset on the keyboard focuses the
+    # synth of its map, so the knobs get its pages. The map whose "presets" list has the preset's number
+    # wins; otherwise the preset's name (8 characters) is matched against the maps' device names.
+    @staticmethod
+    def _mx_alnum(text):
+        return u''.join(c for c in (text or u'').lower() if c.isalnum())
+
+    def _mx_map_for_preset(self, number, name):
+        maps = self._mx_device_maps()
+        if not maps:
+            return None
+        chosen = getattr(self, '_mx_map_presets', {}).get(number)
+        if chosen in maps:
+            return chosen
+        short = self._mx_alnum(name)
+        if len(short) < 3:
+            return None
+        for dev in sorted(maps):
+            full = self._mx_alnum(dev)
+            if full.startswith(short) or short.startswith(full):
+                return dev
+        return None
+
+    def _mx_walk_devices(self, devices):
+        for d in devices:
+            yield d
+            for chain in getattr(d, 'chains', ()) or ():
+                for inner in self._mx_walk_devices(chain.devices):
+                    yield inner
+
+    def _mx_focus_map_device(self, number, name):
+        dev = self._mx_map_for_preset(number, name)
+        if dev is None:
+            return
+        song = self.song()
+        tracks = [song.view.selected_track] + [t for t in song.tracks if t != song.view.selected_track]
+        for track in tracks:
+            if track is None:
+                continue
+            for device in self._mx_walk_devices(track.devices):
+                names = [getattr(device, 'class_display_name', u''), device.name]
+                if any(n and n.lower() == dev for n in names):
+                    try:
+                        if song.view.selected_track != track:
+                            song.view.selected_track = track
+                        song.view.select_device(device)
+                    except Exception as e:
+                        self.log_message('MPK249MX preset map: %s' % e)
+                        return
+                    self.log_message('MPK249MX preset %d %s -> map %s on %s' % (number, name, dev, track.name))
+                    self._mx_kbd_event('Map %s' % device.name)
+                    return
+        self.log_message('MPK249MX preset %d %s: map %s, but no such device in the set' % (number, name, dev))
+
+    # --- Parameter list for the plugin's map editor (dobemad, 17 Dec): the plugin asks with
+    # "MPK249PARAMLIST" on UDP 47251; the answer goes in chunks of 40 names:
+    # "MPK249PARAMLIST\t<device name>\t<class name>\t<first>\t<total>\t<name>\x1f<name>..."
+    PARAMLIST_CHUNK = 40
+
+    def _mx_send_param_list(self):
+        device = self._mx_focus_device()
+        if device is None:
+            self._mx_send_udp(u'MPK249PARAMLIST\t\t\t0\t0\t')
+            return
+        names = [p.name.replace(u'\t', u' ').replace(u'\x1f', u' ') for p in list(device.parameters)[1:]]   # 0 = Device On
+        dev = device.name.replace(u'\t', u' ')
+        cls = (getattr(device, 'class_display_name', u'') or u'').replace(u'\t', u' ')
+        for first in range(0, max(1, len(names)), self.PARAMLIST_CHUNK):
+            chunk = names[first:first + self.PARAMLIST_CHUNK]
+            self._mx_send_udp(u'MPK249PARAMLIST\t%s\t%s\t%d\t%d\t%s' % (dev, cls, first, len(names), u'\x1f'.join(chunk)))
 
     def _mx_device_map(self, device):
         if device is None:
@@ -4001,6 +4077,9 @@ class MPK249MX(ControlSurface):
             except Exception:
                 break
             text = data.decode('ascii', 'replace')
+            if text.startswith('MPK249PARAMLIST'):
+                self._mx_send_param_list()              # the plugin's map editor
+                continue
             if text.startswith('MPK249GOTOPAGE\t'):
                 try:
                     self._mx_goto_page(int(text.split('\t')[1]))   # from the plugin's Knobs tab
@@ -4954,6 +5033,7 @@ class MPK249MX(ControlSurface):
             preset = self._mx_kbd_global[0x01] + 1 if self._mx_kbd_global is not None else 0
             if old is not None:
                 self._mx_kbd_event('Preset %d %s' % (preset, name))
+                self._mx_focus_map_device(preset, name)   # the synth of that preset's map gets the knobs
             else:
                 self.log_message('MPK249MX keyboard preset %d %s: %s' % (preset, name, binascii.hexlify(body).decode('ascii')))
             return

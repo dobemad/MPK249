@@ -134,6 +134,24 @@ the answers to `test_results.txt` (and to Live's Log.txt). Lines: `midi b3 1d 01
 if sent by the keyboard on port 1), `wait 10` (about one second), `state` (selected track,
 its instrument, preset folder, scale, pad bank roles). Without the file nothing happens.
 
+## Synth maps (pages of parameters)
+
+A JSON file in `MPK249MX/maps` gives a plugin pages of 8 parameters: knobs A = the current page,
+knobs B = the next one, the panel arrows (or the menu) change page. The MPK249 Layouts plugin makes
+them in its Knobs tab (*Edit map...*). Format:
+
+```
+{"devices": ["Sylenth1"],
+ "pages": [{"name": "Filter", "params": [{"name": "Cutoff", "param": "<Live parameter name>"}, null, ...]}],
+ "faders": [24 entries, optional: the faders in Synth mode],
+ "presets": [1, 7]}
+```
+
+`presets` (optional): choosing one of these keyboard presets selects that synth in Live (the selected
+track first, then the others; inside racks too). Without it the preset's name is compared with the
+maps' device names (`SYLENTH1` -> Sylenth1). Needs `DISPLAY_FULL` (the script reads the active preset
+through MPK249MX_Port4).
+
 ## Install
 
 **Port 4 bridge (optional, recommended with MPK249 Layouts).** `MPK249MX_Port4` is a second, tiny

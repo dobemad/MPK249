@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "MpkCore.h"
+#include "MapEditor.h"
 
 // The 16 knobs A/B of the device focused in Live, sent by the MPK249MX script ("MPK249KNOBS" and
 // "MPK249PAGES" packets): shown in the Knobs tab and, for a moment, in an overlay window above Live
@@ -62,5 +63,7 @@ private:
     juce::ComboBox position;
     juce::Label note, pagesHead;
     juce::ListBox list { "Pages", this };
+    juce::TextButton editMap { "Edit map..." };
+    MapEditor mapEditor;
     std::string shownKey;
 };

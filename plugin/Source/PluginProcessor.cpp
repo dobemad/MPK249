@@ -1164,6 +1164,7 @@ void MPKLayoutsProcessor::ParameterListener::run()
             mpk::Bytes off, on;
             const bool padPacket = mpk::parsePadColoursPacket (packet, first, off, on);
             if (packet.rfind ("MPK249", 0) == 0) scriptSeen();
+            if (packet.rfind ("MPK249PARAMLIST", 0) == 0) MapParams::storeChunk (juce::String::fromUTF8 (packet.c_str()));   // map editor
             mpk::KnobsState knobs;
             std::vector<std::string> pageNames;
             if (mpk::parseKnobsPacket (packet, knobs))

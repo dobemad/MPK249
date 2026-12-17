@@ -104,6 +104,23 @@ with the transport stopped too (in time, but not locked to the bar). The address
 from the MPK261 map and were checked against an MPK249's RAM. In Live, where the keyboard follows Live's MIDI clock (Clock External), leave it off: the
 plugin shows a warning when it is on.
 
+## Knobs tab: pages of parameters for each synth (Ableton Live)
+
+The Knobs tab shows the knobs A and B of the device in focus in Live as the MPK249MX script maps
+them, with the pages of its map. **Edit map...** makes or changes that map:
+
+1. Select the synth in Live (its title bar), then press *Edit map...*: the script sends the list of its
+   parameters (MPK249MX 0.18 or newer).
+2. Pick a page (or *Add page*, give it a name), click a knob K1A-K8A, double-click a parameter: it goes
+   on that knob and the next knob is selected.
+3. *Save map* writes `Remote Scripts/MPK249MX/maps/<synth>.json`. The script reads it within 5 s:
+   knobs A = the page, knobs B = the next one, the panel arrows change page. Other parts of an existing
+   map (e.g. its faders) are kept.
+
+**Keyboard presets**: numbers 1-30 (e.g. `1, 7`). Choosing one of them on the keyboard selects that
+synth in Live, so the knobs get its pages at once. A preset that is in no map's list is matched by its
+name instead: a preset called `SYLENTH1` picks the Sylenth1 map. The preset's own CCs are not changed.
+
 ## Tracks tab: one master plugin for the whole set (Ableton Live)
 
 Instead of one plugin per track, put **one** MPK249 Layouts with all your layouts on any track and
