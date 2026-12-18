@@ -8,30 +8,26 @@ need the official update file (MPK249 & MPK261 PC 1.02 Update, from akaipro.com)
 file that is exactly version 1.02 is accepted (its SHA-256 is checked).
 
 Usage:
-  python mpk249_fw_patch.py --full  <Akai .upd>  <patched .upd>
-  python mpk249_fw_patch.py [options] <Akai .upd>  <patched .upd>
-  python mpk249_fw_patch.py [options] <Akai .syx>  <patched .syx>  [<Akai .upd> <patched .upd>]
+  python mpk249_fw_patch.py  <Akai .upd>  <patched .upd>
+  python mpk249_fw_patch.py  <Akai .syx>  <patched .syx>  [<Akai .upd> <patched .upd>]
 
 Open the patched .upd with the official Akai updater (MPK249/MPK261 MIDI Updater) to flash it.
 
---full      everything the MPKReborn script uses (recommended):
-            --knob --chars --split261 --levels --palette --label --fine
-Single patches (each one needs the ones above it in this list):
-  (always)  SysEx 02 (F0 47 00 24 02 00 00 F7) gives display and LEDs back to the keyboard.
-            With the original firmware a 01 (text) or 03 (LEDs) keeps them until power off.
-  --knob      while the script owns the display, the data knob, its click and the four arrows
-              go to the computer as SysEx on port 4 (41 00 02 14 pos / 40 00 02 id val).
-              Preset, Edit, Global, Program Change and Preview always give everything back.
-  --relative  like --knob, but the data knob sends +1/-1 (01/7F) instead of a position.
-  --chars     (with --knob) 02 with 1-64 data bytes loads the 8 custom LCD characters.
-  --levels    (with --chars) 03 with 86 bytes = a brightness level for every LED.
-  --palette   (with --levels) 03 70 ii r g b... loads pad colours 17-127 (lost at power off).
-  --fine      (with --palette) 17 brightness levels per LED instead of 9.
-  --label     the Global page reads "Version: V1.02 R9" so you can see the patch is on.
-  --nonames   (with --palette) no "Custom NNN" names in the Edit menu's pad colour pages.
-  --split     the MPK261 keyboard split works on the MPK249 too (set it in the preset).
-  --split261  (instead of --split) two keyboard zones like the MPK261: split and its menu pages.
-              Note: factory presets 1 and 7 have the split on at B3.
+There is one patch, with everything the MPKReborn script uses:
+  - SysEx 02 gives the display and the LEDs back to the keyboard (with the original firmware,
+    once a program writes them they stay taken until power off);
+  - while the script owns the display, the data knob, its click and the four arrows go to the
+    computer; Preset, Edit, Global, Program Change and Preview always give everything back;
+  - the 8 custom characters of the display (the script's bars and curves);
+  - a brightness level for every LED, 17 levels (many more pad colours);
+  - pad colours 17-127 loaded by the script (Live's clip colours);
+  - two keyboard zones like the MPK261: keyboard split and its menu pages
+    (factory presets 1 and 7 have the split on at B3);
+  - the Global page reads "Version: V1.02 R9", so you can see that the patch is on.
+
+Option:
+  --relative  the data knob sends +1 / -1 instead of a position (no dead first click).
+              Not yet tried on a keyboard. Set KNOB_RELATIVE = True in MPKReborn.py with it.
 
 Recovery: switch the keyboard on while holding the data knob pressed (Push to Enter):
 "Emergency Updater" appears; start the Akai updater, release the knob when it is ready and
@@ -375,7 +371,7 @@ def export_changes(d, flags, path):
     print("Wrote %s (%d runs, %d bytes)" % (path, len(runs), sum(len(r[1]) for r in runs)))
 
 
-FLAG_NAMES = {"knob": ("--knob", "--manopola"), "relative": ("--relative", "--relativa"), "split": ("--split",),
+FLAG_NAMES = {"knob": ("--knob", "--manopola"), "relative": ("--relative", "--relativa"), 
               "chars": ("--chars", "--caratteri"), "split261": ("--split261",), "levels": ("--levels", "--luci"),
               "palette": ("--palette", "--tavolozza"), "label": ("--label", "--etichetta"), "fine": ("--fine",),
               "nonames": ("--nonames", "--senzanomi")}
@@ -386,7 +382,10 @@ def main(argv):
         print(__doc__)
         return 0
     flags = {k: any(n in argv for n in names) for k, names in FLAG_NAMES.items()}
-    if "--full" in argv:
+    # The whole patch unless single parts are asked for (development only: --knob, --chars,
+    # --levels, --palette, --fine, --label, --nonames, --split261, see patch_image).
+    parts = [k for k in flags if flags[k] and k != "relative"]
+    if "--full" in argv or not parts:
         for k in FULL:
             flags[k] = True
     export = "--export" in argv

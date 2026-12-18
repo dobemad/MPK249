@@ -14,38 +14,38 @@ Live, no data knob (see "Without the patch" below).
 
 ## Two ways to patch
 
-- **In the plugin**: MPK249 Layouts, Script tab, **Patch a firmware file...**. Choose the Akai
-  `.upd` (or `.syx`); the plugin writes `<name> MPK Reborn.upd` next to it with the full patch.
+- **In the plugin**: MPK249 Layouts, Script tab, **Patch the Akai firmware file...**. Choose the
+  Akai `.upd` (or `.syx`); the plugin writes `<name> MPK Reborn.upd` next to it.
 - **From the command line** (Python 3, no extra packages):
 
   ```
-  python mpk249_fw_patch.py --full  "MPK249 & MPK261 1.02.upd"  "MPK249 MPK Reborn.upd"
+  python mpk249_fw_patch.py  "MPK249 & MPK261 1.02.upd"  "MPK249 MPK Reborn.upd"
   ```
 
-  `python mpk249_fw_patch.py --help` lists every option. A `.syx` works too (give a `.syx`
-  output name, and optionally an input and output `.upd` after it).
+  A `.syx` works too (give a `.syx` output name, and optionally an input and output `.upd` after it).
 
 Both give the same file: the plugin uses the patch data that this script exports
 (`--export`, see `plugin/Source/FirmwarePatchData.h`).
 
-## The patches
+## What the patch does
 
-`--full` (recommended) turns on everything the MPKReborn script uses. Each single patch needs
-the ones above it.
+There is one patch, with everything the MPKReborn script uses:
 
-| Option | What it does |
-| --- | --- |
-| always | SysEx 02 gives the display and LEDs back to the keyboard. With the original firmware, once a program writes the display (01) or the LEDs (03) they stay taken until power off. |
-| `--knob` | While the script owns the display, the data knob, its click and the four arrows go to the computer (SysEx on port 4). Preset, Edit, Global, Program Change and Preview give everything back. |
-| `--relative` | Like `--knob`, but the data knob sends +1 / -1 instead of a position. Not part of `--full`. |
-| `--chars` | Loads the 8 custom characters of the display (bars and curves of the script). |
-| `--levels` | A brightness level for every LED, so the pads can show many more colours. |
-| `--palette` | Pad colours 17-127 loaded by the script (the clip colours of Live). |
-| `--fine` | 17 brightness levels per LED instead of 9 (finer colours). |
-| `--label` | Global page shows "Version: V1.02 R9": this is how you check that the patch is on. |
-| `--split261` | Two keyboard zones like the MPK261: keyboard split and its menu pages. Factory presets 1 and 7 have the split on at B3. |
-| `--split` | Only the split, without the MPK261 menu pages (instead of `--split261`). |
-| `--nonames` | No "Custom NNN" names in the Edit menu's pad colour pages. |
+- SysEx 02 gives the display and the LEDs back to the keyboard. With the original firmware,
+  once a program writes the display or the LEDs they stay taken until power off.
+- While the script owns the display, the data knob, its click and the four arrows go to the
+  computer, so the script can show its menu. **Preset**, **Edit**, **Global**, **Program Change**
+  and **Preview** always give everything back to the keyboard.
+- The 8 custom characters of the display: the script's bars and envelope / filter curves.
+- A brightness level for every LED, 17 levels, so the pads show many more colours; pad
+  colours 17-127 are loaded by the script (the clip colours of Live).
+- Two keyboard zones like the MPK261: keyboard split and its menu pages. Factory presets 1
+  and 7 have the split on at B3: switch it off there if you don't want it.
+- The Global page reads "Version: V1.02 R9": this is how you check that the patch is on.
+
+One option: `--relative` makes the data knob send +1 / -1 instead of a position, so the first
+click is never lost. It has not been tried on a keyboard yet; with it set `KNOB_RELATIVE = True`
+in `MPKReborn.py`. The plugin's button makes the standard patch only.
 
 What changes in the firmware: a few bytes in the SysEx 02/03 handlers, the panel button and
 knob handlers and the LED driver, plus new routines in unused flash (0x08032700-0x080329FF).

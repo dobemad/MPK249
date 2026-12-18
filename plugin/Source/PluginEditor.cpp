@@ -85,7 +85,7 @@ Firmware 1.02 lets the computer write the display and the LEDs but never gives t
   - the Global page reads "Version: V1.02 R9", so you can see it is on.
 How:
   a. Download the official MPK249 / MPK261 firmware 1.02 update from akaipro.com (MPK249 > Downloads), unzip it and install the Akai updater.
-  b. Press "Patch the Akai firmware file..." and choose the Akai .upd. The plugin checks that it is exactly 1.02 and writes "... MPK Reborn.upd" next to it. (Same result: tools/firmware/mpk249_fw_patch.py --full in the GitHub repository.)
+  b. Press "Patch the Akai firmware file..." and choose the Akai .upd. The plugin checks that it is exactly 1.02 and writes "... MPK Reborn.upd" next to it. (Same result: tools/firmware/mpk249_fw_patch.py in the GitHub repository.)
   c. Close Live and every MIDI program. With the keyboard on, open the patched .upd in the Akai updater and update. Touch nothing until the keyboard starts again.
   d. Global page: "V1.02 R9".
 If the keyboard does not start, or to go back: switch it on holding the data knob pressed ("Emergency Updater"), start the Akai updater, release the knob when the updater is ready and flash the original .upd.
