@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.19.0'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.19.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -4945,6 +4945,35 @@ class MPKReborn(ControlSurface):
                                               for p in chosen], rebuild=build)
             return build()
 
+        pages = self._mx_device_map(device)
+        if pages:
+            # 18 Dec (dobemad, Diva): a device with a map is edited by the map's pages (Main, VCF,
+            # Env 1...), with the map's short names; parameters on no page go under "Other".
+            used = set()
+            page_items = []
+            for i, page in enumerate(pages):
+                chosen = []
+                entries = (page.get('params') or [])[:8]
+                for entry, target in zip(entries, self._mx_map_page_params(device, i)):
+                    if target is None or not target.is_enabled:
+                        continue
+                    used.add(id(target))
+                    label = (entry or {}).get('name') or target.name
+                    chosen.append((label, target))
+                if chosen:
+                    page_items.append((page.get('name') or u'Page %d' % (i + 1), chosen))
+            rest = [p for p in params if id(p) not in used]
+
+            def page_list(title, chosen):
+                def build():
+                    return self._mx_frame(title, [(u'%s: %s' % (label, p), 'sub', (lambda p=p: value_frame(p)))
+                                                  for label, p in chosen], rebuild=build)
+                return build()
+            items = [(u'+%s' % t, 'sub', (lambda t=t, c=c: page_list(t, c))) for t, c in page_items]
+            if rest:
+                items.append((u'+Other (%d)' % len(rest), 'sub', (lambda: param_list(u'Other', rest))))
+            if page_items:
+                return self._mx_frame(device.name, items)
         if len(params) < self.PARAM_GROUPS_MIN:
             return param_list(device.name, params)
         groups = {}          # group title -> list of (key, [params]) in Live's order
