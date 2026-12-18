@@ -67,8 +67,8 @@ juce_add_plugin(MPK249LayoutsFX
     AU_MAIN_TYPE kAudioUnitType_Effect
     BUNDLE_ID com.dobemad.mpk249layoutsfx)
 
-# Templates for "New layout" in the editor (BinaryData::LiveSuit_MPK249MX_syx ...).
-juce_add_binary_data(MPKTemplates SOURCES templates/LiveSuit_MPK249MX.syx templates/Generic.syx)
+# Templates for "New layout" in the editor (BinaryData::Ableton_MPK249MX_syx ...).
+juce_add_binary_data(MPKTemplates SOURCES templates/Ableton_MPK249MX.syx templates/Generic.syx)
 set_target_properties(MPKTemplates PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # The MPK249MX Remote Script for Ableton Live, copied by the "Install Ableton script..." button.
 juce_add_binary_data(MPKAbletonScript HEADER_NAME AbletonScript.h NAMESPACE AbletonScript
@@ -79,17 +79,27 @@ juce_add_binary_data(MPKAbletonPort4 HEADER_NAME AbletonPort4.h NAMESPACE Ableto
 set_target_properties(MPKAbletonPort4 PROPERTIES POSITION_INDEPENDENT_CODE ON)
 foreach(target MPK249Layouts MPK249LayoutsFX)
     target_sources(${target} PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LayoutSender.cpp
-                   Source/PresetEditor.cpp Source/KnobsView.cpp Source/MapEditor.cpp)
+                   Source/PresetEditor.cpp Source/KnobsView.cpp Source/MapEditor.cpp Source/FirmwarePatch.cpp)
     target_compile_definitions(${target} PUBLIC
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0
         # Without this JUCE adds 2048 hidden MIDI CC parameters to the VST3, and Live then
         # stops showing the plugin parameters ("Send now" included) to Remote Scripts.
         JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
     target_link_libraries(${target}
-        PRIVATE mpk_core MPKTemplates MPKAbletonScript MPKAbletonPort4 juce::juce_audio_utils
+        PRIVATE mpk_core MPKTemplates MPKAbletonScript MPKAbletonPort4 juce::juce_audio_utils juce::juce_cryptography
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 endforeach()
 target_compile_definitions(MPK249LayoutsFX PRIVATE MPK_EFFECT=1)
+
+# Command-line check of the firmware patch (needs the Akai file, so it is not part of the CI tests):
+# cmake -DMPK_FW_PATCH_TOOL=ON, then fw_patch <Akai .upd> <patched .upd>
+option(MPK_FW_PATCH_TOOL "Build the fw_patch command-line tool" OFF)
+if(MPK_FW_PATCH_TOOL)
+    juce_add_console_app(fw_patch PRODUCT_NAME "fw_patch")
+    target_sources(fw_patch PRIVATE Source/FirmwarePatch.cpp Source/FirmwarePatchTool.cpp)
+    target_compile_definitions(fw_patch PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(fw_patch PRIVATE juce::juce_core juce::juce_cryptography juce::juce_recommended_config_flags)
+endif()
 
 # Build stamp shown in the editor and in the log, so you can tell which build is installed.
 string(TIMESTAMP MPK_BUILD_DATE "%Y-%m-%d %H:%M" UTC)

@@ -112,7 +112,7 @@ int fieldValue (const Bytes& dump, Control, int index, const Field&);
 void setFieldValue (Bytes& dump, Control, int index, const Field&, int value);
 std::string optionLabel (const Field&, int value);   // the option's label, or the number
 // Knobs, faders, switches and DAW buttons whose settings differ from `reference` (e.g. "knob 3"):
-// in Live the MPK249MX script expects the LiveSuit controls.
+// in Live the MPK249MX script expects the controls of the Ableton preset.
 std::vector<std::string> changedControls (const Bytes& dump, const Bytes& reference);
 std::string noteName (int note);                     // 60 -> "C4"
 std::string octaveLabel (int note);                  // 48 -> "C3  (note 48, Live C2)": one way to name octaves in every tab

@@ -140,7 +140,18 @@ private:
 
     void showTab (int);
     juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, arpTab { "Arp" }, helpTab { "Help" },
-                     tracksTab { "Tracks" }, padsTab { "Pads" }, knobsTab { "Knobs" };
+                     tracksTab { "Tracks" }, padsTab { "Pads" }, knobsTab { "Knobs" }, scriptTab { "Script" };
+    // Script tab: the MPK249MX script, the Ableton preset, the firmware patch
+    juce::TextEditor scriptText;
+    juce::Label scriptStatus;
+    juce::TextButton storeAbleton { "Save the Ableton preset on the keyboard..." }, saveAbletonSyx { "Save the Ableton preset as .syx..." },
+                     patchFirmware { "Patch the Akai firmware file..." };
+    juce::HyperlinkButton akaiLink { "Akai firmware downloads (akaipro.com)", juce::URL ("https://www.akaipro.com/mpk249") },
+                          toolLink { "Firmware patcher for Python (GitHub)", juce::URL ("https://github.com/dobemad/MPK249/tree/main/tools/firmware") };
+    void refreshScriptStatus();
+    void storeAbletonPreset();
+    void saveAbletonPresetFile();
+    void patchFirmwareFile();
     TracksPanel tracksPanel;
     PadsPanel padsPanel;
     juce::Viewport padsView;
@@ -157,7 +168,7 @@ private:
     juce::ComboBox portBox, channelBox, ccBox;
     juce::TextButton refreshPorts { "Refresh" }, addFile { "Add preset files..." }, addSlot { "Add stored preset..." },
                      remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },
-                     editable { "Make editable" }, installScript { "Install Ableton script..." };
+                     editable { "Make editable" }, installScript { "Install / update the script..." };
     juce::ToggleButton pcToggle { "Program Change selects layout" }, loadToggle { "Send the layout when the project opens" },
                       paramToggle { "Link with the MPK249MX script (Live): tracks, pad roles and colours, knobs view" };
     juce::TextEditor labelEdit, displayEdit;

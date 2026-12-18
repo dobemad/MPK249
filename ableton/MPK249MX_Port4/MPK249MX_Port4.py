@@ -2,9 +2,11 @@
 #   "MPK249PING"                       -> answers "MPK249PONG" to the sender (the plugin checks the bridge)
 #   "MPK249SYSEX\t<hex>\t<hex>..."     -> each hex string is one SysEx message (F0 ... F7), sent in order
 #   "MPK249GOODBYE\t<hex>..."         -> SysEx kept and sent when Live closes (MPK249MX: give the display back)
+#   "MPK249LISTEN"                     -> for 10 s the sender gets the keyboard's SysEx too (the plugin reads presets)
 # SysEx coming from the keyboard on port 4 goes to UDP 47251 as "MPK249SYSEXIN\t<hex>".
 from __future__ import absolute_import, print_function, unicode_literals
 import socket
+import time
 import binascii
 import traceback
 from _Framework.ControlSurface import ControlSurface
@@ -21,6 +23,7 @@ class MPK249MX_Port4(ControlSurface):
         self._queue = []
         self._goodbye = []
         self._sent = 0
+        self._listeners = {}       # address -> time until it gets the keyboard's SysEx
         self._socket = None
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -72,7 +75,9 @@ class MPK249MX_Port4(ControlSurface):
             except (socket.error, OSError):
                 return
             text = data.decode('ascii', 'ignore')
-            if text.startswith('MPK249PING'):
+            if text.startswith('MPK249LISTEN'):
+                self._listeners[sender] = time.time() + 10.0
+            elif text.startswith('MPK249PING'):
                 try:
                     self._socket.sendto(b'MPK249PONG', sender)
                 except Exception:
@@ -98,5 +103,11 @@ class MPK249MX_Port4(ControlSurface):
             if self._socket is not None:
                 text = 'MPK249SYSEXIN\t' + binascii.hexlify(bytearray(midi_bytes)).decode('ascii')
                 self._socket.sendto(text.encode('ascii'), ('127.0.0.1', ANSWER_PORT))
+                now = time.time()
+                for address, until in list(self._listeners.items()):
+                    if until < now:
+                        del self._listeners[address]
+                    else:
+                        self._socket.sendto(text.encode('ascii'), address)
         except Exception:
-            pass
+            pass

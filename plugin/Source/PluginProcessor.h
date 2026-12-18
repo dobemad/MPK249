@@ -69,6 +69,7 @@ public:
     void selectLayout (int index);                       // set the parameter (host sees it) and apply
     // Write layout `index` (a live layout) into keyboard memory `slot` (1-30): saved, survives power off.
     bool storeLayoutInMemory (int index, int slot);
+    bool storeDumpInMemory (mpk::Bytes dump, int slot, const juce::String& label);   // any preset into a slot, for good
 
     // --- preset editor (message thread) ---
     // Changes the dump of live layout `index` (1-based). With liveEdit on, the keyboard follows:

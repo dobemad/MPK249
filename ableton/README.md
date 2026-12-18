@@ -1,7 +1,8 @@
 # MPK249MX: Ableton Live Remote Script
 
 A control surface script for Ableton Live 11 and newer (Live 12 / 13 too), made for the
-MPK249 with its preset **LiveSuit** (slot 25).
+MPK249 with the **Ableton preset** (`plugin/templates/Ableton_MPK249MX.syx`), in any of
+the keyboard's 30 slots.
 
 | Control | Does |
 | --- | --- |
@@ -56,7 +57,7 @@ translating the pads' notes inside Live, as Push does, so changing role or scale
   arrows one step at a time, or with knob C7 by 4 scenes on a track without a Drum Rack), in their colours; a playing clip is green, a recording one red, one about to start or stop blinks. A second Clips bank shows the next 4 tracks.
 - **Scale written by the plugin** and **Preset notes**: the script leaves the bank alone.
 
-Keep preset 25 (LiveSuit) on the keyboard: the script expects its pad notes.
+Keep the Ableton preset selected on the keyboard: the script expects its pad notes.
 
 ## Simple recording (Session view)
 
@@ -65,7 +66,7 @@ For recording without worrying about playing in time:
 - **Loop** (transport): *Capture MIDI*. Play freely, then press Loop: Live makes a clip of
   what you just played and loops it (with the transport stopped it also guesses the tempo).
   In Arrangement view Loop still turns the loop on and off.
-- **REC** (and **Enter** of the DAW keypad, CC 90 in the LiveSuit preset): records a
+- **REC** (and **Enter** of the DAW keypad, CC 90 in the Ableton preset): records a
   clip of fixed length in the first free slot of the selected track, then it loops on its own.
   Notes are quantized to 1/16 while recording, the metronome is on only while recording.
   Press REC again to stop early. In Arrangement view REC is Live's record button as before.
@@ -76,7 +77,7 @@ Then move to the next track (Left / Right) and record the next instrument.
 
 ## Preset - / + (switches 23 and 24, knob C8)
 
-Switches 23 and 24 (bank C, CC 112 and 113 on USB A4 in the LiveSuit preset) and knob C8
+Switches 23 and 24 (bank C, CC 112 and 113 on USB A4 in the Ableton preset) and knob C8
 step through the sounds of the selected track's instrument, like the preset buttons of Push.
 The MPK249 Layouts plugin and effects are skipped, even when their window is open.
 
@@ -124,7 +125,7 @@ Sounds, Drums, Instruments, Audio Effects, MIDI Effects, Plug-ins, User Library.
 
 The path shows in Live's status bar, the item on the keyboard screen. After 30 s without a
 move the browser closes; outside the browser the arrows move between tracks and scenes again.
-Needs the LiveSuit preset with Enter on CC 90 (plugin/templates/LiveSuit_MPK249MX.syx).
+Needs the Ableton preset with Enter on CC 90 (plugin/templates/Ableton_MPK249MX.syx).
 
 ## Test commands
 
@@ -161,8 +162,8 @@ computer), so port 4 is never busy or "not found". Without it the plugin opens p
 other DAWs.
 
 Get `MPK249MX-for-Ableton-Live.zip` from the [release](https://github.com/dobemad/MPK249/releases)
-(only Ableton Live users need it), or press **Install Ableton script...** in the MPK249 Layouts
-plugin (Layouts tab): it finds the User Library, or asks you where it is, and copies the script.
+(only Ableton Live users need it), or press **Install / update the script...** in the MPK249 Layouts
+plugin (Script tab, which also explains these steps): it finds the User Library, or asks you where it is, and copies the script.
 
 By hand:
 
@@ -172,11 +173,12 @@ By hand:
    Input **MPK249** and Output **MPK249** (the keyboard's first port).
 3. Leave the 4th port (`MIDIIN4` / `MIDIOUT4 (MPK249)`, *MPK249 (Port 4)*) with Track and
    Remote **off**: the MPK249 Layouts plugin uses it.
-4. On the keyboard select preset 25 (LiveSuit), or send it from the editor.
+4. Put the Ableton preset on the keyboard, in any slot (the plugin's Script tab has
+   **Save the Ableton preset on keyboard...**, or send the .syx with the editor app), and select it.
 
 ## Layouts that keep the script working
 
 The script listens for the CCs in the table above. A layout made for a synth should change
 the knobs of a bank the script does not use, the pads and their colours, and leave
-transport, DAW buttons, faders and switches as in LiveSuit. Otherwise those controls stop
+transport, DAW buttons, faders and switches as in the Ableton preset. Otherwise those controls stop
 driving Live while that layout is on the keyboard.

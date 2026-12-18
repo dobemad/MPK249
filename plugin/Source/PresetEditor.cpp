@@ -312,6 +312,9 @@ PresetEditorPanel::PresetEditorPanel (MPKLayoutsProcessor& p) : proc (p)
     storeButton.onClick = [this] { storeInMemory(); };
     sendButton.onClick = [this] { if (current > 0) proc.selectLayout (current); };
     sendButton.setColour (juce::TextButton::buttonColourId, accent);
+    newButton.setTooltip ("Read a preset from the keyboard, or start a new layout from the Ableton or the generic preset");
+    sendButton.setTooltip ("Puts this layout on the keyboard now, in the active preset's RAM: instant, nothing saved");
+    storeButton.setTooltip ("Saves this layout on the keyboard in one of its 30 slots, for good");
     follow.setToggleState (proc.liveEdit.load(), juce::dontSendNotification);
     follow.onClick = [this] { proc.liveEdit = follow.getToggleState(); };
     liveMap.setToggleState (true, juce::dontSendNotification);
@@ -360,9 +363,10 @@ void PresetEditorPanel::loadCurrent()
     }
     else
     {
-        // Nothing editable: show LiveSuit (preset 25), the map the Ableton script works with.
-        dump.assign ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
-                     (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+        // Nothing editable: show the Ableton preset (the map the MPK249MX script works with) as a reference.
+        dump.assign ((const uint8_t*) BinaryData::Ableton_MPK249MX_syx,
+                     (const uint8_t*) BinaryData::Ableton_MPK249MX_syx + BinaryData::Ableton_MPK249MX_syxSize);
+        dump = mpk::withDisplayName (dump, "Ableton");
         nameEdit.setText ({}, juce::dontSendNotification);
     }
     showingTemplate = ! ok;
@@ -370,16 +374,19 @@ void PresetEditorPanel::loadCurrent()
     saveButton.setEnabled (ok);
     storeButton.setEnabled (ok);
     sendButton.setEnabled (current > 0);
-    if (layouts.isEmpty())
-        info.setText ("No layouts yet: this is LiveSuit (preset 25), the map the Ableton script uses, shown read-only. Click a control "
-                      "to see what it does. Press \"New layout...\" to make an editable copy, or add preset files in the Layouts tab.",
+    if (! ok && current <= 0)
+        info.setText ("Nothing to edit yet. \"Open / new...\": read any preset (1-30) from the keyboard, or start from the Ableton "
+                      "preset (the map the MPK249MX script expects) or from a generic one. Then change it here: \"Send to keyboard\" "
+                      "tries it at once (the active preset's RAM, nothing saved), \"Save on keyboard...\" stores it in a slot for good. "
+                      "The drawing shows the Ableton preset, read-only, as a reference: click a control to see what it does.",
                       juce::dontSendNotification);
-    else if (! ok && current > 0)
-        info.setText ("This layout is a preset stored in the keyboard: the plugin only selects it. Press \"Make editable\" to "
-                      "read it from the keyboard (about a second) and edit it here. The drawing shows LiveSuit (preset 25).",
+    else if (! ok)
+        info.setText ("This layout only selects a preset stored in the keyboard. Press \"Make editable\" to read it from the "
+                      "keyboard (about a second) and edit it here. The drawing shows the Ableton preset as a reference.",
                       juce::dontSendNotification);
     else
-        info.setText ("Click a pad, knob, fader, switch or DAW button. A-D and A-C change bank.", juce::dontSendNotification);
+        info.setText ("Click a pad, knob, fader, switch or DAW button. A-D and A-C change bank. \"Send to keyboard\" tries the layout "
+                      "(RAM, nothing saved); \"Save on keyboard...\" stores it in a slot.", juce::dontSendNotification);
     editableButton.setVisible (! ok && current > 0);
     keyboard.setDump (&dump);
     select (sel);
@@ -422,7 +429,7 @@ void PresetEditorPanel::buildFields()
                                               "a scale written by the plugin", "the notes of the preset" };
             const int role = proc.getBanks()[(size_t) (sel.index / 16)].role;
             what = juce::String ("In Live this bank plays ") + roleText[juce::jlimit (0, 5, role)]
-                   + " (Pads tab). The script expects the LiveSuit pad notes.";
+                   + " (Pads tab), with the colours chosen there: the script sets them, not this preset. It expects the Ableton preset's pad notes.";
         }
         else if (sel.kind != mpk::Control::Keys)
         {
@@ -438,7 +445,7 @@ void PresetEditorPanel::buildFields()
         }
     }
     fieldTitle.setText (name, juce::dontSendNotification);
-    info.setText (showingTemplate ? what + (what.isEmpty() ? "" : "\n") + "LiveSuit is shown read-only: press \"New layout...\" for an editable copy."
+    info.setText (showingTemplate ? what + (what.isEmpty() ? "" : "\n") + "The Ableton preset is shown read-only: \"Open / new...\" for one you can edit."
                                   : what, juce::dontSendNotification);
 
     const int type = typeOfSelected();
@@ -505,18 +512,44 @@ void PresetEditorPanel::timerCallback()
 void PresetEditorPanel::newFromTemplate()
 {
     juce::PopupMenu m;
-    m.addItem (1, "Ableton + MPK249MX script (LiveSuit: transport, mixer, device)");
-    m.addItem (2, "Generic (plain MIDI CC layout, not tied to the script)");
-    if (! dump.empty()) m.addItem (3, "Copy of this layout");
+    juce::PopupMenu stored;
+    for (int s = 1; s <= 30; ++s) stored.addItem (100 + s, "Preset " + juce::String (s));
+    m.addSubMenu ("Read a preset from the keyboard", stored);
+    m.addSeparator();
+    m.addItem (1, "New from the Ableton preset (the map the MPK249MX script expects)");
+    m.addItem (2, "New from a generic preset (plain MIDI CCs, not tied to the script)");
+    if (! dump.empty() && ! showingTemplate) m.addItem (3, "Copy of this layout");
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (newButton), [this] (int choice) {
+        if (choice > 100) { readFromKeyboard (choice - 100); return; }
         mpk::Bytes d;
         juce::String label;
-        if (choice == 1) { d.assign ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx, (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize); label = "MPK249MX layout"; }
+        if (choice == 1)
+        {
+            d.assign ((const uint8_t*) BinaryData::Ableton_MPK249MX_syx, (const uint8_t*) BinaryData::Ableton_MPK249MX_syx + BinaryData::Ableton_MPK249MX_syxSize);
+            d = mpk::withDisplayName (d, "Ableton");
+            label = "Ableton preset";
+        }
         else if (choice == 2) { d.assign ((const uint8_t*) BinaryData::Generic_syx, (const uint8_t*) BinaryData::Generic_syx + BinaryData::Generic_syxSize); label = "Generic layout"; }
         else if (choice == 3) { d = dump; label = layouts.getReference (current - 1).label + " copy"; }
         else return;
         const int index = proc.addLayoutFromDump (label, d);
         if (index > 0) selectLayout (index);
+    });
+}
+
+void PresetEditorPanel::readFromKeyboard (int slot)
+{
+    proc.addStoredLayout (slot);
+    const int index = proc.getLayouts().size();
+    layouts = proc.getLayouts();
+    fillLayoutBox();
+    info.setText ("Reading preset " + juce::String (slot) + " from the keyboard...", juce::dontSendNotification);
+    juce::Component::SafePointer<PresetEditorPanel> safe (this);
+    proc.makeEditable (index, [safe, index] (juce::String error) {
+        if (safe == nullptr) return;
+        if (error.isNotEmpty())
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "MPK249 Layouts", error);
+        safe->selectLayout (index);
     });
 }
 
@@ -541,14 +574,12 @@ void PresetEditorPanel::storeInMemory()
     if (dump.empty() || current <= 0) return;
     juce::PopupMenu m;
     for (int s = 1; s <= 30; ++s)
-        m.addItem (s, "Preset " + juce::String (s) + (s == 25 ? "  (LiveSuit: the Ableton script needs it)" : ""));
+        m.addItem (s, "Preset " + juce::String (s));
     juce::Component::SafePointer<PresetEditorPanel> safe (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&storeButton), [safe] (int slot) {
         if (safe == nullptr || slot <= 0) return;
         juce::String text = "The layout is saved on the keyboard as preset " + juce::String (slot)
                             + ", for good (it stays after power off). The preset saved there now is lost unless you have a copy (e.g. the editor app's backup).";
-        if (slot == 25)
-            text += "\n\nPreset 25 is LiveSuit, the map of knobs and switches the MPK249MX script expects in Live.";
         juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, "Save preset " + juce::String (slot),
                                             text, "Save", "Cancel", nullptr,
                                             juce::ModalCallbackFunction::create ([safe, slot] (int ok) {
@@ -575,7 +606,7 @@ void PresetEditorPanel::resized()
     top.removeFromRight (6);
     saveButton.setBounds (top.removeFromRight (120));
     top.removeFromRight (6);
-    storeButton.setBounds (top.removeFromRight (110));
+    storeButton.setBounds (top.removeFromRight (140));
     top.removeFromRight (6);
     newButton.setBounds (top.removeFromRight (110));
     top.removeFromRight (6);

@@ -117,6 +117,12 @@ bool MPKLayoutsProcessor::storeLayoutInMemory (int index, int slot)
         if (l.display.isNotEmpty()) dump = mpk::withDisplayName (dump, l.display.toStdString());
         name = l.label;
     }
+    return storeDumpInMemory (std::move (dump), slot, name);
+}
+
+bool MPKLayoutsProcessor::storeDumpInMemory (mpk::Bytes dump, int slot, const juce::String& name)
+{
+    if (slot < 1 || slot > 30 || dump.size() < mpk::kDumpSize) return false;
     dump = mpk::repairTail (dump);
     dump[7] = (uint8_t) slot;   // the memory the keyboard stores the preset in
     LayoutSender::Job job;
@@ -184,22 +190,21 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
     job.label = l.label;
     if (scriptActive())
     {
-        // In Live the MPK249MX script needs the LiveSuit controls (preset 25): warn about a layout
+        // In Live the MPK249MX script needs the controls of the Ableton preset: warn about a layout
         // that moves knobs, faders or switches elsewhere.
         juce::String warning;
-        if (! l.live && l.slot != 25)
-            warning = "stored preset " + juce::String (l.slot) + " is not LiveSuit (25): the script's knobs and switches may not work";
-        else if (l.live)
+        // A stored preset can be the Ableton preset in any slot: only live layouts are checked.
+        if (l.live)
         {
-            const mpk::Bytes tmpl ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
-                                   (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+            const mpk::Bytes tmpl ((const uint8_t*) BinaryData::Ableton_MPK249MX_syx,
+                                   (const uint8_t*) BinaryData::Ableton_MPK249MX_syx + BinaryData::Ableton_MPK249MX_syxSize);
             const mpk::Bytes mine ((const uint8_t*) l.dump.getData(), (const uint8_t*) l.dump.getData() + l.dump.getSize());
             const auto changed = mpk::changedControls (mine, tmpl);
             if (! changed.empty())
             {
                 juce::StringArray names;
                 for (size_t i = 0; i < changed.size() && i < 4; ++i) names.add (changed[i]);
-                warning = juce::String ((int) changed.size()) + " controls differ from LiveSuit (" + names.joinIntoString (", ")
+                warning = juce::String ((int) changed.size()) + " controls differ from the Ableton preset (" + names.joinIntoString (", ")
                           + (changed.size() > 4 ? ", ..." : "") + "): the script may lose them";
             }
         }
@@ -351,12 +356,12 @@ void MPKLayoutsProcessor::setBanks (const Banks& now)
         before = banks;
         banks = now;
     }
-    // Plugin banks get their scale; a bank that was Plugin gets its notes back: the LiveSuit ones
+    // Plugin banks get their scale; a bank that was Plugin gets its notes back: the Ableton preset ones
     // in Live (the script translates those), else the layout on the keyboard is sent again.
     std::vector<mpk::Bytes> msgs = pluginBankMessages();
     bool resend = false;
-    const mpk::Bytes liveSuit ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
-                               (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+    const mpk::Bytes liveSuit ((const uint8_t*) BinaryData::Ableton_MPK249MX_syx,
+                               (const uint8_t*) BinaryData::Ableton_MPK249MX_syx + BinaryData::Ableton_MPK249MX_syxSize);
     for (int b = 0; b < 4; ++b)
         if (before[(size_t) b].role == mpk::kRolePlugin && now[(size_t) b].role != mpk::kRolePlugin)
         {
@@ -647,9 +652,9 @@ void MPKLayoutsProcessor::makeEditable (int index, std::function<void (juce::Str
         if (! *flag) return;
         if (error.isEmpty())
         {
-            // Settings not found in RAM (and the header) come from the LiveSuit template.
-            const mpk::Bytes tmpl ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
-                                   (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+            // Settings not found in RAM (and the header) come from the Ableton template.
+            const mpk::Bytes tmpl ((const uint8_t*) BinaryData::Ableton_MPK249MX_syx,
+                                   (const uint8_t*) BinaryData::Ableton_MPK249MX_syx + BinaryData::Ableton_MPK249MX_syxSize);
             const auto dump = mpk::ramToDump (ram, tmpl, slot);
             const juce::ScopedLock sl (layoutLock);
             if (index <= layouts.size() && ! layouts.getReference (index - 1).live && layouts.getReference (index - 1).slot == slot)
@@ -1244,9 +1249,9 @@ void MPKLayoutsProcessor::ParameterListener::run()
             if (restore.isEmpty())
             {
                 // No layout sent from here (e.g. only the script drives the keyboard): put back the
-                // name of the LiveSuit preset the script works with, never leave the text on screen.
-                const mpk::Bytes liveSuit ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
-                                           (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+                // name of the Ableton preset the script works with, never leave the text on screen.
+                const mpk::Bytes liveSuit ((const uint8_t*) BinaryData::Ableton_MPK249MX_syx,
+                                           (const uint8_t*) BinaryData::Ableton_MPK249MX_syx + BinaryData::Ableton_MPK249MX_syxSize);
                 restore = juce::String (mpk::presetName (liveSuit));
             }
             if (restore.isNotEmpty())

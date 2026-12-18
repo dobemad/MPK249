@@ -61,6 +61,7 @@ private:
     void setStatus (const juce::String& s);
     bool sendJob (const Job& job, int index, const juce::String& reason = {});
     void readJob (const Read& read);
+    juce::String readViaBridge (const Read& read, mpk::Bytes& ram);   // in Live, through MPK249MX_Port4
     void sendPadOverlay();
 
     Provider provider;

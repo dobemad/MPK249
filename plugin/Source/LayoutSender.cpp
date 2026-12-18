@@ -340,7 +340,7 @@ struct Answers : public juce::MidiInputCallback
         arrived.signal();
     }
     // Waits for the answer to address `addr`.
-    bool wait (int addr, mpk::Bytes& data, int timeoutMs = 600)
+    bool wait (int addr, mpk::Bytes& data, int timeoutMs = 600, int size = -1)
     {
         const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
         for (;;)
@@ -351,7 +351,9 @@ struct Answers : public juce::MidiInputCallback
                 {
                     int a = -1;
                     mpk::Bytes d;
-                    if (mpk::parseReadAnswer (*it, a, d) && a == addr) { data = std::move (d); got.erase (it); return true; }
+                    // (size: in Live the script's own reads come back through the bridge too)
+                    if (mpk::parseReadAnswer (*it, a, d) && a == addr && (size < 0 || (int) d.size() == size))
+                    { data = std::move (d); got.erase (it); return true; }
                 }
                 got.clear();
             }
@@ -378,13 +380,85 @@ juce::MidiDeviceInfo findInput()
 }
 } // namespace
 
+// In Live the MPK249MX_Port4 bridge holds port 4: the requests go through it and it sends the
+// keyboard's answers back to this socket for 10 s after "MPK249LISTEN".
+juce::String LayoutSender::readViaBridge (const Read& read, mpk::Bytes& ram)
+{
+    juce::DatagramSocket s (false);
+    if (! s.bindToPort (0, "127.0.0.1")) return "Cannot open a local socket for the port 4 bridge";
+    Answers answers;
+    double listenedAt = 0.0;
+    auto listen = [&] {
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (now - listenedAt < 5000.0) return;
+        listenedAt = now;
+        s.write ("127.0.0.1", kBridgePort, "MPK249LISTEN", 12);
+    };
+    auto send = [&] (const mpk::Bytes& m) {
+        listen();
+        const auto text = ("MPK249SYSEX\t" + juce::String::toHexString (m.data(), (int) m.size(), 0)).toStdString();
+        s.write ("127.0.0.1", kBridgePort, text.data(), (int) text.size());
+    };
+    // Packets from the bridge go into `answers`, the way the MIDI input does elsewhere.
+    auto pump = [&] (int ms) {
+        const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) ms;
+        while (juce::Time::getMillisecondCounter() < end)
+        {
+            if (s.waitUntilReady (true, 20) != 1) continue;
+            char buffer[2048];
+            const int n = s.read (buffer, (int) sizeof (buffer) - 1, false);
+            if (n <= 0) continue;
+            const juce::String text (buffer, (size_t) n);
+            if (! text.startsWith ("MPK249SYSEXIN\t")) continue;
+            juce::MemoryBlock mb;
+            mb.loadFromHexString (text.fromFirstOccurrenceOf ("\t", false, false).trim());
+            const juce::ScopedLock sl (answers.lock);
+            answers.got.emplace_back ((const uint8_t*) mb.getData(), (const uint8_t*) mb.getData() + mb.getSize());
+            answers.arrived.signal();
+        }
+    };
+    auto waitFor = [&] (int addr, mpk::Bytes& data, int size) {
+        for (int i = 0; i < 30; ++i)                 // up to 3 s: the bridge sends 3 messages per 100 ms tick
+        {
+            pump (100);
+            if (answers.wait (addr, data, 0, size)) return true;
+        }
+        return false;
+    };
+    setStatus ("Reading preset " + juce::String (read.slot) + " from the keyboard (through Live)...");
+    listen();
+    mpk::Bytes data;
+    int previous = 0;
+    if (read.nameOnly)
+    {
+        send (mpk::readGlobalRequest (0, 2));
+        if (waitFor (0, data, -1) && data.size() > 1) previous = data[1] + 1;
+    }
+    send (mpk::selectPresetMessage (read.slot));
+    pump (400);                                      // let the keyboard load the preset
+    const int size = read.nameOnly ? mpk::kNameLen : mpk::kRamSize;
+    for (int addr = 0; addr < size; addr += 64)
+    {
+        const int n = juce::jmin (64, size - addr);
+        send (mpk::readRequest (addr, n));
+        if (waitFor (addr, data, n)) ram.insert (ram.end(), data.begin(), data.end());
+        else return "No answer from the keyboard through Live (address " + juce::String::toHexString (addr)
+                    + "). Update the scripts in Live (Script tab: Install / update the script) and restart Live.";
+    }
+    if (read.nameOnly && previous > 0 && previous != read.slot)
+        send (mpk::selectPresetMessage (previous));
+    return {};
+}
+
 void LayoutSender::readJob (const Read& read)
 {
     mpk::Bytes ram;
     juce::String error;
     const auto outInfo = findPort (getPortName());
     const auto inInfo = findInput();
-    if (outInfo.identifier.isEmpty() || inInfo.identifier.isEmpty())
+    if (bridgeAlive())
+        error = readViaBridge (read, ram);   // Live holds port 4 (MPK249MX_Port4): ask and listen through it
+    else if (outInfo.identifier.isEmpty() || inInfo.identifier.isEmpty())
         error = "MPK keyboard not found (port 4 in and out)";
     else
     {

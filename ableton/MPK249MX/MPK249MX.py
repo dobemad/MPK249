@@ -53,7 +53,7 @@ from _Framework.DrumRackComponent import DrumRackComponent
 from _Framework.MidiMap import MidiMap as MidiMapBase
 from _Framework.MidiMap import make_button, make_encoder
 
-# Preset - / + buttons: switches 23 and 24 (bank C) of the LiveSuit preset, USB A4, CC 112 / 113.
+# Preset - / + buttons: switches 23 and 24 (bank C) of the Ableton preset (plugin/templates/Ableton_MPK249MX.syx), USB A4, CC 112 / 113.
 PRESET_CHANNEL = 3
 PRESET_PREV_CC = 112
 PRESET_NEXT_CC = 113
@@ -62,7 +62,7 @@ PRESET_NEXT_CC = 113
 # USB A6; pad n then picks program n of the selected track's instrument. Live does not pass
 # Program Change from the keyboard to plugins, so the pads send notes and the script does it.
 PROGRAM_PAD_CHANNEL = 5
-# Enter of the DAW keypad (LiveSuit preset, Common channel): records like REC, or loads the
+# Enter of the DAW keypad (Ableton preset, Common channel): records like REC, or loads the
 # selected item while browsing (knob C8 or an empty track).
 ENTER_CC = 90
 # Full keyboard display (4 lines x 20, SysEx 01 found in firmware 1.02, sent through MPK249MX_Port4):
@@ -301,13 +301,13 @@ class MPK249MX(ControlSurface):
     #   Clips   a 4x4 clip grid (the first Clips bank = tracks 1-4 from the selected one, the next 5-8...)
     #   Plugin  the plugin writes its own scale into the keyboard's notes: the script leaves the bank alone
     #   Preset  the preset's own notes, untouched
-    # The keyboard keeps the LiveSuit notes (60-86 on USB A2-A5); the script translates every pad to the
+    # The keyboard keeps the Ableton preset notes (60-86 on USB A2-A5); the script translates every pad to the
     # note it plays, as Push does: a new scale or role is instant and nothing is written into the notes.
     ROLE_DRUMS, ROLE_SCALE, ROLE_CHORDS, ROLE_CLIPS, ROLE_PLUGIN, ROLE_PRESET = range(6)
     ROLE_NAMES = ('drums', 'scale', 'chords', 'clips', 'plugin', 'preset')
     DEFAULT_ROLES = (ROLE_DRUMS, ROLE_SCALE, ROLE_CHORDS, ROLE_CLIPS)
     DEFAULT_OCTAVES = (2, 1, 1, 1)      # first pad of a scale bank: octave 1 = C1 (note 36), 2 = C2...
-    BANK_CHANNELS = (1, 2, 3, 4)        # USB A2-A5 in LiveSuit (0-based MIDI channels)
+    BANK_CHANNELS = (1, 2, 3, 4)        # USB A2-A5 in the Ableton preset (0-based MIDI channels)
     ROLES_PORT = 47253                  # older plugins send "MPK249ROLES\t<roles>\t<octaves>" here (now: settings file)
     GRID_NOTES = (60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84, 86)   # pads 1-16 of a bank
     PAD_OFF, PAD_GREY = 0, 16
@@ -2595,7 +2595,7 @@ class MPK249MX(ControlSurface):
         self._mx_say('Clip grid: scenes %d-%d' % (target + 1, min(len(scenes), target + 4)), 'Scn%3d' % (target + 1))
 
     def _mx_on_select(self, value, sender):
-        # The switches of bank A are Toggle in LiveSuit: every message is a press.
+        # The switches of bank A are Toggle in the Ableton preset: every message is a press.
         # Selecting the same track again does nothing, so Momentary works too.
         # Press again on the selected track: arm on / off.
         tracks = self.get_all_tracks(only_visible=True)

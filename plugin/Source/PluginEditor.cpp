@@ -1,6 +1,8 @@
 #include "PluginEditor.h"
 #include "AbletonScript.h"
 #include "AbletonPort4.h"
+#include "FirmwarePatch.h"
+#include "BinaryData.h"
 
 namespace
 {
@@ -16,13 +18,14 @@ TABS
 Layouts - the list. Number N is the layout that goes on the keyboard when the Layout parameter is N.
   Add preset files: a .syx preset (one preset, saved by the editor app or by the keyboard's Send Program). It is written live into the RAM of the keyboard's active preset: instant, nothing saved. Turning the keyboard off or changing preset brings the stored one back.
   Add stored preset: one of the 30 presets saved in the keyboard. Sending it = selecting that preset on the keyboard. The plugin asks the keyboard for its name (it selects the slot for a moment, then goes back).
-  Make editable: reads a stored preset from the keyboard (about a second; it opens port 4 in and out together) and turns it into a live layout you can change in the Edit tab. Preset-wide settings that are not readable come from the LiveSuit template.
+  Make editable: reads a stored preset from the keyboard (about a second; it opens port 4 in and out together) and turns it into a live layout you can change in the Edit tab. Preset-wide settings that are not readable come from the Ableton preset.
   Up / Down / Remove: order of the list. Name: shown in the list. Screen (8): name on the keyboard display (live layouts only).
   Send to keyboard (or double-click a row): sends that layout now and sets the Layout parameter to it.
   Send the layout when the project opens: the project brings its keyboard back.
   Program Change / CC (AU and Standalone only; the VST3 receives neither): select a layout from MIDI messages.
-Edit - the preset editor. Pick a layout, click a control on the drawing, change its fields below it. "Show what each control does in Live" writes on the drawing the job each knob, fader and switch has with the MPK249MX script (from the CC and channel it sends: give a control another one's CC and it takes over that job); with no layout the drawing shows LiveSuit (preset 25). A-D (pads) and A-C (knobs, faders, switches) change bank. Click the keys for the keyboard's own MIDI channel and octave: every live layout sends them too, so each track can play the keys on its own channel. With "Keyboard follows the edits" each change goes to the keyboard at once (only the changed byte, so it is instant). New layout: start from a template (Ableton + MPK249MX = your LiveSuit, or Generic, a plain MIDI CC layout) or copy the current one. Save as .syx: a file you can load in the editor app or send to a keyboard slot. Save preset: saves the layout on the keyboard as one of its 30 presets, for good (asks first; 25 is the LiveSuit the Ableton script needs). Stored presets can't be edited here: the plugin has no copy of them.
+Edit - the preset editor. "Open / new..." reads any preset (1-30) from the keyboard, or starts a new layout from the Ableton preset (the map the MPK249MX script expects) or from a generic one. Click a control on the drawing, change its fields below it. "Send to keyboard" tries the layout at once (the active preset's RAM, nothing saved); "Save on keyboard..." stores it in one of the 30 slots, for good. "Show what each control does in Live" writes on the drawing the job each knob, fader and switch has with the MPK249MX script (from the CC and channel it sends: give a control another one's CC and it takes over that job); with no layout the drawing shows the Ableton preset, read-only. A-D (pads) and A-C (knobs, faders, switches) change bank. Click the keys for the keyboard's own MIDI channel and octave: every live layout sends them too, so each track can play the keys on its own channel. With "Keyboard follows the edits" each change goes to the keyboard at once (only the changed byte, so it is instant). Save as .syx: a file you can load in the editor app or send to a keyboard slot. In Live the pad colours of the banks the script plays come from the Pads tab, not from the preset.
 Arp - the keyboard's arpeggiator, written live into the active preset's RAM. Click the 16 steps (or drag over them) to switch them on or off; "Steps" sets the pattern length. Type, Division, Range, Gate and Swing are the keyboard's own settings. "Add the arpeggiator to every layout sent" puts these settings back after each layout. "Keyboard tempo follows the DAW" (not in Live, where the keyboard follows Live's MIDI clock) sets the keyboard's clock to Internal (Global setting, not saved) and writes the DAW's tempo whenever it changes: the arp then runs even with the transport stopped, at the right tempo but not locked to the bar.
+Script - Ableton Live: installs the MPK249MX script and explains how to switch it on, puts the Ableton preset on the keyboard, and patches the keyboard's firmware for the script (display, data knob, LEDs).
 Pads - one role for each pad bank A-D, and the pad colours. Any DAW: "Scale written by the plugin" (a root, scale and octave of its own for that bank, written into the keyboard with every layout; "Bank A: chromatic drum pads" = notes 36-51, like a drum rack) or "Preset notes" (the layout's own pads). The colours of the plugin's scale banks (root, other notes, when hit) are under the table. Only the pads: for the keys use the DAW's scale tool. Live only, played by the MPK249MX script: Drums (the selected track's Drum Rack, pads coloured by sound), Live's scale, Chords, Clips 4x4, with their colours at the bottom of the tab. With Display > Pads: Track colour in the keyboard's menu, scale and chord banks take the selected track's colour instead. The Live roles and colours are written into MPK249MX_settings.txt in the script's folder, so they stay in sets without the plugin. Note names: C4 = 60 (Live and most DAWs call it C3); the octave lists show both.
 Tracks - Live only: switch Master on and choose a layout for each track of the set; selecting a track puts its layout on the keyboard. A track with its own MPK249 Layouts wins.
 Knobs - Live only: the knobs A and B of the device in focus, with the pages of its map (Remote Scripts/MPK249MX/maps), and an optional overlay above Live. "Edit map..." makes or changes the pages of the device in focus: pick a page, click a knob K1A-K8A, then click a parameter in the list or move it in the synth's window (learn); Add page / Remove page / Up / Down. Every change is saved at once in Remote Scripts/MPK249MX/maps/<synth>.json and reaches the knobs within a second (other parts of an existing map, such as its faders, are kept). Keyboard presets (e.g. "1, 7"): choosing one of them on the keyboard selects that synth in Live, so the knobs get its pages; without them a preset whose name matches the synth (e.g. SYLENTH1) does the same. Needs the MPK249MX script 0.18.2 or newer.
@@ -32,8 +35,8 @@ Layout (0-128): N puts layout N on the keyboard when it changes; 0 does nothing.
 Send now: sends the current layout again when it goes from off to on. The MPK249MX script presses it when you select a track.
 
 ABLETON AND THE MPK249MX SCRIPT
-"Install Ableton script..." (Layouts tab) copies MPK249MX and MPK249MX_Port4 into User Library/Remote Scripts. In Live's MIDI settings: MPK249MX as Control Surface with input and output "MPK249" (port 1); MPK249MX_Port4 in another row with input and output on the MPK249's port 4, so Live holds port 4 and the plugin sends through it. Keep preset 25 (LiveSuit) on the keyboard. The script draws the keyboard's display itself (knob turned, track, scale, preset). "Link with the MPK249MX script" in the Layouts tab switches the whole link off.
-The script listens to these CCs (LiveSuit), so a layout that keeps them keeps the Live controls working:
+Install, Live settings, the Ableton preset and the firmware patch: Script tab. "Link with the MPK249MX script" in the Layouts tab switches the whole link off.
+The script listens to these CCs (the Ableton preset), so a layout that keeps them keeps the Live controls working:
   Transport: Play 118, Stop 117, Loop 114, Record 119, Back 116, Forward 115 - channel 1
   DAW buttons: Up 88 / Down 89 (scenes), Left 20 / Right 21 (tracks), Enter 90 - channel 1
   Knobs A (channel 1, CC 22-29): the device in focus (a rack: macros 1-8; a device with a map: its pages)
@@ -51,6 +54,44 @@ Automate the Layout parameter (Bitwig, Reaper, Cubase, Studio One, Logic), or se
 LOG
 Every send is written to <user app data>/MPK249 Layouts/log.txt (Windows: %AppData%) with the time it took.
 )";
+
+const char* const kScriptText = R"TXT(THE MPK249MX SCRIPT FOR ABLETON LIVE
+The plugin works in any DAW. In Ableton Live the MPK249MX Remote Script, its companion, adds the rest: transport, mixer and the knobs of the instrument in focus (with pages for your synths), the pad banks as drums, scale, chords or clips, the keyboard's display and the data knob's menu. The plugin carries the script and sets it up from here.
+
+1. INSTALL
+Press "Install / update the script". It copies MPK249MX and MPK249MX_Port4 into Live's User Library (Remote Scripts); if the User Library is somewhere else, it asks where. Restart Live after installing or updating.
+
+2. SWITCH IT ON IN LIVE
+Settings > Link, Tempo & MIDI, Control Surface table:
+  Row 1: MPK249MX, Input and Output = the MPK249's first port (Windows: "MPK249").
+  Row 2: MPK249MX_Port4, Input and Output = the MPK249's 4th port (Windows: "MIDIIN4 (MPK249)" / "MIDIOUT4 (MPK249)"; macOS: "MPK249 Remote"). Live then holds port 4 and this plugin sends through it.
+MIDI Ports list below: the first port's input with Track and Remote on; ports 2 and 3 with Track off; leave port 4 to MPK249MX_Port4.
+The "Link with the MPK249MX script" option (Layouts tab) must be on.
+
+3. THE ABLETON PRESET ON THE KEYBOARD
+The script reads the controls of the Ableton preset: transport CC 114-119, DAW buttons, knobs CC 22-29, faders CC 12-19 and switches CC 32-39 on channels 1-4 (one bank each), pads notes 60-86 on channels 2-5. Press "Save the Ableton preset on the keyboard" and pick a slot: any slot works (25, 1, ...), the script does not look at the number. Select that preset on the keyboard when you play in Live.
+To change it: Edit tab > Open / new > New from the Ableton preset, change what you like, Save on keyboard. Controls given other CCs or channels leave the script's job (Edit > "Show what each control does in Live" shows it) and are free for Live's MIDI Map. You can also read any preset from the keyboard there and edit it.
+
+4. SETTINGS
+Keyboard menu (needs the firmware patch): click the data knob; the knob moves, click or right arrow goes in, left arrow goes back, a long click leaves. Display, knobs, faders, pads and more; saved in MPK249MX_prefs.txt next to the script.
+Pad roles and colours: Pads tab. Synth pages for the knobs: Knobs tab > Edit map. Per track layouts: Tracks tab.
+
+5. FIRMWARE PATCH (recommended)
+Firmware 1.02 lets the computer write the display and the LEDs but never gives them back until you switch off, and the data knob can't reach Live. The patch (made by this project, applied to Akai's own update file, which is not included) adds:
+  - display and LEDs go back to the keyboard when Live asks, and Preset, Edit, Global, Program Change and Preview always give you the keyboard back;
+  - data knob, its click and the arrows go to the script (menu, browsing);
+  - custom display characters (curves and bars), brightness levels for every LED and a 127-colour pad palette (clip colours);
+  - the MPK261's keyboard split on the MPK249;
+  - the Global page reads "Version: V1.02 R9", so you can see it is on.
+How:
+  a. Download the official MPK249 / MPK261 firmware 1.02 update from akaipro.com (MPK249 > Downloads), unzip it and install the Akai updater.
+  b. Press "Patch the Akai firmware file..." and choose the Akai .upd. The plugin checks that it is exactly 1.02 and writes "... MPK Reborn.upd" next to it. (Same result: tools/firmware/mpk249_fw_patch.py --full in the GitHub repository.)
+  c. Close Live and every MIDI program. With the keyboard on, open the patched .upd in the Akai updater and update. Touch nothing until the keyboard starts again.
+  d. Global page: "V1.02 R9".
+If the keyboard does not start, or to go back: switch it on holding the data knob pressed ("Emergency Updater"), start the Akai updater, release the knob when the updater is ready and flash the original .upd.
+Without the patch the script still works: set FIRMWARE_UNLOCK, CUSTOM_CHARS, LED_LEVELS, PAD_PALETTE and LED_FINE to False at the top of MPK249MX.py (and DISPLAY_FULL = False to leave the display to the keyboard).
+A firmware update is always at your own risk. The patch was tested on MPK249 keyboards with firmware 1.02.
+)TXT";
 
 // --- Pad colours (swatches) --------------------------------------------------
 static juce::Colour padColour (int code)
@@ -395,6 +436,25 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     tracksTab.onClick = [this] { tracksPanel.refresh(); showTab (5); };
     padsTab.onClick = [this] { padsPanel.refresh(); showTab (6); };
     knobsTab.onClick = [this] { showTab (8); };
+    scriptTab.onClick = [this] { refreshScriptStatus(); showTab (9); };
+    addAndMakeVisible (scriptTab);
+    for (auto* c : std::initializer_list<juce::Component*> { &scriptText, &scriptStatus, &storeAbleton, &saveAbletonSyx, &patchFirmware,
+                                                             &akaiLink, &toolLink })
+        addChildComponent (c);
+    scriptText.setMultiLine (true);
+    scriptText.setReadOnly (true);
+    scriptText.setScrollbarsShown (true);
+    scriptText.setCaretVisible (false);
+    scriptText.setFont (juce::FontOptions (14.0f));
+    scriptText.setColour (juce::TextEditor::backgroundColourId, panel);
+    scriptText.setText (kScriptText, false);
+    scriptStatus.setJustificationType (juce::Justification::topLeft);
+    scriptStatus.setFont (juce::FontOptions (13.0f));
+    storeAbleton.onClick = [this] { storeAbletonPreset(); };
+    saveAbletonSyx.onClick = [this] { saveAbletonPresetFile(); };
+    patchFirmware.onClick = [this] { patchFirmwareFile(); };
+    storeAbleton.setTooltip ("Writes the Ableton preset (the map the MPK249MX script expects) into a keyboard slot of your choice");
+    patchFirmware.setTooltip ("Choose the official Akai 1.02 update (.upd): a patched copy is written next to it");
     addChildComponent (knobsPanel);
     padsView.setViewedComponent (&padsPanel, false);   // the Pads tab scrolls when the window is small
     padsView.setScrollBarsShown (true, false);
@@ -488,8 +548,12 @@ void MPKLayoutsEditor::showTab (int t)
     tab = t;
     for (auto* c : std::initializer_list<juce::Component*> { &help, &list, &addFile, &addSlot, &remove, &up, &down, &tryButton, &editable,
                                                              &labelLabel, &labelEdit, &displayLabel, &displayEdit, &pcToggle,
-                                                             &channelBox, &ccBox, &loadToggle, &paramToggle, &installScript })
+                                                             &channelBox, &ccBox, &loadToggle, &paramToggle })
         c->setVisible (t == 0);
+    for (auto* c : std::initializer_list<juce::Component*> { &scriptText, &scriptStatus, &installScript, &storeAbleton, &saveAbletonSyx,
+                                                             &patchFirmware, &akaiLink, &toolLink })
+        c->setVisible (t == 9);
+    scriptTab.setColour (juce::TextButton::buttonColourId, t == 9 ? accent : panel);
     pcToggle.setVisible (t == 0 && midiOptions);
     channelBox.setVisible (t == 0 && midiOptions);
     ccBox.setVisible (t == 0 && midiOptions);
@@ -635,6 +699,8 @@ void MPKLayoutsEditor::timerCallback()
     if (s != shownStatus) { shownStatus = s; status.setText (s, juce::dontSendNotification); }
     if (proc.sender.getLastApplied() != shownApplied) { shownApplied = proc.sender.getLastApplied(); list.repaint(); }
     if ((int) MPKLayoutsProcessor::liveFeatures() != shownLiveFeatures) applyLiveFeatures();
+    static int scriptTicks = 0;
+    if (tab == 9 && ++scriptTicks % 10 == 0) refreshScriptStatus();   // every 2 s
 }
 
 // Outside Ableton Live the Live-only parts are hidden or switched off, and the Layouts tab says so.
@@ -663,7 +729,7 @@ void MPKLayoutsEditor::resized()
     auto r = getLocalBounds().reduced (14);
     auto top = r.removeFromTop (28);
     // Right to left; a hidden tab (outside Live) leaves no hole.
-    for (auto [t, w] : { std::pair<juce::TextButton*, int> { &helpTab, 70 }, { &arpTab, 60 }, { &tracksTab, 70 },
+    for (auto [t, w] : { std::pair<juce::TextButton*, int> { &helpTab, 70 }, { &scriptTab, 70 }, { &arpTab, 60 }, { &tracksTab, 70 },
                          { &knobsTab, 60 }, { &padsTab, 60 }, { &editTab, 70 }, { &layoutsTab, 90 } })
     {
         if (! t->isVisible()) continue;
@@ -692,6 +758,21 @@ void MPKLayoutsEditor::resized()
     arpPanel.setBounds (r);
     editPanel.setBounds (r);
     helpText.setBounds (r);
+    {
+        auto s = r;
+        auto side = s.removeFromRight (300);
+        s.removeFromRight (10);
+        scriptText.setBounds (s);
+        scriptStatus.setBounds (side.removeFromTop (72));
+        for (auto* b : { &installScript, &storeAbleton, &saveAbletonSyx, &patchFirmware })
+        {
+            side.removeFromTop (8);
+            b->setBounds (side.removeFromTop (30));
+        }
+        side.removeFromTop (14);
+        akaiLink.setBounds (side.removeFromTop (24));
+        toolLink.setBounds (side.removeFromTop (24));
+    }
     r.removeFromBottom (6);
     auto opts2 = r.removeFromBottom (28);
     loadToggle.setBounds (opts2.removeFromLeft (opts2.getWidth() / 2));
@@ -701,9 +782,7 @@ void MPKLayoutsEditor::resized()
     pcToggle.setBounds (opts.removeFromLeft (opts.getWidth() / 2));
     channelBox.setBounds (opts.reduced (2, 0));
     r.removeFromBottom (4);
-    auto scriptRow = r.removeFromBottom (28);
-    installScript.setBounds (scriptRow.removeFromRight (200));
-    paramToggle.setBounds (scriptRow);
+    paramToggle.setBounds (r.removeFromBottom (28));
     r.removeFromBottom (8);
     auto fields = r.removeFromBottom (28);
     labelLabel.setBounds (fields.removeFromLeft (50));
@@ -809,7 +888,7 @@ PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p), colours (p)
 
     note.setText ("(Live) roles: the MPK249MX script plays the bank in Live, in Live's scale (knobs K5C / K6C), and colours it: "
                   "Drum Rack pads by sound (on a track without a Drum Rack: Live's scale), clips by clip colour. "
-                  "Several Clips banks = the next 4 tracks each. Keep preset 25 (LiveSuit) on the keyboard. "
+                  "Several Clips banks = the next 4 tracks each. The keyboard needs the Ableton preset (Script tab). "
                   "In Live the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts in the set.\n"
                   "Any DAW: Scale written by the plugin = its own root, scale and octave, written into the keyboard with every layout "
                   "(only the pads: for the keys use the DAW's scale tool). Preset notes = the layout's own pads.",
@@ -1250,5 +1329,99 @@ void MPKLayoutsEditor::writeAbletonScript (juce::File remoteScripts)
         "3. In a free Control Surface row choose MPK249MX, Input: MPK249, Output: MPK249 (the first MPK249 port).\n"
         "4. In another row choose MPK249MX_Port4, Input and Output: MPK249 (Port 4). It holds port 4 in Live; "
         "this plugin sends its layouts through it.\n"
-        "5. Load preset 25 (LiveSuit) on the keyboard.");
+        "5. Select the Ableton preset on the keyboard (Script tab: save it in a slot first).");
+}
+
+//==============================================================================
+// Script tab
+static juce::String versionText (const juce::Array<int>& v)
+{
+    juce::StringArray parts;
+    for (int n : v) parts.add (juce::String (n));
+    return parts.joinIntoString (".");
+}
+
+void MPKLayoutsEditor::refreshScriptStatus()
+{
+    int size = 0;
+    const auto* data = AbletonScript::getNamedResource ("MPK249MX_py", size);
+    const auto carried = data != nullptr ? versionText (scriptVersion (juce::String::fromUTF8 (data, size))) : juce::String ("?");
+    juce::String installed = "not installed";
+    const auto folder = findRemoteScriptsFolder();
+    const auto file = folder != juce::File() ? folder.getChildFile ("MPK249MX").getChildFile ("MPK249MX.py") : juce::File();
+    if (file.existsAsFile())
+    {
+        const auto v = versionText (scriptVersion (file.loadFileAsString()));
+        installed = v.isNotEmpty() ? "version " + v : juce::String ("installed (old version)");
+    }
+    const bool running = MPKLayoutsProcessor::scriptActive();
+    scriptStatus.setText ("Script in the User Library: " + installed + "\nThis plugin carries version " + carried
+                              + "\nLink with Live: " + (running ? juce::String ("the script is running") : juce::String ("not seen (Live closed, script off, or link off)")),
+                          juce::dontSendNotification);
+    scriptStatus.setColour (juce::Label::textColourId, running ? juce::Colour (0xff7fd88a) : textDim);
+}
+
+static mpk::Bytes abletonPreset()
+{
+    mpk::Bytes d ((const uint8_t*) BinaryData::Ableton_MPK249MX_syx,
+                  (const uint8_t*) BinaryData::Ableton_MPK249MX_syx + BinaryData::Ableton_MPK249MX_syxSize);
+    return mpk::withDisplayName (d, "Ableton");
+}
+
+void MPKLayoutsEditor::storeAbletonPreset()
+{
+    juce::PopupMenu m;
+    for (int s = 1; s <= 30; ++s) m.addItem (s, "Slot " + juce::String (s));
+    juce::Component::SafePointer<MPKLayoutsEditor> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (storeAbleton), [safe] (int slot) {
+        if (safe == nullptr || slot <= 0) return;
+        juce::AlertWindow::showOkCancelBox (
+            juce::MessageBoxIconType::WarningIcon, "Save the Ableton preset in slot " + juce::String (slot),
+            "The Ableton preset (the map the MPK249MX script expects) is saved on the keyboard in slot " + juce::String (slot)
+                + ", for good. The preset saved there now is lost unless you have a copy (e.g. the editor app's backup).\n\n"
+                  "Then select it on the keyboard when you play in Live.",
+            "Save", "Cancel", nullptr,
+            juce::ModalCallbackFunction::create ([safe, slot] (int ok) {
+                if (safe == nullptr || ok == 0) return;
+                if (! safe->proc.storeDumpInMemory (abletonPreset(), slot, "Ableton preset"))
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "MPK249 Layouts", "The preset could not be sent.");
+                else
+                    safe->status.setText ("Ableton preset sent to slot " + juce::String (slot) + ".", juce::dontSendNotification);
+            }));
+    });
+}
+
+void MPKLayoutsEditor::saveAbletonPresetFile()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Save the Ableton preset as an MPK249 preset file",
+                                                   juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Ableton preset.syx"),
+                                                   "*.syx");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [] (const juce::FileChooser& fc) {
+                              const auto f = fc.getResult();
+                              if (f == juce::File()) return;
+                              const auto d = abletonPreset();
+                              f.replaceWithData (d.data(), d.size());
+                          });
+}
+
+void MPKLayoutsEditor::patchFirmwareFile()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Choose the official Akai MPK249/MPK261 firmware 1.02 update (.upd)",
+                                                   juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.upd;*.syx");
+    juce::Component::SafePointer<MPKLayoutsEditor> safe (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc) {
+        const auto in = fc.getResult();
+        if (safe == nullptr || in == juce::File()) return;
+        const auto out = in.getSiblingFile (in.getFileNameWithoutExtension() + " MPK Reborn" + in.getFileExtension());
+        const auto error = FirmwarePatch::patchFile (in, out);
+        if (error.isNotEmpty())
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Firmware patch", error);
+        else
+            juce::AlertWindow::showMessageBoxAsync (
+                juce::MessageBoxIconType::InfoIcon, "Firmware patch",
+                "Written:\n" + out.getFullPathName() + "\n\nClose Live and every MIDI program, open this file in the Akai updater and update "
+                "(keyboard on, touch nothing until it starts again). Then the Global page reads \"V1.02 R9\".\n\n"
+                "To go back: switch the keyboard on holding the data knob pressed (Emergency Updater) and flash the original .upd.");
+    });
 }

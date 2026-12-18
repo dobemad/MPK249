@@ -79,20 +79,42 @@ same scale as "Scale written by the plugin" on that bank (outside Live).
 
 ## Edit tab: the preset editor
 
-Pick a live layout, click a pad, knob, fader, switch or DAW button on the drawing and change
-its fields (type, channel, CC, note, colours, mode...). A-D change the pad bank, A-C the
-control bank. With **Keyboard follows the edits** each change goes to the keyboard at once:
-only the changed byte, so it is instant. **New layout** starts from a template (Ableton +
-MPK249MX script, or Generic, a plain MIDI CC layout) or copies the current layout;
-**Save as .syx** writes a preset file for the editor app or a keyboard slot. **Save preset...** saves the
-layout on the keyboard as one of its 30 presets, for good, after asking (25 is the LiveSuit the
-Ableton script expects). **Show what each control does in Live** (on by default) writes on the
-drawing the job of each knob, fader, switch and DAW button with the MPK249MX script, and clicking
-one explains it. The job comes from the CC and channel the control sends: give a knob another
-knob's CC and it takes over that job. With no layout in the list the drawing shows LiveSuit
-(preset 25) read-only. Stored presets
-can't be edited (the plugin has no copy of them). The **Help** tab explains every option and
-lists the CCs the MPK249MX script uses.
+The Edit tab changes any preset, the one for Ableton or one of your own.
+
+- **Open / new...** picks what to edit: **Read a preset from the keyboard** (1-30) reads that
+  slot and opens a copy of it; **New from the Ableton preset** starts from the preset the
+  MPK249MX script is made for; **New from a generic preset** starts from a plain MIDI CC layout;
+  **Copy of this layout** duplicates the one on screen. Each one becomes a layout in the list.
+- Click a pad, knob, fader, switch or DAW button on the drawing and change its fields (type,
+  channel, CC, note, colours, mode...). A-D change the pad bank, A-C the control bank.
+- With **Keyboard follows the edits** each change goes to the keyboard's working memory at
+  once (only the changed byte, so it is instant). Nothing is saved yet: switching the keyboard
+  off or changing preset loses it.
+- **Save on keyboard...** writes the layout into one of the 30 preset slots, for good, after
+  asking. **Save as .syx** writes a preset file for the editor app or for later.
+- **Show what each control does in Live** (on by default) writes on the drawing the job of
+  each knob, fader, switch and DAW button with the MPK249MX script, and clicking one explains
+  it. The job comes from the CC and channel the control sends: give a knob another knob's CC
+  and it takes over that job.
+
+In Live the MPK249MX script sets the pad colours of each role, so colours edited here show
+outside Live. Reading from the keyboard works in Live too: the script's port 4 bridge passes
+the request on. The **Help** tab explains every option and lists the CCs the script uses.
+
+## Script tab: the Ableton companion
+
+Everything about the MPK249MX script in one place: how to install it (**Install / update the
+script...** copies MPK249MX and MPK249MX_Port4 into Live's User Library, and warns before
+replacing a newer copy), how to switch it on in Live (two Control Surface rows and which MIDI
+ports to turn on), the **Ableton preset** (put it in any slot with **Save the Ableton preset
+on keyboard...**, or save it as a .syx), and the optional **firmware patch**. The top line shows
+the installed script version and whether the link with it is running.
+
+**Patch a firmware file...** takes the official MPK249 firmware 1.02 (`.upd` or `.syx`, from
+akaipro.com), checks that it is the untouched Akai file, and writes `<name> MPK Reborn.upd`
+next to it with every patch applied. You then install that file with Akai's own updater. See
+[tools/firmware](../tools/firmware/README.md) for the list of patches, the risks and how to
+go back to the original firmware.
 
 ## Arp tab: the arpeggiator
 
@@ -179,12 +201,12 @@ Two versions come in the same download:
    *Envelopes*, choose *MPK249 Layouts > Layout* and draw the value (for example 3).
    In Arrangement view, automate the **Layout** parameter.
 4. Or map the Layout parameter to a control of your choice (Configure, then MIDI Map).
-5. In Live the layouts should keep the LiveSuit controls (preset 25): a layout that moves knobs,
-   faders or switches gets a warning in the status line and in the log, because the script would
-   lose those controls.
+5. In Live the layouts should keep the controls of the Ableton preset: a layout that moves
+   knobs, faders or switches gets a warning in the status line and in the log, because the
+   script would lose those controls.
 6. **Follow the selected track**: with the MPK249MX Remote Script ([../ableton](../ableton/README.md);
-   the **Install Ableton script...** button in the Layouts tab copies MPK249MX and MPK249MX_Port4 into
-   Live's User Library, and warns before replacing a newer script with the plugin's older copy),
+   the **Install / update the script...** button in the Script tab copies MPK249MX and
+   MPK249MX_Port4 into Live's User Library, and warns before replacing a newer script),
    selecting a track that holds the plugin puts that track's layout on the keyboard.
    Put one instance on each track that needs its own layout and set its Layout parameter.
 
