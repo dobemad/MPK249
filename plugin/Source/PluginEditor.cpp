@@ -77,19 +77,17 @@ Keyboard menu (needs the firmware patch): click the data knob; the knob moves, c
 Pad roles and colours: Pads tab. Synth pages for the knobs: Knobs tab > Edit map. Per track layouts: Tracks tab.
 
 5. FIRMWARE PATCH (recommended)
-Firmware 1.02 lets the computer write the display and the LEDs but never gives them back until you switch off, and the data knob can't reach Live. The patch (made by this project, applied to Akai's own update file, which is not included) adds:
-  - display and LEDs go back to the keyboard when Live asks, and Preset, Edit, Global, Program Change and Preview always give you the keyboard back;
-  - data knob, its click and the arrows go to the script (menu, browsing);
-  - custom display characters (curves and bars), brightness levels for every LED and a 127-colour pad palette (clip colours);
-  - the MPK261's keyboard split on the MPK249;
-  - the Global page reads "Version: V1.02 R9", so you can see it is on.
+Firmware 1.02 lets the computer write the display and the LEDs but never gives them back until you switch off, and the data knob can't reach Live. The patch (made by this project, applied to Akai's own update file, which is not included) comes in three levels, each with everything of the one before:
+  - Basic: display and LEDs go back to the keyboard when Live asks, and Preset, Edit, Global, Program Change and Preview always give you the keyboard back; the data knob, its click and the arrows go to the script (menu, browsing); the Global page reads "Version: V1.02 R9", so you can see it is on.
+  - Advanced: + custom display characters (the script's bars and curves) and the MPK261's keyboard split on the MPK249 (factory presets 1 and 7 have it on at B3).
+  - Full (recommended): + 17 brightness levels for every LED and pad colours 17-127 (the clip colours of Live).
 How:
   a. Download the official MPK249 / MPK261 firmware 1.02 update from akaipro.com (MPK249 > Downloads), unzip it and install the Akai updater.
-  b. Press "Patch the Akai firmware file..." and choose the Akai .upd. The plugin checks that it is exactly 1.02 and writes "... MPK Reborn.upd" next to it. (Same result: tools/firmware/mpk249_fw_patch.py in the GitHub repository.)
+  b. Pick the level, press "Patch the Akai firmware file..." and choose the Akai .upd. The plugin checks that it is exactly 1.02 and writes "... MPK Reborn.upd" next to it. (Same result: tools/firmware/mpk249_fw_patch.py in the GitHub repository.)
   c. Close Live and every MIDI program. With the keyboard on, open the patched .upd in the Akai updater and update. Touch nothing until the keyboard starts again.
   d. Global page: "V1.02 R9".
 If the keyboard does not start, or to go back: switch it on holding the data knob pressed ("Emergency Updater"), start the Akai updater, release the knob when the updater is ready and flash the original .upd.
-Without the patch the script still works: set FIRMWARE_UNLOCK, CUSTOM_CHARS, LED_LEVELS, PAD_PALETTE and LED_FINE to False at the top of MPKReborn.py (and DISPLAY_FULL = False to leave the display to the keyboard).
+Script settings at the top of MPKReborn.py: with Basic set CUSTOM_CHARS, LED_LEVELS, PAD_PALETTE and LED_FINE to False; with Advanced set LED_LEVELS, PAD_PALETTE and LED_FINE to False. Without the patch the script still works: set all of them and FIRMWARE_UNLOCK to False (and DISPLAY_FULL = False to leave the display to the keyboard).
 A firmware update is always at your own risk. The patch was tested on MPK249 keyboards with firmware 1.02.
 )TXT";
 
@@ -439,8 +437,13 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     scriptTab.onClick = [this] { refreshScriptStatus(); showTab (9); };
     addAndMakeVisible (scriptTab);
     for (auto* c : std::initializer_list<juce::Component*> { &scriptText, &scriptStatus, &storeAbleton, &saveAbletonSyx, &patchFirmware,
-                                                             &akaiLink, &toolLink })
+                                                             &patchLevel, &akaiLink, &toolLink })
         addChildComponent (c);
+    patchLevel.addItem ("Basic: display, LEDs and data knob", 1);
+    patchLevel.addItem ("Advanced: + display characters, split", 2);
+    patchLevel.addItem ("Full: + pad colours and LED levels", 3);
+    patchLevel.setSelectedId (3, juce::dontSendNotification);
+    patchLevel.setTooltip ("Which firmware patch to write: each level has everything of the one above. Full is what the script uses by default.");
     scriptText.setMultiLine (true);
     scriptText.setReadOnly (true);
     scriptText.setScrollbarsShown (true);
@@ -551,7 +554,7 @@ void MPKLayoutsEditor::showTab (int t)
                                                              &channelBox, &ccBox, &loadToggle, &paramToggle })
         c->setVisible (t == 0);
     for (auto* c : std::initializer_list<juce::Component*> { &scriptText, &scriptStatus, &installScript, &storeAbleton, &saveAbletonSyx,
-                                                             &patchFirmware, &akaiLink, &toolLink })
+                                                             &patchFirmware, &patchLevel, &akaiLink, &toolLink })
         c->setVisible (t == 9);
     scriptTab.setColour (juce::TextButton::buttonColourId, t == 9 ? accent : panel);
     pcToggle.setVisible (t == 0 && midiOptions);
@@ -764,11 +767,15 @@ void MPKLayoutsEditor::resized()
         s.removeFromRight (10);
         scriptText.setBounds (s);
         scriptStatus.setBounds (side.removeFromTop (72));
-        for (auto* b : { &installScript, &storeAbleton, &saveAbletonSyx, &patchFirmware })
+        for (auto* b : { &installScript, &storeAbleton, &saveAbletonSyx })
         {
             side.removeFromTop (8);
             b->setBounds (side.removeFromTop (30));
         }
+        side.removeFromTop (16);
+        patchLevel.setBounds (side.removeFromTop (26));
+        side.removeFromTop (6);
+        patchFirmware.setBounds (side.removeFromTop (30));
         side.removeFromTop (14);
         akaiLink.setBounds (side.removeFromTop (24));
         toolLink.setBounds (side.removeFromTop (24));
@@ -1420,8 +1427,11 @@ void MPKLayoutsEditor::patchFirmwareFile()
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc) {
         const auto in = fc.getResult();
         if (safe == nullptr || in == juce::File()) return;
-        const auto out = in.getSiblingFile (in.getFileNameWithoutExtension() + " MPK Reborn" + in.getFileExtension());
-        const auto error = FirmwarePatch::patchFile (in, out);
+        static const char* const suffix[] = { " MPK Reborn basic", " MPK Reborn advanced", " MPK Reborn full" };
+        const auto out = in.getSiblingFile (in.getFileNameWithoutExtension() + suffix[juce::jlimit (0, 2, safe->patchLevel.getSelectedItemIndex())]
+                                            + in.getFileExtension());
+        const int level = safe->patchLevel.getSelectedItemIndex();
+        const auto error = FirmwarePatch::patchFile (in, out, level);
         if (error.isNotEmpty())
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Firmware patch", error);
         else

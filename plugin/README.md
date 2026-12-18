@@ -110,9 +110,10 @@ ports to turn on), the **Ableton preset** (put it in any slot with **Save the Ab
 on keyboard...**, or save it as a .syx), and the optional **firmware patch**. The top line shows
 the installed script version and whether the link with it is running.
 
-**Patch a firmware file...** takes the official MPK249 firmware 1.02 (`.upd` or `.syx`, from
-akaipro.com), checks that it is the untouched Akai file, and writes `<name> MPK Reborn.upd`
-next to it with every patch applied. You then install that file with Akai's own updater. See
+**Patch the Akai firmware file...** takes the official MPK249 firmware 1.02 (`.upd` or `.syx`,
+from akaipro.com), checks that it is the untouched Akai file, and writes `<name> MPK Reborn
+<level>.upd` next to it. Three levels: Basic (display, LEDs and data knob), Advanced (+ display
+characters and keyboard split), Full (+ pad colours and LED levels, recommended). You then install that file with Akai's own updater. See
 [tools/firmware](../tools/firmware/README.md) for the list of patches, the risks and how to
 go back to the original firmware.
 

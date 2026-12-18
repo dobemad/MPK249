@@ -1,6 +1,7 @@
 #include "FirmwarePatch.h"
 #include "FirmwarePatchData.h"
 #include <juce_cryptography/juce_cryptography.h>
+#include <iterator>
 #include <map>
 #include <vector>
 
@@ -56,7 +57,14 @@ namespace
     }
 }
 
-juce::String FirmwarePatch::patchFile (const juce::File& in, const juce::File& out)
+juce::StringArray FirmwarePatch::levelNames()
+{
+    juce::StringArray names;
+    for (const auto& l : fwpatch::kLevels) names.add (l.name);
+    return names;
+}
+
+juce::String FirmwarePatch::patchFile (const juce::File& in, const juce::File& out, int level)
 {
     juce::MemoryBlock mb;
     if (! in.loadFileAsData (mb)) return "Can't read " + in.getFullPathName();
@@ -79,8 +87,11 @@ juce::String FirmwarePatch::patchFile (const juce::File& in, const juce::File& o
 
     // The bytes the patch writes; the ones past the end of the firmware are the new routines.
     std::map<uint32_t, uint8_t> patch;
-    for (const auto& run : fwpatch::kRuns)
+    if (level < 0 || level >= (int) std::size (fwpatch::kLevels)) return "Unknown patch level.";
+    const auto& lv = fwpatch::kLevels[level];
+    for (int r = 0; r < lv.count; ++r)
     {
+        const auto& run = lv.runs[r];
         std::vector<uint8_t> bytes;
         if (! fromHex (run.hex, bytes)) return "Internal error (patch data).";
         for (size_t i = 0; i < bytes.size(); ++i) patch[run.address + (uint32_t) i] = bytes[i];
@@ -144,7 +155,7 @@ juce::String FirmwarePatch::patchFile (const juce::File& in, const juce::File& o
     std::vector<uint8_t> patched (kHeader, kHeader + sizeof (kHeader));
     patched.insert (patched.end(), result.begin(), result.end());
     patched.push_back (0xF7);
-    if (sha256 (patched.data(), patched.size()) != fwpatch::kPatchedSha256)
+    if (sha256 (patched.data(), patched.size()) != lv.patchedSha256)
         return "Internal error: the patched firmware is not the expected one. Nothing was written.";
 
     std::vector<uint8_t> output;

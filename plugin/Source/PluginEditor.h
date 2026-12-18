@@ -146,6 +146,7 @@ private:
     juce::Label scriptStatus;
     juce::TextButton storeAbleton { "Save the Ableton preset on the keyboard..." }, saveAbletonSyx { "Save the Ableton preset as .syx..." },
                      patchFirmware { "Patch the Akai firmware file..." };
+    juce::ComboBox patchLevel;
     juce::HyperlinkButton akaiLink { "Akai firmware downloads (akaipro.com)", juce::URL ("https://www.akaipro.com/mpk249") },
                           toolLink { "Firmware patcher for Python (GitHub)", juce::URL ("https://github.com/dobemad/MPK249/tree/main/tools/firmware") };
     void refreshScriptStatus();
