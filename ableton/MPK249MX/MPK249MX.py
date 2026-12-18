@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.18.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.18.5'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -3272,11 +3272,17 @@ class MPK249MX(ControlSurface):
         if not last:
             return None, {}
         found = {}
-        for p in device.parameters:
+        params = list(device.parameters)
+        key = lambda q: getattr(q, '_live_ptr', id(q))
+        here = next((i for i, q in enumerate(params) if key(q) == key(parameter)), 0)
+        for i, p in enumerate(params):
             pre, _, word = p.name.strip().rpartition(u' ')
             if pre == prefix:
-                found[word.lower()] = p
-        return prefix, found
+                # 18 Dec: names can repeat (Diva: "Attack" of both envelopes): the nearest one is of the same module
+                old = found.get(word.lower())
+                if old is None or abs(i - here) < abs(old[0] - here):
+                    found[word.lower()] = (i, p)
+        return prefix, dict((w, ip[1]) for w, ip in found.items())
 
     def _mx_graph_rows(self, parameter):
         """60 cells (rows 2-4) with the shape the parameter belongs to, or None."""
