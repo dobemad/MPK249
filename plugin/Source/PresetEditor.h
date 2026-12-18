@@ -21,7 +21,7 @@ public:
     void setDump (const mpk::Bytes* d) { dump = d; repaint(); }
     void setSelected (ControlRef c) { selected = c; repaint(); }
     int padBank = 0, controlBank = 0;
-    bool liveNames = true;    // legends: what each control does in Live (MPK249MX script), else its CC
+    bool liveNames = true;    // legends: what each control does in Live (MPKReborn script), else its CC
 
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;

@@ -5,7 +5,7 @@ name: Build the MPK249 Layouts plugin
 # The plugin is not signed: see plugin/README.md for how to install it.
 #
 # On a release tag (vX.Y.Z, the same tag that releases the Python app) the plugin zips and
-# "MPK249MX-for-Ableton-Live.zip" (the Remote Script, only for Ableton Live users) are
+# "MPKReborn-for-Ableton-Live.zip" (the Remote Script, only for Ableton Live users) are
 # attached to the same GitHub release.
 on:
   workflow_dispatch:
@@ -107,10 +107,10 @@ jobs:
             (cd "$d" && zip -qry "../../files/$(basename "$d").zip" .)
           done
           mkdir -p script
-          cp -R ableton/MPK249MX script/
-          rm -rf script/MPK249MX/__pycache__
+          cp -R ableton/MPKReborn ableton/MPKReborn_Port4 script/
+          rm -rf script/MPKReborn/__pycache__ script/MPKReborn_Port4/__pycache__
           cp ableton/INSTALL.txt script/
-          (cd script && zip -qr ../files/MPK249MX-for-Ableton-Live.zip .)
+          (cd script && zip -qr ../files/MPKReborn-for-Ableton-Live.zip .)
           ls -l files
       - name: Attach to the release
         env:

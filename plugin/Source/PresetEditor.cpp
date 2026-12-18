@@ -363,9 +363,9 @@ void PresetEditorPanel::loadCurrent()
     }
     else
     {
-        // Nothing editable: show the Ableton preset (the map the MPK249MX script works with) as a reference.
-        dump.assign ((const uint8_t*) BinaryData::Ableton_MPK249MX_syx,
-                     (const uint8_t*) BinaryData::Ableton_MPK249MX_syx + BinaryData::Ableton_MPK249MX_syxSize);
+        // Nothing editable: show the Ableton preset (the map the MPKReborn script works with) as a reference.
+        dump.assign ((const uint8_t*) BinaryData::Ableton_MPKReborn_syx,
+                     (const uint8_t*) BinaryData::Ableton_MPKReborn_syx + BinaryData::Ableton_MPKReborn_syxSize);
         dump = mpk::withDisplayName (dump, "Ableton");
         nameEdit.setText ({}, juce::dontSendNotification);
     }
@@ -376,7 +376,7 @@ void PresetEditorPanel::loadCurrent()
     sendButton.setEnabled (current > 0);
     if (! ok && current <= 0)
         info.setText ("Nothing to edit yet. \"Open / new...\": read any preset (1-30) from the keyboard, or start from the Ableton "
-                      "preset (the map the MPK249MX script expects) or from a generic one. Then change it here: \"Send to keyboard\" "
+                      "preset (the map the MPKReborn script expects) or from a generic one. Then change it here: \"Send to keyboard\" "
                       "tries it at once (the active preset's RAM, nothing saved), \"Save on keyboard...\" stores it in a slot for good. "
                       "The drawing shows the Ableton preset, read-only, as a reference: click a control to see what it does.",
                       juce::dontSendNotification);
@@ -441,7 +441,7 @@ void PresetEditorPanel::buildFields()
                        + " Give this control another CC or channel and it takes over that control's job (or none).";
             }
             else
-                what = "In Live the MPK249MX script does nothing with this message: map it with Live's MIDI Map (Ctrl+M / Cmd+M).";
+                what = "In Live the MPKReborn script does nothing with this message: map it with Live's MIDI Map (Ctrl+M / Cmd+M).";
         }
     }
     fieldTitle.setText (name, juce::dontSendNotification);
@@ -516,7 +516,7 @@ void PresetEditorPanel::newFromTemplate()
     for (int s = 1; s <= 30; ++s) stored.addItem (100 + s, "Preset " + juce::String (s));
     m.addSubMenu ("Read a preset from the keyboard", stored);
     m.addSeparator();
-    m.addItem (1, "New from the Ableton preset (the map the MPK249MX script expects)");
+    m.addItem (1, "New from the Ableton preset (the map the MPKReborn script expects)");
     m.addItem (2, "New from a generic preset (plain MIDI CCs, not tied to the script)");
     if (! dump.empty() && ! showingTemplate) m.addItem (3, "Copy of this layout");
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (newButton), [this] (int choice) {
@@ -525,7 +525,7 @@ void PresetEditorPanel::newFromTemplate()
         juce::String label;
         if (choice == 1)
         {
-            d.assign ((const uint8_t*) BinaryData::Ableton_MPK249MX_syx, (const uint8_t*) BinaryData::Ableton_MPK249MX_syx + BinaryData::Ableton_MPK249MX_syxSize);
+            d.assign ((const uint8_t*) BinaryData::Ableton_MPKReborn_syx, (const uint8_t*) BinaryData::Ableton_MPKReborn_syx + BinaryData::Ableton_MPKReborn_syxSize);
             d = mpk::withDisplayName (d, "Ableton");
             label = "Ableton preset";
         }

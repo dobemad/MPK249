@@ -3,7 +3,7 @@
 #include "MpkCore.h"
 #include "MapEditor.h"
 
-// The 16 knobs A/B of the device focused in Live, sent by the MPK249MX script ("MPK249KNOBS" and
+// The 16 knobs A/B of the device focused in Live, sent by the MPKReborn script ("MPK249KNOBS" and
 // "MPK249PAGES" packets): shown in the Knobs tab and, for a moment, in an overlay window above Live
 // whenever the page changes or a knob is turned. Live only (the data comes from the script).
 namespace KnobsView

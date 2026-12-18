@@ -2,7 +2,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 // Map editor (Knobs tab, Live only): pages of 8 parameters for the device in focus in Live, saved as
-// <Remote Scripts>/MPK249MX/maps/<device>.json, the file the MPK249MX script reads (knobs A = the
+// <Remote Scripts>/MPKReborn/maps/<device>.json, the file the MPKReborn script reads (knobs A = the
 // page, knobs B = the next one). The parameter names come from the script ("MPK249PARAMLIST").
 // Other fields of an existing map (e.g. "faders") are kept as they are.
 // "Keyboard presets": choosing one of them on the keyboard focuses this synth in Live; without such a

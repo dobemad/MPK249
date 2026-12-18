@@ -33,7 +33,7 @@ private:
     juce::TextButton send { "Send to keyboard" };
 };
 
-// Colours: the pad colours the MPK249MX script uses in Live (drum sounds, scale, chords, clips).
+// Colours: the pad colours the MPKReborn script uses in Live (drum sounds, scale, chords, clips).
 class ColoursPanel : public juce::Component
 {
 public:
@@ -51,7 +51,7 @@ private:
     juce::TextButton reset { "Default colours" };
 };
 
-// Pads: the role of each pad bank (A-D). In Live the MPK249MX script plays Drums, Scale, Chords and
+// Pads: the role of each pad bank (A-D). In Live the MPKReborn script plays Drums, Scale, Chords and
 // Clips; Plugin writes a scale of its own into the bank (any DAW); Preset leaves the layout's notes.
 class PadsPanel : public juce::Component, private juce::Timer
 {
@@ -73,7 +73,7 @@ private:
     juce::Label pluginHead, rootColLabel, scaleColLabel, onColLabel, liveHead;
     juce::ComboBox rootCol, scaleCol, onCol;
     juce::ToggleButton colourPads { "Colour the pads" };
-    // Colours of the (Live) roles, used by the MPK249MX script
+    // Colours of the (Live) roles, used by the MPKReborn script
     ColoursPanel colours;
     bool shownLive = false;
     int shownLiveFeatures = -1;
@@ -82,7 +82,7 @@ public:
     int preferredHeight() const;
 };
 
-// Tracks: this plugin as master. Live's selected track (from the MPK249MX script) gets the
+// Tracks: this plugin as master. Live's selected track (from the MPKReborn script) gets the
 // layout linked to it; links are kept in the project.
 class TracksPanel : public juce::Component, private juce::Timer
 {
@@ -95,7 +95,7 @@ private:
     void timerCallback() override;
     void rebuildRows();
     MPKLayoutsProcessor& proc;
-    juce::ToggleButton master { "Master: send the layout linked to the track selected in Live (needs the MPK249MX script)" };
+    juce::ToggleButton master { "Master: send the layout linked to the track selected in Live (needs the MPKReborn script)" };
     juce::Label selected, defaultLabel, note, tableHead;
     juce::ComboBox defaultBox;
     // One row per track of the set: its name and the layout linked to it.
@@ -141,7 +141,7 @@ private:
     void showTab (int);
     juce::TextButton layoutsTab { "Layouts" }, editTab { "Edit" }, arpTab { "Arp" }, helpTab { "Help" },
                      tracksTab { "Tracks" }, padsTab { "Pads" }, knobsTab { "Knobs" }, scriptTab { "Script" };
-    // Script tab: the MPK249MX script, the Ableton preset, the firmware patch
+    // Script tab: the MPKReborn script, the Ableton preset, the firmware patch
     juce::TextEditor scriptText;
     juce::Label scriptStatus;
     juce::TextButton storeAbleton { "Save the Ableton preset on the keyboard..." }, saveAbletonSyx { "Save the Ableton preset as .syx..." },
@@ -170,7 +170,7 @@ private:
                      remove { "Remove" }, up { "Up" }, down { "Down" }, tryButton { "Send to keyboard" },
                      editable { "Make editable" }, installScript { "Install / update the script..." };
     juce::ToggleButton pcToggle { "Program Change selects layout" }, loadToggle { "Send the layout when the project opens" },
-                      paramToggle { "Link with the MPK249MX script (Live): tracks, pad roles and colours, knobs view" };
+                      paramToggle { "Link with the MPKReborn script (Live): tracks, pad roles and colours, knobs view" };
     juce::TextEditor labelEdit, displayEdit;
     juce::ListBox list { "Layouts", this };
     juce::StringArray portNames;

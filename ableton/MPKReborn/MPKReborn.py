@@ -53,7 +53,7 @@ from _Framework.DrumRackComponent import DrumRackComponent
 from _Framework.MidiMap import MidiMap as MidiMapBase
 from _Framework.MidiMap import make_button, make_encoder
 
-# Preset - / + buttons: switches 23 and 24 (bank C) of the Ableton preset (plugin/templates/Ableton_MPK249MX.syx), USB A4, CC 112 / 113.
+# Preset - / + buttons: switches 23 and 24 (bank C) of the Ableton preset (plugin/templates/Ableton_MPKReborn.syx), USB A4, CC 112 / 113.
 PRESET_CHANNEL = 3
 PRESET_PREV_CC = 112
 PRESET_NEXT_CC = 113
@@ -65,7 +65,7 @@ PROGRAM_PAD_CHANNEL = 5
 # Enter of the DAW keypad (Ableton preset, Common channel): records like REC, or loads the
 # selected item while browsing (knob C8 or an empty track).
 ENTER_CC = 90
-# Full keyboard display (4 lines x 20, SysEx 01 found in firmware 1.02, sent through MPK249MX_Port4):
+# Full keyboard display (4 lines x 20, SysEx 01 found in firmware 1.02, sent through MPKReborn_Port4):
 #   1 track | instrument   2 knob turned (value, bar) or last message   3 scale | pad banks
 #   4 preset of the instrument (while browsing: the selected item). False = the keyboard's own screen.
 # Once written the keyboard keeps showing what the script draws until it is switched off.
@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.18.5'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.19.0'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -129,11 +129,12 @@ class MidiMap(MidiMapBase):
         self.add_button('Loop', 0, 114, MIDI_CC_TYPE)
         self.add_matrix('Encoders', make_encoder, 0, [[22, 23, 24, 25, 26, 27, 28, 29]], MIDI_CC_TYPE)
 
-class MPK249MX(ControlSurface):
+class MPKReborn(ControlSurface):
     def __init__(self, *a, **k):
-        super(MPK249MX, self).__init__(*a, **k)
-        self.show_message("----------= MPK249 HYBRID (Refactored + Nav) + LAYOUT FOLLOW LOADING =----------")
-        self.log_message('MPK249MX: MPK Reborn script v%s' % SCRIPT_VERSION)
+        super(MPKReborn, self).__init__(*a, **k)
+        self.show_message("MPK Reborn %s" % SCRIPT_VERSION)
+        self.log_message('MPKReborn: MPK Reborn script v%s' % SCRIPT_VERSION)
+        self._mx_migrate_old_folder()
         
         self._is_arrangement_view_active = False
 
@@ -313,7 +314,7 @@ class MPK249MX(ControlSurface):
     PAD_OFF, PAD_GREY = 0, 16
     TRIAD_ZONE, SEVENTH_ZONE = 96, 108  # the "MPK249 Scala e Accordi" rack's chord zones
     # Pad colours by role (codes as in _mx_pad_colour; -1 = the clip's own colour). The plugin's
-    # Colours tab writes its own into MPK249MX_settings.txt: "MPK249COLOURS\tkey=value,...".
+    # Colours tab writes its own into MPKReborn_settings.txt: "MPK249COLOURS\tkey=value,...".
     CLIP_COLOUR = -1
     DEFAULT_COLOURS = {
         'scale_root': 1, 'scale_note': 9, 'scale_hit': 16,
@@ -341,15 +342,15 @@ class MPK249MX(ControlSurface):
         if colours != self._mx_colours:
             self._mx_colours = colours
             self._mx_bank_colours = [None] * 4   # repaint every bank
-            self.log_message('MPK249MX pad colours from the plugin: %s' % text)
+            self.log_message('MPKReborn pad colours from the plugin: %s' % text)
 
     def _mx_live_scale(self):
         song = self.song()
         steps = sorted(set(int(i) % 12 for i in list(song.scale_intervals))) or [0]
         return song.root_note % 12, steps
 
-    SETTINGS_FILE = u'MPK249MX_settings.txt'   # written by the plugin next to this script
-    PREFS_FILE = u'MPK249MX_prefs.txt'         # written by this script: choices made in the knob menu
+    SETTINGS_FILE = u'MPKReborn_settings.txt'   # written by the plugin next to this script
+    PREFS_FILE = u'MPKReborn_prefs.txt'         # written by this script: choices made in the knob menu
     KNOB_VIEWS = ((u'graph', u'Graph'), (u'bar', u'Bars'))   # what a turned knob shows (menu > Display)
 
     def _mx_prefs_path(self):
@@ -381,7 +382,7 @@ class MPK249MX(ControlSurface):
             with open(self._mx_prefs_path(), 'wb') as f:
                 f.write(u''.join(u'%s\t%s\n' % kv for kv in sorted(prefs.items())).encode('utf-8'))
         except Exception as e:
-            self.log_message('MPK249MX prefs not saved: %s' % e)
+            self.log_message('MPKReborn prefs not saved: %s' % e)
 
     def _mx_knob_view(self):
         view = self._mx_prefs().get('knob_view', u'graph')
@@ -389,7 +390,7 @@ class MPK249MX(ControlSurface):
     SETTINGS_CHECK = 1.0                        # seconds between two looks at the file's date
 
     def _mx_poll_roles(self):
-        """Pad bank roles and colours. The plugin writes them into MPK249MX_settings.txt in this
+        """Pad bank roles and colours. The plugin writes them into MPKReborn_settings.txt in this
         script's folder when you change them (Pads and Colours tabs): the script reads the file
         when Live starts and again whenever its date changes, so they stay even without the plugin.
         Older plugins send the same lines by UDP every 2 s: still accepted."""
@@ -427,7 +428,7 @@ class MPK249MX(ControlSurface):
                 text = f.read().decode('utf-8', 'ignore')
         except Exception:
             return
-        self.log_message('MPK249MX settings file read (%s)' % self.SETTINGS_FILE)
+        self.log_message('MPKReborn settings file read (%s)' % self.SETTINGS_FILE)
         for line in text.splitlines():
             self._mx_settings_line(line)
 
@@ -446,8 +447,8 @@ class MPK249MX(ControlSurface):
         if len(roles) == 4 and len(octaves) == 4 and (roles, octaves) != (self._mx_roles, self._mx_octaves):
             self._mx_roles, self._mx_octaves = roles, octaves
             text = ', '.join('%s %s' % ('ABCD'[b], self.ROLE_NAMES[r]) for b, r in enumerate(roles))
-            self.log_message('MPK249MX pad banks: %s' % text)
-            self.show_message('MPK249MX pad banks: ' + text)
+            self.log_message('MPKReborn pad banks: %s' % text)
+            self.show_message('MPKReborn pad banks: ' + text)
 
     def _mx_bank_roles(self, rack):
         """The role each bank plays now: Drums without a Drum Rack becomes Scale."""
@@ -595,7 +596,7 @@ class MPK249MX(ControlSurface):
                 if self._mx_bank_listening[b]:
                     grid += 1
         except Exception as e:
-            self.log_message('MPK249MX clip grid: %s' % e)
+            self.log_message('MPKReborn clip grid: %s' % e)
 
     @staticmethod
     def _mx_pad_colour(rgb):
@@ -684,9 +685,9 @@ class MPK249MX(ControlSurface):
                         for k, v in data.items():
                             table[int(k)] = tuple(max(0, min(LED_MAX, int(round(int(x) * LED_MAX / scale))))
                                                   for x in v)[:3]
-                    self.log_message('MPK249MX: pad colours from pad_colours.json (%d)' % len(table))
+                    self.log_message('MPKReborn: pad colours from pad_colours.json (%d)' % len(table))
             except Exception as e:
-                self.log_message('MPK249MX: pad_colours.json: %s' % e)
+                self.log_message('MPKReborn: pad_colours.json: %s' % e)
             self._mx_pad_table_cache = table
         return table
 
@@ -813,7 +814,7 @@ class MPK249MX(ControlSurface):
         colours = (tuple(off), (self._mx_col('drum_hit'),) * 16)
         if colours != getattr(self, '_mx_drum_logged', None):
             self._mx_drum_logged = colours
-            self.log_message('MPK249MX drum colours on %s: %s' % (track.name, ', '.join(
+            self.log_message('MPKReborn drum colours on %s: %s' % (track.name, ', '.join(
                 u'%s=%d' % (p.name, c) for p, c in zip(pads, off) if len(p.chains))))
         return colours
 
@@ -822,40 +823,40 @@ class MPK249MX(ControlSurface):
     SECOND_PORT = 47252    # the other plugin file (Layouts and Layouts FX in the same set): it keeps the state
 
     def update_display(self):
-        super(MPK249MX, self).update_display()
+        super(MPKReborn, self).update_display()
         if not getattr(self, '_mx_browser_api_logged', False):
             # once: what Live's browser offers a script (tags / filters for the sample browser?)
             self._mx_browser_api_logged = True
             try:
                 browser = self.application().browser
-                self.log_message('MPK249MX browser API: %s' % ', '.join(n for n in dir(browser) if not n.startswith('_')))
+                self.log_message('MPKReborn browser API: %s' % ', '.join(n for n in dir(browser) if not n.startswith('_')))
                 item = browser.samples
-                self.log_message('MPK249MX browser item API: %s' % ', '.join(n for n in dir(item) if not n.startswith('_')))
+                self.log_message('MPKReborn browser item API: %s' % ', '.join(n for n in dir(item) if not n.startswith('_')))
             except Exception as e:
-                self.log_message('MPK249MX browser API: %s' % e)
+                self.log_message('MPKReborn browser API: %s' % e)
             try:   # can a script build a rack from Live's own devices? (insert_device / insert_chain / key zones)
                 track = self.song().view.selected_track
-                self.log_message('MPK249MX track API: %s' % ', '.join(n for n in dir(track) if not n.startswith('_')))
+                self.log_message('MPKReborn track API: %s' % ', '.join(n for n in dir(track) if not n.startswith('_')))
                 for device in [d for t in self.song().tracks for d in t.devices]:
                     if getattr(device, 'can_have_chains', False):
-                        self.log_message('MPK249MX rack API: %s' % ', '.join(n for n in dir(device) if not n.startswith('_')))
+                        self.log_message('MPKReborn rack API: %s' % ', '.join(n for n in dir(device) if not n.startswith('_')))
                         if len(device.chains):
-                            self.log_message('MPK249MX chain API: %s' % ', '.join(n for n in dir(device.chains[0]) if not n.startswith('_')))
+                            self.log_message('MPKReborn chain API: %s' % ', '.join(n for n in dir(device.chains[0]) if not n.startswith('_')))
                         break
             except Exception as e:
-                self.log_message('MPK249MX track API: %s' % e)
+                self.log_message('MPKReborn track API: %s' % e)
         try:
             self._mx_watch_parameters()
         except Exception as e:
             if not self._mx_error_logged:
                 self._mx_error_logged = True
-                self.log_message('MPK249MX parameter display: %s' % traceback.format_exc())
+                self.log_message('MPKReborn parameter display: %s' % traceback.format_exc())
         try:
             self._mx_send_knobs()
         except Exception:
             if not getattr(self, '_mx_knobs_udp_logged', False):
                 self._mx_knobs_udp_logged = True
-                self.log_message('MPK249MX knobs view: %s' % traceback.format_exc())
+                self.log_message('MPKReborn knobs view: %s' % traceback.format_exc())
         try:
             self._mx_watch_recording()
         except Exception:
@@ -865,15 +866,15 @@ class MPK249MX(ControlSurface):
         except Exception:
             if not getattr(self, '_mx_disp_error_logged', False):
                 self._mx_disp_error_logged = True
-                self.log_message('MPK249MX display: %s' % traceback.format_exc())
+                self.log_message('MPKReborn display: %s' % traceback.format_exc())
         try:
             self._mx_run_pending_program()
         except Exception:
-            self.log_message('MPK249MX program pad: %s' % traceback.format_exc())
+            self.log_message('MPKReborn program pad: %s' % traceback.format_exc())
         try:
             self._mx_run_pending_preset()
         except Exception:
-            self.log_message('MPK249MX preset: %s' % traceback.format_exc())
+            self.log_message('MPKReborn preset: %s' % traceback.format_exc())
         try:
             self._mx_watch_drum_pad()
         except Exception:
@@ -883,30 +884,30 @@ class MPK249MX(ControlSurface):
         except Exception:
             if not getattr(self, '_mx_kbd_error_logged', False):
                 self._mx_kbd_error_logged = True
-                self.log_message('MPK249MX keyboard state: %s' % traceback.format_exc())
+                self.log_message('MPKReborn keyboard state: %s' % traceback.format_exc())
         try:
             self._mx_poll_test_file()
         except Exception:
-            self.log_message('MPK249MX test: %s' % traceback.format_exc())
+            self.log_message('MPKReborn test: %s' % traceback.format_exc())
         try:
             self._mx_watch_scale()
         except Exception as e:
             if not getattr(self, '_mx_scale_error_logged', False):
                 self._mx_scale_error_logged = True
-                self.log_message('MPK249MX scale: %s' % traceback.format_exc())
+                self.log_message('MPKReborn scale: %s' % traceback.format_exc())
         try:
             self._mx_watch_track_list()
         except Exception:
             if not getattr(self, '_mx_list_error_logged', False):
                 self._mx_list_error_logged = True
-                self.log_message('MPK249MX track list: %s' % traceback.format_exc())
+                self.log_message('MPKReborn track list: %s' % traceback.format_exc())
         try:
             self._mx_poll_roles()
             self._mx_update_banks()
         except Exception as e:
             if not self._mx_grid_error_logged:
                 self._mx_grid_error_logged = True
-                self.log_message('MPK249MX pad banks: %s' % traceback.format_exc())
+                self.log_message('MPKReborn pad banks: %s' % traceback.format_exc())
 
     def _mx_knob_target(self, slot):
         """The parameter knob 'slot' (0-7 = K1A-K8A, 8-15 = K1B-K8B) drives right now, or None."""
@@ -960,7 +961,7 @@ class MPK249MX(ControlSurface):
         """('O1', 'Pos') for 'Osc 1 Pos', ('F1', 'Freq') for 'F1 Freq', ('F', 'Drive') for 'Filter Drive':
         a short tag for the module and the part that tells the knobs apart."""
         text = name.replace(u'<', u' ').replace(u'>', u' ').strip()
-        m = MPK249MX.PARAM_PREFIX.match(text)
+        m = MPKReborn.PARAM_PREFIX.match(text)
         if m:
             word, number = m.group(1), m.group(2)
             rest = text[m.end():].strip(u' -:')
@@ -1106,7 +1107,7 @@ class MPK249MX(ControlSurface):
                 self._mx_seen.pop(i, None)
                 if not self._mx_watch_error_logged:
                     self._mx_watch_error_logged = True
-                    self.log_message('MPK249MX parameter display, control %d: %s' % (i, e))
+                    self.log_message('MPKReborn parameter display, control %d: %s' % (i, e))
                 continue
             old = self._mx_seen.get(i)
             self._mx_seen[i] = (key, value)
@@ -1231,7 +1232,7 @@ class MPK249MX(ControlSurface):
         except Exception as e:
             if not self._mx_error_logged:
                 self._mx_error_logged = True
-                self.log_message('MPK249MX parameter display: %s' % e)
+                self.log_message('MPKReborn parameter display: %s' % e)
 
     # Funzioni per cambiare vista
     def _on_arrangement_view_button_pressed(self, value):
@@ -1364,7 +1365,7 @@ class MPK249MX(ControlSurface):
         except Exception as e:
             if not getattr(self, '_mx_track_data_logged', False):
                 self._mx_track_data_logged = True
-                self.log_message('MPK249MX track link: Track.get_data not available (%s), using names' % e)
+                self.log_message('MPKReborn track link: Track.get_data not available (%s), using names' % e)
             return '', ''
         copy_of = ''
         if current:
@@ -1375,7 +1376,7 @@ class MPK249MX(ControlSurface):
         if not current:
             current = 'T%08x%04x' % (int(time.time()) & 0xFFFFFFFF, random.getrandbits(16))
             track.set_data(self.TRACK_ID_KEY, current)
-            self.log_message('MPK249MX track link: new id %s for %s%s' % (current, track.name, (' (copy of %s)' % copy_of) if copy_of else ''))
+            self.log_message('MPKReborn track link: new id %s for %s%s' % (current, track.name, (' (copy of %s)' % copy_of) if copy_of else ''))
         return current, copy_of
 
     def _mx_send_track(self, track, own):
@@ -1408,7 +1409,7 @@ class MPK249MX(ControlSurface):
             for parameter in device.parameters:
                 if parameter.name.strip().upper() == 'SEND NOW':
                     return parameter
-            message = 'MPK249MX: plugin found on %s but no "Send now" parameter (%s)' % (track.name, ', '.join(p.name for p in device.parameters))
+            message = 'MPKReborn: plugin found on %s but no "Send now" parameter (%s)' % (track.name, ', '.join(p.name for p in device.parameters))
             self.show_message(message)
             self.log_message(message)
             return False
@@ -1427,7 +1428,7 @@ class MPK249MX(ControlSurface):
         try:
             self.schedule_message(1, self._mx_drum_auto_page, track)   # no changes inside a listener
         except Exception:
-            self.log_message('MPK249MX drums: %s' % traceback.format_exc())
+            self.log_message('MPKReborn drums: %s' % traceback.format_exc())
         try:
             self._mx_update_banks()   # before the layout: the plugin must know the colours first
         except Exception:
@@ -1436,18 +1437,18 @@ class MPK249MX(ControlSurface):
         try:
             self._mx_send_track(track, own=bool(parameter))
         except Exception as e:
-            self.log_message('MPK249MX track link: %s' % traceback.format_exc())
+            self.log_message('MPKReborn track link: %s' % traceback.format_exc())
         if parameter is False:
             return
         if parameter is None:
             self._mx_send_scale()   # a master plugin may send this track's layout, in Live's scale
             names = ', '.join('%s/%s/%s' % (d.class_name, d.class_display_name, d.name) for d in track.devices)
-            self.show_message('MPK249MX: track %s, no MPK249 Layouts [%s]' % (track.name, names))
-            self.log_message('MPK249MX layout follow: no MPK249 Layouts on %s [%s]' % (track.name, names))
+            self.show_message('MPKReborn: track %s, no MPK249 Layouts [%s]' % (track.name, names))
+            self.log_message('MPKReborn layout follow: no MPK249 Layouts on %s [%s]' % (track.name, names))
             return
         self._mx_send_scale()   # the plugin puts the pads in Live's scale with this layout
-        self.show_message('MPK249MX: sending layout of track %s' % track.name)
-        self.log_message('MPK249MX layout follow: Send now on %s' % track.name)
+        self.show_message('MPKReborn: sending layout of track %s' % track.name)
+        self.log_message('MPKReborn layout follow: Send now on %s' % track.name)
         # Live does not allow changes from inside a listener: do it on the next tick.
         self.schedule_message(1, self._press_send, parameter)
         # The layout overwrites the pad colours: send the clip colours again once it is on.
@@ -1461,7 +1462,7 @@ class MPK249MX(ControlSurface):
             parameter.value = parameter.max
             self.schedule_message(2, self._release_send, parameter)
         except Exception as e:
-            self.log_message('MPK249MX layout follow: %s' % e)
+            self.log_message('MPKReborn layout follow: %s' % e)
 
     def _release_send(self, parameter):
         try:
@@ -1511,7 +1512,7 @@ class MPK249MX(ControlSurface):
                 if i < len(parameters) and parameters[i] is not None:
                     knob.connect_to(parameters[i])
         except Exception:
-            self.log_message('MPK249MX knobs B: %s' % traceback.format_exc())
+            self.log_message('MPKReborn knobs B: %s' % traceback.format_exc())
         self._mx_apply_knob_map()
 
     # --- Virtual macros (dobemad, 6 Dec): the menu puts any parameter on a knob of banks A / B.
@@ -1536,7 +1537,7 @@ class MPK249MX(ControlSurface):
         except Exception:
             if not getattr(self, '_mx_banks_error_logged', False):
                 self._mx_banks_error_logged = True
-                self.log_message('MPK249MX knobs B banks: %s' % traceback.format_exc())
+                self.log_message('MPKReborn knobs B banks: %s' % traceback.format_exc())
         return list(device.parameters)[9:17]
 
     # --- Device maps (dobemad, 12 Dec): pages of 8 parameters for a plugin, taken from its NKS mapping
@@ -1544,6 +1545,37 @@ class MPK249MX(ControlSurface):
     # knobs B = the next one; panel up/down at rest (or menu Knobs A/B > Page) change page.
     # File: {"devices": ["Sylenth1"], "pages": [{"name": "Filter A", "params": [{"name": "Cutoff",
     #        "param": "<Live parameter name>", "id": <NKS id>}, ... up to 8, null = empty knob]}]}
+    def _mx_migrate_old_folder(self):
+        """The script was called MPK249MX until 0.18: copy the user's files from that folder
+        (settings, menu choices, pad colours, synth maps) when this folder has none yet."""
+        try:
+            import os, shutil
+            here = os.path.dirname(os.path.abspath(__file__))
+            old = os.path.join(os.path.dirname(here), 'MPK249MX')
+            if not os.path.isdir(old):
+                return
+            pairs = [('MPK249MX_settings.txt', 'MPKReborn_settings.txt'),
+                     ('MPK249MX_prefs.txt', 'MPKReborn_prefs.txt'),
+                     ('pad_colours.json', 'pad_colours.json')]
+            old_maps = os.path.join(old, 'maps')
+            if os.path.isdir(old_maps):
+                for name in os.listdir(old_maps):
+                    if name.lower().endswith('.json'):
+                        pairs.append((os.path.join('maps', name), os.path.join('maps', name)))
+            copied = []
+            for src, dst in pairs:
+                a = os.path.join(old, src)
+                b = os.path.join(here, dst)
+                if os.path.isfile(a) and not os.path.exists(b):
+                    if not os.path.isdir(os.path.dirname(b)):
+                        os.makedirs(os.path.dirname(b))
+                    shutil.copy2(a, b)
+                    copied.append(dst)
+            if copied:
+                self.log_message('MPKReborn: copied from the old MPK249MX folder: %s' % ', '.join(copied))
+        except Exception as e:
+            self.log_message('MPKReborn: migration from MPK249MX: %s' % e)
+
     MAPS_DIR = u'maps'
     MAPS_CHECK = 1.0                            # seconds between two looks at the folder (the plugin's editor saves often)
 
@@ -1577,8 +1609,8 @@ class MPK249MX(ControlSurface):
                     if isinstance(number, int) and 1 <= number <= 30 and devs:
                         presets[number] = devs[0].lower()   # keyboard preset -> this map (wins over the name)
             except Exception as e:
-                self.log_message('MPK249MX map %s not read: %s' % (n, e))
-        self.log_message('MPK249MX device maps: %s' % (u', '.join(sorted(maps)) or u'none'))
+                self.log_message('MPKReborn map %s not read: %s' % (n, e))
+        self.log_message('MPKReborn device maps: %s' % (u', '.join(sorted(maps)) or u'none'))
         if cache is not None:
             self._mx_maps_changed = True        # a map was saved (e.g. by the plugin's editor): knobs again
         self._mx_maps_cache = (now, maps, stamp)
@@ -1633,12 +1665,12 @@ class MPK249MX(ControlSurface):
                             song.view.selected_track = track
                         song.view.select_device(device)
                     except Exception as e:
-                        self.log_message('MPK249MX preset map: %s' % e)
+                        self.log_message('MPKReborn preset map: %s' % e)
                         return
-                    self.log_message('MPK249MX preset %d %s -> map %s on %s' % (number, name, dev, track.name))
+                    self.log_message('MPKReborn preset %d %s -> map %s on %s' % (number, name, dev, track.name))
                     self._mx_kbd_event('Map %s' % device.name)
                     return
-        self.log_message('MPK249MX preset %d %s: map %s, but no such device in the set' % (number, name, dev))
+        self.log_message('MPKReborn preset %d %s: map %s, but no such device in the set' % (number, name, dev))
 
     # --- Learn for the plugin's map editor (dobemad, 17 Dec): while the editor is open the plugin sends
     # "MPK249LEARN\t1" every 2 s; the script then reports the parameter of the focused device that you
@@ -1762,7 +1794,7 @@ class MPK249MX(ControlSurface):
         data = self._mx_knob_map_get(track)
         data[slot] = entry
         track.set_data(self.KNOB_MAP_KEY, json.dumps(data) if any(data) else '')
-        self.log_message('MPK249MX knobs: %s on %s = %r' % (self.KNOB_SLOTS[slot], track.name, entry))
+        self.log_message('MPKReborn knobs: %s on %s = %r' % (self.KNOB_SLOTS[slot], track.name, entry))
         self._mx_apply_knob_map()
 
     def _mx_knob_devices(self, track):
@@ -1837,7 +1869,7 @@ class MPK249MX(ControlSurface):
                 fader.release_parameter()
                 if p is not None:
                     fader.connect_to(p)
-        self.log_message('MPK249MX faders: %s' % ('synth (%s)' % device.name if params else 'mixer'))
+        self.log_message('MPKReborn faders: %s' % ('synth (%s)' % device.name if params else 'mixer'))
 
     def _mx_toggle_faders(self):
         synth = self._mx_prefs().get('faders', u'mixer') != u'synth'
@@ -1857,7 +1889,7 @@ class MPK249MX(ControlSurface):
         try:
             self._mx_apply_faders()
         except Exception:
-            self.log_message('MPK249MX faders: %s' % traceback.format_exc())
+            self.log_message('MPKReborn faders: %s' % traceback.format_exc())
         try:
             track = self.song().view.selected_track
             params = [self._mx_knob_resolve(track, e) for e in self._mx_knob_map_get(track)] if track is not None else [None] * 16
@@ -1889,7 +1921,7 @@ class MPK249MX(ControlSurface):
                 if target is not None:
                     knob.connect_to(target)
         except Exception:
-            self.log_message('MPK249MX knobs map: %s' % traceback.format_exc())
+            self.log_message('MPKReborn knobs map: %s' % traceback.format_exc())
 
     def _mx_appoint_instrument(self):
         try:
@@ -1899,9 +1931,9 @@ class MPK249MX(ControlSurface):
             target = self._mx_preset_target()
             if target is not None:
                 self.song().view.select_device(target)
-                self.log_message('MPK249MX knobs: %s instead of %s' % (target.name, device.name))
+                self.log_message('MPKReborn knobs: %s instead of %s' % (target.name, device.name))
         except Exception:
-            self.log_message('MPK249MX knobs: %s' % traceback.format_exc())
+            self.log_message('MPKReborn knobs: %s' % traceback.format_exc())
 
     def _mx_on_groove(self, value):
         # Relative knob (two's complement): 1-63 up, 65-127 down.
@@ -1941,7 +1973,7 @@ class MPK249MX(ControlSurface):
             names = [p.name for p in device.parameters]
             if not getattr(self, '_mx_scale_params_logged', False):
                 self._mx_scale_params_logged = True
-                self.log_message('MPK249MX scale device parameters: %s' % ', '.join(names))
+                self.log_message('MPKReborn scale device parameters: %s' % ', '.join(names))
             for parameter in device.parameters:
                 lname = parameter.name.strip().lower()
                 if 'current scale' in lname or lname in ('scale mode', 'use scale'):
@@ -1949,13 +1981,13 @@ class MPK249MX(ControlSurface):
                         if parameter.value != parameter.max:
                             parameter.value = parameter.max   # "Use Current Scale" on: follows Live's scale
                     except Exception:
-                        self.log_message('MPK249MX scale device: %s' % traceback.format_exc())
+                        self.log_message('MPKReborn scale device: %s' % traceback.format_exc())
                 if lname in ('base', 'root', 'root note'):
                     try:
                         if parameter.is_quantized and len(parameter.value_items) >= 12:
                             parameter.value = self.song().root_note % 12
                     except Exception:
-                        self.log_message('MPK249MX scale device: %s' % traceback.format_exc())
+                        self.log_message('MPKReborn scale device: %s' % traceback.format_exc())
 
     def _mx_on_root(self, value):
         steps = self._mx_knob_steps('root', value)
@@ -1978,7 +2010,7 @@ class MPK249MX(ControlSurface):
                 song.scale_name = names[index]
                 break
             except Exception:
-                self.log_message('MPK249MX scale: Live does not know the scale %r' % names[index])
+                self.log_message('MPKReborn scale: Live does not know the scale %r' % names[index])
         song.scale_mode = True
         self._mx_show_scale()
 
@@ -2024,7 +2056,7 @@ class MPK249MX(ControlSurface):
         try:
             self._mx_drum_auto_page_now(track)
         except Exception:
-            self.log_message('MPK249MX drums: %s' % traceback.format_exc())
+            self.log_message('MPKReborn drums: %s' % traceback.format_exc())
 
     def _mx_drum_auto_page_now(self, track):
         rack = self._mx_drum_rack(track)
@@ -2035,7 +2067,7 @@ class MPK249MX(ControlSurface):
             if len(pad.chains):
                 row = max(p for p in self.DRUM_PAGES if p <= index // 4)   # the page that shows this pad
                 rack.view.drum_pads_scroll_position = row
-                self.log_message('MPK249MX drums: %s shows pads from note %d' % (track.name, row * 4))
+                self.log_message('MPKReborn drums: %s shows pads from note %d' % (track.name, row * 4))
                 return
 
     def _mx_on_preset_knob(self, value):
@@ -2072,7 +2104,7 @@ class MPK249MX(ControlSurface):
             self._mx_say('%s: no program %d' % (device.name, index + 1), True)
             return
         device.selected_preset_index = index
-        self.log_message('MPK249MX program pad %d on %s' % (index + 1, device.name))
+        self.log_message('MPKReborn program pad %d on %s' % (index + 1, device.name))
         self._mx_preset_show('%s  %d/%d: %s' % (device.name, index + 1, len(presets), presets[index]), presets[index])
 
     # --- NAVIGATION IN LEVELS, LIKE PUSH ---
@@ -2204,7 +2236,7 @@ class MPK249MX(ControlSurface):
         self._mx_disp_browse = name
         self._mx_disp_event = (u'Device %d/%d S8=swap' % (ordinal, devices) if entry[0] == 'device'
                                else u'Enter = add here', time.time() + 3600)
-        self.show_message(u'MPK249MX device: %s   (Enter or S8 = swap, S7 = add)' % name.strip())
+        self.show_message(u'MPKReborn device: %s   (Enter or S8 = swap, S7 = add)' % name.strip())
 
     def _mx_focus_step(self, delta):
         """Panel left / right at rest: the previous / next device of the track gets the focus (knobs,
@@ -2302,7 +2334,7 @@ class MPK249MX(ControlSurface):
             if category != 'sounds' or not self._mx_track_is_empty():
                 self._mx_nav_open_folder()
         self._mx_nav, self._mx_nav_track, self._mx_swap_target = 'add', track, None
-        self.log_message('MPK249MX browser: add on %s' % track.name)
+        self.log_message('MPKReborn browser: add on %s' % track.name)
         self._mx_nav_changed()
 
     def _mx_sample_places(self):
@@ -2338,7 +2370,7 @@ class MPK249MX(ControlSurface):
             self._mx_dev_levels = [[[(i, p) for i, p in enumerate(presets)], max(0, device.selected_preset_index)]]
         else:
             self._mx_dev_levels = self._mx_swap_path(device)
-        self.log_message('MPK249MX browser: swap %s on %s (%d levels)' % (device.name, track.name, len(self._mx_dev_levels)))
+        self.log_message('MPKReborn browser: swap %s on %s (%d levels)' % (device.name, track.name, len(self._mx_dev_levels)))
         self._mx_nav_changed()
 
     def _mx_swap_path(self, device):
@@ -2362,7 +2394,7 @@ class MPK249MX(ControlSurface):
                 for i, child in enumerate(children):
                     device_entry = getattr(child, 'is_device', False)
                     if is_rack and child.is_loadable and not device_entry and self._mx_base_name(child.name) == device.name:
-                        self.log_message('MPK249MX browser: %s found in %.1f s' % (device.name, time.time() - started))
+                        self.log_message('MPKReborn browser: %s found in %.1f s' % (device.name, time.time() - started))
                         return path + [[children, i]]
                     if not is_rack and device_entry and child.name == kind:
                         levels = path + [[children, i]]
@@ -2374,7 +2406,7 @@ class MPK249MX(ControlSurface):
                         return levels
                     if (child.is_folder or (device_entry and is_rack)) and child.name not in self.SKIP_FOLDERS and len(path) < 5:
                         queue.append((child, path + [[children, i]]))
-        self.log_message('MPK249MX browser: %s not found in the browser (%.1f s)' % (device.name, time.time() - started))
+        self.log_message('MPKReborn browser: %s not found in the browser (%.1f s)' % (device.name, time.time() - started))
         return [[cats, self._mx_category_index('instruments' if device.type == Live.Device.DeviceType.instrument else 'audio_effects')]]
 
     def _mx_item_opens(self, item):
@@ -2504,7 +2536,7 @@ class MPK249MX(ControlSurface):
             browser.load_item(item)
             self._mx_nav_end(None)
             self._mx_preset_show(u'Added %s on %s' % (self._mx_base_name(item.name), track.name), self._mx_base_name(item.name))
-        self.log_message('MPK249MX browser: loaded %s on %s' % (item.name, track.name))
+        self.log_message('MPKReborn browser: loaded %s on %s' % (item.name, track.name))
         self.schedule_message(5, self._mx_on_selected_track_changed)
 
     def _mx_swap_retarget(self):
@@ -2526,12 +2558,12 @@ class MPK249MX(ControlSurface):
         self._mx_disp_browse = names[-1] + (u'/' if folder else u'')
         parent = names[-2] if len(names) > 1 else label
         self._mx_disp_event = (u'%s %d/%d %s' % (label, index + 1, len(items), parent), time.time() + 3600)
-        self.show_message(u'MPK249MX %s: %s   (%d/%d)' % (label.lower(), u' > '.join(names), index + 1, len(items)))
+        self.show_message(u'MPKReborn %s: %s   (%d/%d)' % (label.lower(), u' > '.join(names), index + 1, len(items)))
         self._mx_nav_prehear = True
 
     def _mx_nav_end(self, message):
         if self._mx_nav:
-            self.log_message('MPK249MX browser: leave %s (%s)' % (self._mx_nav, message))
+            self.log_message('MPKReborn browser: leave %s (%s)' % (self._mx_nav, message))
         self._mx_nav = None
         self._mx_disp_browse = None
         self._mx_disp_event = None
@@ -2544,7 +2576,7 @@ class MPK249MX(ControlSurface):
         except Exception:
             pass
         if message:
-            self.show_message('MPK249MX: ' + message)
+            self.show_message('MPKReborn: ' + message)
 
     def _mx_end_browse(self):
         self._mx_disp_browse = None
@@ -2564,7 +2596,7 @@ class MPK249MX(ControlSurface):
         if len(presets) >= 2:
             self._mx_browse_plugin = True
             name = presets[(device.selected_preset_index + step) % len(presets)]
-            self.show_message('MPK249MX: > %s (stop turning to load)' % name)
+            self.show_message('MPKReborn: > %s (stop turning to load)' % name)
         else:
             self._mx_browse_plugin = False
             found = self._mx_hotswap_folder(device)
@@ -2575,7 +2607,7 @@ class MPK249MX(ControlSurface):
             index = self._mx_hotswap_index(device.name, names, step)
             name = names[index]
             self._mx_prehear_item = folder[index]
-            self.show_message('MPK249MX: > %s   (switch 24 = load, 23 = cancel)' % name)
+            self.show_message('MPKReborn: > %s   (switch 24 = load, 23 = cancel)' % name)
         self._mx_disp_browse = name
         self._mx_send_screen(u'MPK249TEXT\t%s' % name)
 
@@ -2632,9 +2664,9 @@ class MPK249MX(ControlSurface):
             if track.can_be_armed and getattr(track, 'has_midi_input', False) and not track.arm:
                 track.arm = True
                 self._mx_auto_armed.add(track)
-                self.log_message('MPK249MX arm follows selection: armed %s' % track.name)
+                self.log_message('MPKReborn arm follows selection: armed %s' % track.name)
         except Exception:
-            self.log_message('MPK249MX arm: %s' % traceback.format_exc())
+            self.log_message('MPKReborn arm: %s' % traceback.format_exc())
 
     def _mx_target_clip(self):
         clip = self.song().view.detail_clip
@@ -2736,7 +2768,7 @@ class MPK249MX(ControlSurface):
                 if not parameter and track is not None:
                     self._mx_send_track(track, own=False)   # the master plugin sends the layout again
                 if parameter:
-                    self.log_message('MPK249MX scale: %s, Send now on %s' % (packet.split('\t', 1)[1].replace('\t', ' '), track.name))
+                    self.log_message('MPKReborn scale: %s, Send now on %s' % (packet.split('\t', 1)[1].replace('\t', ' '), track.name))
                     self._press_send(parameter)
                     self.schedule_message(8, self._mx_resend_grid)
                     self.schedule_message(6, self._mx_show_scale)
@@ -2764,10 +2796,10 @@ class MPK249MX(ControlSurface):
             else:
                 # Not from inside the MIDI callback: Live 13.0b26 crashed (access violation) once
                 # when Capture ran there. Do it on the next tick, as Live's own button does.
-                self.log_message('MPK249MX capture: Loop pressed, capture on the next tick')
+                self.log_message('MPKReborn capture: Loop pressed, capture on the next tick')
                 self.schedule_message(1, self._mx_do_capture)
         except Exception:
-            self.log_message('MPK249MX capture: %s' % traceback.format_exc())
+            self.log_message('MPKReborn capture: %s' % traceback.format_exc())
 
     def _mx_do_capture(self):
         song = self.song()
@@ -2775,12 +2807,12 @@ class MPK249MX(ControlSurface):
             if not song.can_capture_midi:
                 self._mx_say('Nothing to capture: play something first', 'Play 1st')
                 return
-            self.log_message('MPK249MX capture: capture_midi on %s' % song.view.selected_track.name)
+            self.log_message('MPKReborn capture: capture_midi on %s' % song.view.selected_track.name)
             song.capture_midi()
-            self.log_message('MPK249MX capture: done')
+            self.log_message('MPKReborn capture: done')
             self._mx_say('Captured: the clip loops on its own', 'Captured')
         except Exception:
-            self.log_message('MPK249MX capture: %s' % traceback.format_exc())
+            self.log_message('MPKReborn capture: %s' % traceback.format_exc())
 
     def _mx_on_length(self, value):
         if not value:
@@ -2792,8 +2824,8 @@ class MPK249MX(ControlSurface):
 
     def _mx_say(self, message, screen):
         self._mx_disp_event = (message, time.time())
-        self.log_message('MPK249MX say: ' + message)
-        self.show_message('MPK249MX: ' + message)
+        self.log_message('MPKReborn say: ' + message)
+        self.show_message('MPKReborn: ' + message)
         self._mx_send_screen(u'MPK249TEXT\t%s' % screen)
 
     def _mx_fixed_record(self):
@@ -2842,7 +2874,7 @@ class MPK249MX(ControlSurface):
             else:
                 self._mx_say('Recording on %s (REC = stop)' % track.name, 'REC')
         except Exception:
-            self.log_message('MPK249MX record: %s' % traceback.format_exc())
+            self.log_message('MPKReborn record: %s' % traceback.format_exc())
 
     def _mx_watch_recording(self):
         # Metronome only while recording: put it back when the clip starts looping.
@@ -2915,9 +2947,9 @@ class MPK249MX(ControlSurface):
     def _mx_preset_step(self, step, variations=True):
         try:
             device = self._mx_preset_target()
-            self.log_message('MPK249MX preset: step %+d on %s' % (step, device.name if device is not None else 'nothing'))
+            self.log_message('MPKReborn preset: step %+d on %s' % (step, device.name if device is not None else 'nothing'))
             if device is None:
-                self.show_message('MPK249MX: no instrument on this track')
+                self.show_message('MPKReborn: no instrument on this track')
                 return
             count = getattr(device, 'variation_count', 0) if variations and getattr(device, 'can_have_chains', False) else 0
             if count > 0:
@@ -2930,7 +2962,7 @@ class MPK249MX(ControlSurface):
                 return
             self._mx_hotswap_step(device, step)
         except Exception:
-            self.log_message('MPK249MX preset: %s' % traceback.format_exc())
+            self.log_message('MPKReborn preset: %s' % traceback.format_exc())
 
     @staticmethod
     def _mx_base_name(name):
@@ -2959,11 +2991,11 @@ class MPK249MX(ControlSurface):
                 loadable = [c for c in children if c.is_loadable and not c.is_folder and not getattr(c, 'is_device', False)]
                 for item in loadable:
                     if self._mx_base_name(item.name) == name:
-                        self.log_message('MPK249MX preset: found %s in %s (%d items, %.1f s)' % (name, attr, len(loadable), time.time() - started))
+                        self.log_message('MPKReborn preset: found %s in %s (%d items, %.1f s)' % (name, attr, len(loadable), time.time() - started))
                         return loadable
                 queue.extend(c for c in children if (c.is_folder or getattr(c, 'is_device', False) or not c.is_loadable)
                              and c.name not in self.SKIP_FOLDERS)
-        self.log_message('MPK249MX preset: %s not found (%.1f s)' % (name, time.time() - started))
+        self.log_message('MPKReborn preset: %s not found (%.1f s)' % (name, time.time() - started))
         return None
 
     SKIP_FOLDERS = ('Samples', 'Clips', 'Grooves', 'Templates', 'Remote Scripts', 'Ableton Folder Info', 'Recorded', 'Processed')
@@ -3039,16 +3071,16 @@ class MPK249MX(ControlSurface):
                                 getattr(self, '_mx_preset_key', None) == key)):
             folder = None
         if folder is None and key in self._mx_preset_missing:
-            self.show_message('MPK249MX: no presets found for "%s"' % key)
+            self.show_message('MPKReborn: no presets found for "%s"' % key)
             return None
         if folder is None:
-            self.show_message('MPK249MX: looking for the presets of "%s"...' % key)
+            self.show_message('MPKReborn: looking for the presets of "%s"...' % key)
             folder = self._mx_find_preset_folder(name) if is_rack else self._mx_device_presets(device)
             if not folder and not is_rack:
                 folder = self._mx_find_preset_folder(name)   # a device saved in the User Library
             if not folder:
-                self.show_message('MPK249MX: no presets found for "%s" (save it in the User Library to browse its folder)' % key)
-                self.log_message('MPK249MX preset: no presets for %s' % key)
+                self.show_message('MPKReborn: no presets found for "%s" (save it in the User Library to browse its folder)' % key)
+                self.log_message('MPKReborn preset: no presets for %s' % key)
                 self._mx_preset_missing.add(key)
                 return None
             self._mx_preset_folder, self._mx_preset_key = folder, key
@@ -3074,7 +3106,7 @@ class MPK249MX(ControlSurface):
             try:
                 browser.hotswap_target = device
             except RuntimeError:
-                self.log_message('MPK249MX preset: no hot-swap on %s, loading on the selected device' % device.name)
+                self.log_message('MPKReborn preset: no hot-swap on %s, loading on the selected device' % device.name)
         browser.load_item(folder[index])
         self._mx_preset_loaded = names[index]
         self.schedule_message(2, self._mx_end_hotswap)
@@ -3111,7 +3143,7 @@ class MPK249MX(ControlSurface):
         self._mx_test_wait = 0
         self._mx_test_results = os.path.join(folder, 'test_results.txt')
         with open(self._mx_test_results, 'w') as f:
-            f.write('MPK249MX test %s\n' % time.strftime('%H:%M:%S'))
+            f.write('MPKReborn test %s\n' % time.strftime('%H:%M:%S'))
         self._mx_run_test_lines()
 
     def _mx_test_state(self):
@@ -3128,7 +3160,7 @@ class MPK249MX(ControlSurface):
         self._mx_test_out('bank roles: %r' % (getattr(self, '_mx_roles', None),))
 
     def _mx_test_out(self, text):
-        self.log_message('MPK249MX test: %s' % text)
+        self.log_message('MPKReborn test: %s' % text)
         try:
             with open(self._mx_test_results, 'a') as f:
                 f.write(text + '\n')
@@ -3471,7 +3503,7 @@ class MPK249MX(ControlSurface):
     def _mx_glyph_distance(a, b):
         """Wrong pixels between two drawings, forgiving a shift of one pixel (a line drawn one pixel
         higher is a good stand-in; a different shape is not). 12 Dec, Line curves looked broken."""
-        da, db = MPK249MX._mx_glyph_dilate(a), MPK249MX._mx_glyph_dilate(b)
+        da, db = MPKReborn._mx_glyph_dilate(a), MPKReborn._mx_glyph_dilate(b)
         return sum(bin(a[i] & ~db[i] & 0x1F).count('1') + bin(b[i] & ~da[i] & 0x1F).count('1') for i in range(8))
 
     @staticmethod
@@ -3479,7 +3511,7 @@ class MPK249MX(ControlSurface):
         """At most 'slots' drawings for the edge cells: while there are too many, the pair with the
         fewest wrong pixels (times how often the dropped one is used) becomes one."""
         groups = [(g, n) for g, n in sorted(edges.items(), key=lambda e: -e[1])]
-        dist = MPK249MX._mx_glyph_distance
+        dist = MPKReborn._mx_glyph_distance
         while len(groups) > slots:
             best = None
             for i in range(len(groups)):
@@ -4035,7 +4067,7 @@ class MPK249MX(ControlSurface):
                 # notes and colours the script wrote in RAM go back to the preset's own
                 hexes.append(u'f04700243000040100%02x%02xf7' % (0x01, body[0x01]))
         else:
-            cells = (self._mx_lcd('MPK249MX', 20) + self._mx_lcd('Live closed', 20) +
+            cells = (self._mx_lcd('MPKReborn', 20) + self._mx_lcd('Live closed', 20) +
                      self._mx_lcd('Switch the keyboard', 20) + self._mx_lcd('off and on to reset', 20))
             message = bytearray([0xF0, 0x47, 0x00, 0x24, 0x01, 0, len(cells)] + cells + [0xF7])
             hexes = [binascii.hexlify(bytes(message)).decode('ascii')]
@@ -4063,7 +4095,7 @@ class MPK249MX(ControlSurface):
         self._mx_release_display(press_preset=False)
         self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x08, 0x00, 0x02, ident, 0x01, 0xF7])
         self._mx_send_sysex([0xF0, 0x47, 0x00, 0x24, 0x08, 0x00, 0x02, ident, 0x00, 0xF7])
-        self.log_message('MPK249MX panel: arrow %d given to the keyboard' % ident)
+        self.log_message('MPKReborn panel: arrow %d given to the keyboard' % ident)
 
     def _mx_send_lcd(self, cells):
         message = bytearray([0xF0, 0x47, 0x00, 0x24, 0x01, (len(cells) >> 7) & 0x7F, len(cells) & 0x7F] + cells + [0xF7])
@@ -4111,14 +4143,14 @@ class MPK249MX(ControlSurface):
                 # Live often starts the script twice: the old instance may still hold the port
                 if not getattr(self, '_mx_kbd_busy_logged', False):
                     self._mx_kbd_busy_logged = True
-                    self.log_message('MPK249MX keyboard state: UDP %d busy, retrying' % self.KBD_ANSWER_PORT)
+                    self.log_message('MPKReborn keyboard state: UDP %d busy, retrying' % self.KBD_ANSWER_PORT)
                 try:
                     sock.close()
                 except Exception:
                     pass
                 self._mx_kbd_retry = time.time() + 2.0
                 return
-            self.log_message('MPK249MX keyboard state: listening on UDP %d' % self.KBD_ANSWER_PORT)
+            self.log_message('MPKReborn keyboard state: listening on UDP %d' % self.KBD_ANSWER_PORT)
             self._mx_kbd_socket = sock
             self._mx_kbd_global = None
             self._mx_kbd_program = None
@@ -4302,7 +4334,7 @@ class MPK249MX(ControlSurface):
         self._mx_menu = [self._mx_menu_main()]
         self._mx_menu_track = track
         self._mx_menu_time = time.time()
-        self.log_message('MPK249MX menu: open on %s' % track.name)
+        self.log_message('MPKReborn menu: open on %s' % track.name)
 
     def _mx_menu_close_all(self):
         if self._mx_nav:
@@ -4402,7 +4434,7 @@ class MPK249MX(ControlSurface):
                 fn()
                 self._mx_menu_refresh()
         except Exception as e:
-            self.log_message('MPK249MX menu: %s' % traceback.format_exc())
+            self.log_message('MPKReborn menu: %s' % traceback.format_exc())
             self._mx_disp_event = (u'Not possible here', time.time())
 
     def _mx_menu_refresh(self):
@@ -4483,7 +4515,7 @@ class MPK249MX(ControlSurface):
         tried.append(track)
         item = self._mx_find_chords_rack()
         if item is None:
-            self.log_message('MPK249MX chords: %s not found in the User Library' % self.CHORDS_RACK)
+            self.log_message('MPKReborn chords: %s not found in the User Library' % self.CHORDS_RACK)
             self._mx_preset_show(u'Chords rack missing', u'NoChords')
             return
         browser = self.application().browser
@@ -4493,7 +4525,7 @@ class MPK249MX(ControlSurface):
             pass
         self.song().view.select_device(devices[0])   # MIDI effects go in front of the instrument
         browser.load_item(item)
-        self.log_message('MPK249MX chords: %s loaded on %s' % (item.name, track.name))
+        self.log_message('MPKReborn chords: %s loaded on %s' % (item.name, track.name))
         self._mx_preset_show(u'Chords rack added', u'Chords')
 
     # --- Drum Rack: a sample into the pad you hit (like Push) ---
@@ -4518,7 +4550,7 @@ class MPK249MX(ControlSurface):
         self._mx_nav, self._mx_nav_track = 'swap', track
         self._mx_nav_samples = True       # Drums category: Drum Hits (samples); kits are left out
         self._mx_dev_levels = [[places, 0]]
-        self.log_message('MPK249MX browser: pad %s on %s' % (self._mx_pad_label(pad), track.name))
+        self.log_message('MPKReborn browser: pad %s on %s' % (self._mx_pad_label(pad), track.name))
         self._mx_nav_changed()
 
     def _mx_new_drum_track(self):
@@ -4531,9 +4563,9 @@ class MPK249MX(ControlSurface):
                 except Exception:
                     pass
                 browser.load_item(item)
-                self.log_message('MPK249MX: empty Drum Rack on %s' % self.song().view.selected_track.name)
+                self.log_message('MPKReborn: empty Drum Rack on %s' % self.song().view.selected_track.name)
                 return
-        self.log_message('MPK249MX: Drum Rack not found in the browser')
+        self.log_message('MPKReborn: Drum Rack not found in the browser')
 
     def _mx_menu_main(self):
         song = self.song()
@@ -5057,17 +5089,17 @@ class MPK249MX(ControlSurface):
 
     def _mx_kbd_event(self, text):
         self._mx_disp_event = (text, time.time())
-        self.log_message('MPK249MX keyboard: ' + text)
+        self.log_message('MPKReborn keyboard: ' + text)
 
     def _mx_kbd_on_global(self, body):
         old, self._mx_kbd_global = self._mx_kbd_global, body
         if old is None or len(old) != len(body):
-            self.log_message('MPK249MX keyboard global: %s' % binascii.hexlify(body).decode('ascii'))
+            self.log_message('MPKReborn keyboard global: %s' % binascii.hexlify(body).decode('ascii'))
             return
         changed = [i for i in range(len(body)) if old[i] != body[i]]
         if not changed:
             return
-        self.log_message('MPK249MX keyboard global changed: %s' % ', '.join(
+        self.log_message('MPKReborn keyboard global changed: %s' % ', '.join(
             '0x%02X %d->%d' % (i, old[i], body[i]) for i in changed))
         if 0x01 in changed:
             self._mx_kbd_program = None   # the name comes with the next preset read
@@ -5096,12 +5128,12 @@ class MPK249MX(ControlSurface):
                 self._mx_kbd_event('Preset %d %s' % (preset, name))
                 self._mx_focus_map_device(preset, name)   # the synth of that preset's map gets the knobs
             else:
-                self.log_message('MPK249MX keyboard preset %d %s: %s' % (preset, name, binascii.hexlify(body).decode('ascii')))
+                self.log_message('MPKReborn keyboard preset %d %s: %s' % (preset, name, binascii.hexlify(body).decode('ascii')))
             return
         changed = [i for i in range(len(body)) if old[i] != body[i]]
         if not changed:
             return
-        self.log_message('MPK249MX keyboard preset changed: %s' % ', '.join(
+        self.log_message('MPKReborn keyboard preset changed: %s' % ', '.join(
             '0x%02X %d->%d' % (i, old[i], body[i]) for i in changed))
         if 0x08 in changed or 0x09 in changed:
             self._mx_kbd_event('Tempo %d BPM' % ((body[0x08] << 7) | body[0x09]))
@@ -5115,8 +5147,8 @@ class MPK249MX(ControlSurface):
     def _mx_preset_show(self, message, screen):
         self._mx_disp_event = (message, time.time())
         self._mx_disp_browse = None
-        self.log_message('MPK249MX preset: ' + message)
-        self.show_message('MPK249MX: ' + message)
+        self.log_message('MPKReborn preset: ' + message)
+        self.show_message('MPKReborn: ' + message)
         self._mx_send_screen(u'MPK249TEXT\t%s' % screen)
 
     def disconnect(self):
@@ -5131,7 +5163,7 @@ class MPK249MX(ControlSurface):
             self._mx_release_display()
         elif DISPLAY_FULL:
             # The keyboard keeps the last picture until it is switched off: say why it froze.
-            self._mx_send_lcd(self._mx_lcd('MPK249MX', 20) + self._mx_lcd('Live closed', 20) +
+            self._mx_send_lcd(self._mx_lcd('MPKReborn', 20) + self._mx_lcd('Live closed', 20) +
                               self._mx_lcd('Switch the keyboard', 20) + self._mx_lcd('off and on to reset', 20))
         self.song().view.remove_selected_track_listener(self._mx_on_selected_track_changed)
         if TRACK_MAP:
@@ -5171,4 +5203,4 @@ class MPK249MX(ControlSurface):
         self._loop_button.remove_value_listener(self._mx_on_loop)
         self._length_button.remove_value_listener(self._mx_on_length)
 
-        super(MPK249MX, self).disconnect()
+        super(MPKReborn, self).disconnect()

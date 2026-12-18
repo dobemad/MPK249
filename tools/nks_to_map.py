@@ -1,4 +1,4 @@
-"""Convert the controller pages of an NKS preset (.nksf) into a device map for the MPK249MX script.
+"""Convert the controller pages of an NKS preset (.nksf) into a device map for the MPKReborn script.
 
 Usage: python nks_to_map.py <preset.nksf> <out.json>
 Put the .json in the script folder, under maps/. Only the NICA chunk (page names, parameter names

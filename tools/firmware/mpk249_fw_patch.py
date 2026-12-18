@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MPK249 / MPK261 firmware 1.02 patcher (MPK Reborn).
 
-Patches the official Akai firmware 1.02 update so the MPK249MX Ableton script can use the
+Patches the official Akai firmware 1.02 update so the MPKReborn Ableton script can use the
 keyboard's display, LEDs and data knob, and gives the keyboard back to you when you press
 Preset, Edit, Global, Program Change or Preview. The Akai firmware is NOT included: you
 need the official update file (MPK249 & MPK261 PC 1.02 Update, from akaipro.com). Only a
@@ -14,7 +14,7 @@ Usage:
 
 Open the patched .upd with the official Akai updater (MPK249/MPK261 MIDI Updater) to flash it.
 
---full      everything the MPK249MX script uses (recommended):
+--full      everything the MPKReborn script uses (recommended):
             --knob --chars --split261 --levels --palette --label --fine
 Single patches (each one needs the ones above it in this list):
   (always)  SysEx 02 (F0 47 00 24 02 00 00 F7) gives display and LEDs back to the keyboard.

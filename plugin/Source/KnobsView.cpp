@@ -275,8 +275,8 @@ KnobsPanel::KnobsPanel()
     position.addItemList ({ "Bottom", "Top", "Bottom right", "Top right" }, 1);
     position.setSelectedId (KnobsView::overlayPosition.load() + 1, juce::dontSendNotification);
     position.onChange = [this] { KnobsView::overlayPosition = position.getSelectedId() - 1; };
-    note.setText ("The knobs A and B of the device selected in Live, as the MPK249MX script maps them. A device with a "
-                  "map (Remote Scripts/MPK249MX/maps) has pages: knobs A = this page, knobs B = the next one; the panel "
+    note.setText ("The knobs A and B of the device selected in Live, as the MPKReborn script maps them. A device with a "
+                  "map (Remote Scripts/MPKReborn/maps) has pages: knobs A = this page, knobs B = the next one; the panel "
                   "arrows up/down or the list change page. Live only.",
                   juce::dontSendNotification);
     note.setColour (juce::Label::textColourId, juce::Colour (0xffa0a4ab));
@@ -332,7 +332,7 @@ void KnobsPanel::paint (juce::Graphics& g)
     else
     {
         g.setColour (juce::Colour (0xffa0a4ab));
-        g.drawText ("Waiting for the MPK249MX script (Live only)...", knobsArea, juce::Justification::centred);
+        g.drawText ("Waiting for the MPKReborn script (Live only)...", knobsArea, juce::Justification::centred);
     }
 }
 

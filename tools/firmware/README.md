@@ -1,7 +1,7 @@
 # MPK249 firmware patch (MPK Reborn)
 
 An optional patch for the official Akai firmware 1.02 of the MPK249 (the MPK261 uses the same
-file). It lets the MPK249MX Ableton script use the keyboard's display, pad LEDs and data knob,
+file). It lets the MPKReborn Ableton script use the keyboard's display, pad LEDs and data knob,
 and gives everything back to the keyboard when you press **Preset**, **Edit**, **Global**,
 **Program Change** or **Preview**.
 
@@ -30,7 +30,7 @@ Both give the same file: the plugin uses the patch data that this script exports
 
 ## The patches
 
-`--full` (recommended) turns on everything the MPK249MX script uses. Each single patch needs
+`--full` (recommended) turns on everything the MPKReborn script uses. Each single patch needs
 the ones above it.
 
 | Option | What it does |
@@ -68,7 +68,7 @@ display shows "Emergency Updater". Start the Akai updater, and flash the origina
 ## Without the patch
 
 With the original Akai firmware, set these to `False` at the top of
-`ableton/MPK249MX/MPK249MX.py` (in Live's User Library), then restart Live:
+`ableton/MPKReborn/MPKReborn.py` (in Live's User Library), then restart Live:
 `FIRMWARE_UNLOCK`, `CUSTOM_CHARS`, `LED_LEVELS`, `PAD_PALETTE`, `LED_FINE` (and `DISPLAY_FULL`
 to leave the display to the keyboard). Otherwise the
 script sends commands that keep the display or the LEDs locked until power off.

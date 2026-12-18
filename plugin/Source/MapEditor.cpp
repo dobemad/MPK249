@@ -275,7 +275,7 @@ MapEditor::~MapEditor()
 
 juce::File MapEditor::mapsFolder() const
 {
-    return MPKLayoutsProcessor::remoteScriptsFolder().getChildFile ("MPK249MX").getChildFile ("maps");
+    return MPKLayoutsProcessor::remoteScriptsFolder().getChildFile ("MPKReborn").getChildFile ("maps");
 }
 
 juce::var& MapEditor::page (int index)
@@ -291,7 +291,7 @@ void MapEditor::start()
     waiting = true;
     askedAt = juce::Time::getMillisecondCounterHiRes();
     title.setText ("Map editor", juce::dontSendNotification);
-    status.setText ("Asking the MPK249MX script for the device in focus...", juce::dontSendNotification);
+    status.setText ("Asking the MPKReborn script for the device in focus...", juce::dontSendNotification);
     MapParams::request();
     juce::String d, n;
     shownTouched = MapParams::touched (d, n);           // only parameters moved from now on
@@ -375,7 +375,7 @@ void MapEditor::timerCallback()
     if (juce::Time::getMillisecondCounterHiRes() - askedAt > 3000.0)
     {
         waiting = false;
-        status.setText ("No answer from the MPK249MX script (version 0.18.2 or newer, in Live, with MPK249MX_Port4).",
+        status.setText ("No answer from the MPKReborn script (version 0.18.2 or newer, in Live, with MPKReborn_Port4).",
                         juce::dontSendNotification);
     }
 }

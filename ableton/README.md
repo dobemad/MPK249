@@ -1,7 +1,7 @@
-# MPK249MX: Ableton Live Remote Script
+# MPKReborn: Ableton Live Remote Script
 
 A control surface script for Ableton Live 11 and newer (Live 12 / 13 too), made for the
-MPK249 with the **Ableton preset** (`plugin/templates/Ableton_MPK249MX.syx`), in any of
+MPK249 with the **Ableton preset** (`plugin/templates/Ableton_MPKReborn.syx`), in any of
 the keyboard's 30 slots.
 
 | Control | Does |
@@ -26,7 +26,7 @@ the keyboard's 30 slots.
 **Track-centred map.** Everything follows the selected track: it is armed when you select it
 (the track armed before by the script is disarmed), the knobs follow its instrument, the keyboard
 gets its layout. To go back to the old map (faders = volume of tracks 1-24, knobs = pan, switches
-= arm tracks 1-24) set `TRACK_MAP = False` at the top of `MPK249MX.py`; `ARM_FOLLOWS_SELECTION =
+= arm tracks 1-24) set `TRACK_MAP = False` at the top of `MPKReborn.py`; `ARM_FOLLOWS_SELECTION =
 False` keeps the switches and knobs but stops the automatic arm.
 
 **Scale on the keys** (switch 21) turns on and off every Live *Scale* MIDI effect on the selected
@@ -98,11 +98,11 @@ A plugin's own programs (Sylenth1...) change once the knob rests for a second in
 sounds kept inside a plugin's own window (Serum, Diva, u-he, Komplete Kontrol, Analog Lab...),
 save the ones you like as Live presets in a User Library folder. If the rack also holds
 MPK249 Layouts, its layout goes on the keyboard with the sound. The preset name shows in
-Live's status bar and on the keyboard screen (with the plugin's "Ableton script link" on).
+Live's status bar and on the keyboard screen (with the plugin's "Link with the MPKReborn script" on).
 
 ## Keyboard display (4 lines x 20)
 
-The script draws the whole display (SysEx 01 of firmware 1.02, sent through MPK249MX_Port4):
+The script draws the whole display (SysEx 01 of firmware 1.02, sent through MPKReborn_Port4):
 
 1. selected track and its instrument
 2. the knob just turned (name, value, bar) or the last message; otherwise tempo and Play/Stop
@@ -111,7 +111,7 @@ The script draws the whole display (SysEx 01 of firmware 1.02, sent through MPK2
 
 Once the script has written it, the keyboard keeps showing the script's picture until it is
 switched off (no command gives the screen back). When Live closes the screen says so.
-`DISPLAY_FULL = False` at the top of MPK249MX.py keeps the keyboard's own screen.
+`DISPLAY_FULL = False` at the top of MPKReborn.py keeps the keyboard's own screen.
 
 ## Browser on an empty track (like Push 2)
 
@@ -125,19 +125,19 @@ Sounds, Drums, Instruments, Audio Effects, MIDI Effects, Plug-ins, User Library.
 
 The path shows in Live's status bar, the item on the keyboard screen. After 30 s without a
 move the browser closes; outside the browser the arrows move between tracks and scenes again.
-Needs the Ableton preset with Enter on CC 90 (plugin/templates/Ableton_MPK249MX.syx).
+Needs the Ableton preset with Enter on CC 90 (plugin/templates/Ableton_MPKReborn.syx).
 
 ## Test commands
 
 For checking the script without touching the keyboard: write a `test_commands.txt` file
-next to `MPK249MX.py`. Within a second the script runs its lines, deletes the file and writes
+next to `MPKReborn.py`. Within a second the script runs its lines, deletes the file and writes
 the answers to `test_results.txt` (and to Live's Log.txt). Lines: `midi b3 1d 01` (bytes as
 if sent by the keyboard on port 1), `wait 10` (about one second), `state` (selected track,
 its instrument, preset folder, scale, pad bank roles). Without the file nothing happens.
 
 ## Synth maps (pages of parameters)
 
-A JSON file in `MPK249MX/maps` gives a plugin pages of 8 parameters: knobs A = the current page,
+A JSON file in `MPKReborn/maps` gives a plugin pages of 8 parameters: knobs A = the current page,
 knobs B = the next one, the panel arrows (or the menu) change page. The MPK249 Layouts plugin makes
 them in its Knobs tab (*Edit map...*). Format:
 
@@ -151,30 +151,46 @@ them in its Knobs tab (*Edit map...*). Format:
 `presets` (optional): choosing one of these keyboard presets selects that synth in Live (the selected
 track first, then the others; inside racks too). Without it the preset's name is compared with the
 maps' device names (`SYLENTH1` -> Sylenth1). Needs `DISPLAY_FULL` (the script reads the active preset
-through MPK249MX_Port4).
+through MPKReborn_Port4).
 
 ## Install
 
-**Port 4 bridge (optional, recommended with MPK249 Layouts).** `MPK249MX_Port4` is a second, tiny
-control surface: put it in another Control Surface row with Input and Output on the MPK249's port 4.
-Live then holds port 4 and every MPK249 Layouts plugin sends its SysEx through it (UDP 47250 on this
-computer), so port 4 is never busy or "not found". Without it the plugin opens port 4 itself, as in
-other DAWs.
-
-Get `MPK249MX-for-Ableton-Live.zip` from the [release](https://github.com/dobemad/MPK249/releases)
-(only Ableton Live users need it), or press **Install / update the script...** in the MPK249 Layouts
-plugin (Script tab, which also explains these steps): it finds the User Library, or asks you where it is, and copies the script.
+Only Ableton Live users need the script. The easiest way: in the MPK249 Layouts plugin open
+the **Script** tab and press **Install / update the script...**. It finds the User Library (or
+asks where it is), copies `MPKReborn` and `MPKReborn_Port4`, and the tab explains every step
+below. Or get `MPKReborn-for-Ableton-Live.zip` from the
+[release](https://github.com/dobemad/MPK249/releases).
 
 By hand:
 
-1. Copy the `MPK249MX` folder into `Documents\Ableton\User Library\Remote Scripts`
-   (Windows) or `~/Music/Ableton/User Library/Remote Scripts` (macOS).
-2. Restart Live. *Settings > Link, Tempo & MIDI*: choose **MPK249MX** as Control Surface,
-   Input **MPK249** and Output **MPK249** (the keyboard's first port).
-3. Leave the 4th port (`MIDIIN4` / `MIDIOUT4 (MPK249)`, *MPK249 (Port 4)*) with Track and
-   Remote **off**: the MPK249 Layouts plugin uses it.
+1. Copy the `MPKReborn` and `MPKReborn_Port4` folders into
+   `Documents\Ableton\User Library\Remote Scripts` (Windows) or
+   `~/Music/Ableton/User Library/Remote Scripts` (macOS).
+2. Restart Live. *Settings > Link, Tempo & MIDI*, Control Surface table:
+   - row 1: **MPKReborn**, Input and Output **MPK249** (the keyboard's first port);
+   - row 2: **MPKReborn_Port4**, Input and Output on the 4th port (Windows `MIDIIN4 (MPK249)` /
+     `MIDIOUT4 (MPK249)`, macOS *MPK249 Remote*).
+3. In the MIDI Ports list: the first port's input with Track and Remote on, ports 2 and 3
+   with Track off, port 4 left to MPKReborn_Port4.
 4. Put the Ableton preset on the keyboard, in any slot (the plugin's Script tab has
-   **Save the Ableton preset on keyboard...**, or send the .syx with the editor app), and select it.
+   **Save the Ableton preset on the keyboard...**, or send `plugin/templates/Ableton_MPKReborn.syx`
+   with the editor app), and select it.
+5. Optional: the [firmware patch](../tools/firmware/README.md) for the display, pad colours and
+   the data knob menu. Without it set `FIRMWARE_UNLOCK`, `CUSTOM_CHARS`, `LED_LEVELS`,
+   `PAD_PALETTE` and `LED_FINE` to `False` at the top of `MPKReborn.py`.
+
+**Port 4 bridge.** `MPKReborn_Port4` is a second, tiny control surface. Live holds port 4 and
+the script and every MPK249 Layouts plugin send their SysEx through it (UDP 47250 on this
+computer), so port 4 is never busy or "not found"; reading a preset from the keyboard in the
+plugin goes through it too. Without it the plugin opens port 4 itself, as in other DAWs.
+
+### Upgrading from MPK249MX
+
+Up to version 0.18 the script was called MPK249MX. Install MPKReborn, then in Live's Control
+Surface table choose **MPKReborn** and **MPKReborn_Port4** instead of MPK249MX and
+MPK249MX_Port4. On its first start MPKReborn copies your files from the old folder (pad roles
+and colours, menu choices, `pad_colours.json`, the synth maps in `maps`). Then you can delete
+the `MPK249MX` and `MPK249MX_Port4` folders.
 
 ## Layouts that keep the script working
 

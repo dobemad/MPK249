@@ -12,7 +12,7 @@ const juce::Colour bg (0xff1e1f22), panel (0xff2a2c31), accent (0xff3b82c4), liv
 const char* const kHelp = R"(MPK249 LAYOUTS - HELP
 
 WHAT IT DOES
-The plugin makes no sound. It keeps a list of keyboard layouts inside your project and puts one on the MPK249 when you ask: through the Layout parameter, the "Send now" parameter, the buttons here, or (in Ableton) by selecting the track that holds it. It talks to the keyboard on its 4th MIDI port (Windows MIDIOUT4, macOS "MPK249 Remote"): on Windows turn that port off in the DAW's MIDI settings so the plugin can open it. In Live the MPK249MX_Port4 control surface holds port 4 and the plugin sends through it.
+The plugin makes no sound. It keeps a list of keyboard layouts inside your project and puts one on the MPK249 when you ask: through the Layout parameter, the "Send now" parameter, the buttons here, or (in Ableton) by selecting the track that holds it. It talks to the keyboard on its 4th MIDI port (Windows MIDIOUT4, macOS "MPK249 Remote"): on Windows turn that port off in the DAW's MIDI settings so the plugin can open it. In Live the MPKReborn_Port4 control surface holds port 4 and the plugin sends through it.
 
 TABS
 Layouts - the list. Number N is the layout that goes on the keyboard when the Layout parameter is N.
@@ -23,19 +23,19 @@ Layouts - the list. Number N is the layout that goes on the keyboard when the La
   Send to keyboard (or double-click a row): sends that layout now and sets the Layout parameter to it.
   Send the layout when the project opens: the project brings its keyboard back.
   Program Change / CC (AU and Standalone only; the VST3 receives neither): select a layout from MIDI messages.
-Edit - the preset editor. "Open / new..." reads any preset (1-30) from the keyboard, or starts a new layout from the Ableton preset (the map the MPK249MX script expects) or from a generic one. Click a control on the drawing, change its fields below it. "Send to keyboard" tries the layout at once (the active preset's RAM, nothing saved); "Save on keyboard..." stores it in one of the 30 slots, for good. "Show what each control does in Live" writes on the drawing the job each knob, fader and switch has with the MPK249MX script (from the CC and channel it sends: give a control another one's CC and it takes over that job); with no layout the drawing shows the Ableton preset, read-only. A-D (pads) and A-C (knobs, faders, switches) change bank. Click the keys for the keyboard's own MIDI channel and octave: every live layout sends them too, so each track can play the keys on its own channel. With "Keyboard follows the edits" each change goes to the keyboard at once (only the changed byte, so it is instant). Save as .syx: a file you can load in the editor app or send to a keyboard slot. In Live the pad colours of the banks the script plays come from the Pads tab, not from the preset.
+Edit - the preset editor. "Open / new..." reads any preset (1-30) from the keyboard, or starts a new layout from the Ableton preset (the map the MPKReborn script expects) or from a generic one. Click a control on the drawing, change its fields below it. "Send to keyboard" tries the layout at once (the active preset's RAM, nothing saved); "Save on keyboard..." stores it in one of the 30 slots, for good. "Show what each control does in Live" writes on the drawing the job each knob, fader and switch has with the MPKReborn script (from the CC and channel it sends: give a control another one's CC and it takes over that job); with no layout the drawing shows the Ableton preset, read-only. A-D (pads) and A-C (knobs, faders, switches) change bank. Click the keys for the keyboard's own MIDI channel and octave: every live layout sends them too, so each track can play the keys on its own channel. With "Keyboard follows the edits" each change goes to the keyboard at once (only the changed byte, so it is instant). Save as .syx: a file you can load in the editor app or send to a keyboard slot. In Live the pad colours of the banks the script plays come from the Pads tab, not from the preset.
 Arp - the keyboard's arpeggiator, written live into the active preset's RAM. Click the 16 steps (or drag over them) to switch them on or off; "Steps" sets the pattern length. Type, Division, Range, Gate and Swing are the keyboard's own settings. "Add the arpeggiator to every layout sent" puts these settings back after each layout. "Keyboard tempo follows the DAW" (not in Live, where the keyboard follows Live's MIDI clock) sets the keyboard's clock to Internal (Global setting, not saved) and writes the DAW's tempo whenever it changes: the arp then runs even with the transport stopped, at the right tempo but not locked to the bar.
-Script - Ableton Live: installs the MPK249MX script and explains how to switch it on, puts the Ableton preset on the keyboard, and patches the keyboard's firmware for the script (display, data knob, LEDs).
-Pads - one role for each pad bank A-D, and the pad colours. Any DAW: "Scale written by the plugin" (a root, scale and octave of its own for that bank, written into the keyboard with every layout; "Bank A: chromatic drum pads" = notes 36-51, like a drum rack) or "Preset notes" (the layout's own pads). The colours of the plugin's scale banks (root, other notes, when hit) are under the table. Only the pads: for the keys use the DAW's scale tool. Live only, played by the MPK249MX script: Drums (the selected track's Drum Rack, pads coloured by sound), Live's scale, Chords, Clips 4x4, with their colours at the bottom of the tab. With Display > Pads: Track colour in the keyboard's menu, scale and chord banks take the selected track's colour instead. The Live roles and colours are written into MPK249MX_settings.txt in the script's folder, so they stay in sets without the plugin. Note names: C4 = 60 (Live and most DAWs call it C3); the octave lists show both.
+Script - Ableton Live: installs the MPKReborn script and explains how to switch it on, puts the Ableton preset on the keyboard, and patches the keyboard's firmware for the script (display, data knob, LEDs).
+Pads - one role for each pad bank A-D, and the pad colours. Any DAW: "Scale written by the plugin" (a root, scale and octave of its own for that bank, written into the keyboard with every layout; "Bank A: chromatic drum pads" = notes 36-51, like a drum rack) or "Preset notes" (the layout's own pads). The colours of the plugin's scale banks (root, other notes, when hit) are under the table. Only the pads: for the keys use the DAW's scale tool. Live only, played by the MPKReborn script: Drums (the selected track's Drum Rack, pads coloured by sound), Live's scale, Chords, Clips 4x4, with their colours at the bottom of the tab. With Display > Pads: Track colour in the keyboard's menu, scale and chord banks take the selected track's colour instead. The Live roles and colours are written into MPKReborn_settings.txt in the script's folder, so they stay in sets without the plugin. Note names: C4 = 60 (Live and most DAWs call it C3); the octave lists show both.
 Tracks - Live only: switch Master on and choose a layout for each track of the set; selecting a track puts its layout on the keyboard. A track with its own MPK249 Layouts wins.
-Knobs - Live only: the knobs A and B of the device in focus, with the pages of its map (Remote Scripts/MPK249MX/maps), and an optional overlay above Live. "Edit map..." makes or changes the pages of the device in focus: pick a page, click a knob K1A-K8A, then click a parameter in the list or move it in the synth's window (learn); Add page / Remove page / Up / Down. Every change is saved at once in Remote Scripts/MPK249MX/maps/<synth>.json and reaches the knobs within a second (other parts of an existing map, such as its faders, are kept). Keyboard presets (e.g. "1, 7"): choosing one of them on the keyboard selects that synth in Live, so the knobs get its pages; without them a preset whose name matches the synth (e.g. SYLENTH1) does the same. Needs the MPK249MX script 0.18.2 or newer.
+Knobs - Live only: the knobs A and B of the device in focus, with the pages of its map (Remote Scripts/MPKReborn/maps), and an optional overlay above Live. "Edit map..." makes or changes the pages of the device in focus: pick a page, click a knob K1A-K8A, then click a parameter in the list or move it in the synth's window (learn); Add page / Remove page / Up / Down. Every change is saved at once in Remote Scripts/MPKReborn/maps/<synth>.json and reaches the knobs within a second (other parts of an existing map, such as its faders, are kept). Keyboard presets (e.g. "1, 7"): choosing one of them on the keyboard selects that synth in Live, so the knobs get its pages; without them a preset whose name matches the synth (e.g. SYLENTH1) does the same. Needs the MPKReborn script 0.18.2 or newer.
 
 PARAMETERS (seen by the DAW)
 Layout (0-128): N puts layout N on the keyboard when it changes; 0 does nothing. Automate it, draw it in a clip envelope, or map it to a control (Ctrl+M in Live).
-Send now: sends the current layout again when it goes from off to on. The MPK249MX script presses it when you select a track.
+Send now: sends the current layout again when it goes from off to on. The MPKReborn script presses it when you select a track.
 
-ABLETON AND THE MPK249MX SCRIPT
-Install, Live settings, the Ableton preset and the firmware patch: Script tab. "Link with the MPK249MX script" in the Layouts tab switches the whole link off.
+ABLETON AND THE MPKReborn SCRIPT
+Install, Live settings, the Ableton preset and the firmware patch: Script tab. "Link with the MPKReborn script" in the Layouts tab switches the whole link off.
 The script listens to these CCs (the Ableton preset), so a layout that keeps them keeps the Live controls working:
   Transport: Play 118, Stop 117, Loop 114, Record 119, Back 116, Forward 115 - channel 1
   DAW buttons: Up 88 / Down 89 (scenes), Left 20 / Right 21 (tracks), Enter 90 - channel 1
@@ -55,25 +55,25 @@ LOG
 Every send is written to <user app data>/MPK249 Layouts/log.txt (Windows: %AppData%) with the time it took.
 )";
 
-const char* const kScriptText = R"TXT(THE MPK249MX SCRIPT FOR ABLETON LIVE
-The plugin works in any DAW. In Ableton Live the MPK249MX Remote Script, its companion, adds the rest: transport, mixer and the knobs of the instrument in focus (with pages for your synths), the pad banks as drums, scale, chords or clips, the keyboard's display and the data knob's menu. The plugin carries the script and sets it up from here.
+const char* const kScriptText = R"TXT(THE MPKReborn SCRIPT FOR ABLETON LIVE
+The plugin works in any DAW. In Ableton Live the MPKReborn Remote Script, its companion, adds the rest: transport, mixer and the knobs of the instrument in focus (with pages for your synths), the pad banks as drums, scale, chords or clips, the keyboard's display and the data knob's menu. The plugin carries the script and sets it up from here.
 
 1. INSTALL
-Press "Install / update the script". It copies MPK249MX and MPK249MX_Port4 into Live's User Library (Remote Scripts); if the User Library is somewhere else, it asks where. Restart Live after installing or updating.
+Press "Install / update the script". It copies MPKReborn and MPKReborn_Port4 into Live's User Library (Remote Scripts); if the User Library is somewhere else, it asks where. Restart Live after installing or updating.
 
 2. SWITCH IT ON IN LIVE
 Settings > Link, Tempo & MIDI, Control Surface table:
-  Row 1: MPK249MX, Input and Output = the MPK249's first port (Windows: "MPK249").
-  Row 2: MPK249MX_Port4, Input and Output = the MPK249's 4th port (Windows: "MIDIIN4 (MPK249)" / "MIDIOUT4 (MPK249)"; macOS: "MPK249 Remote"). Live then holds port 4 and this plugin sends through it.
-MIDI Ports list below: the first port's input with Track and Remote on; ports 2 and 3 with Track off; leave port 4 to MPK249MX_Port4.
-The "Link with the MPK249MX script" option (Layouts tab) must be on.
+  Row 1: MPKReborn, Input and Output = the MPK249's first port (Windows: "MPK249").
+  Row 2: MPKReborn_Port4, Input and Output = the MPK249's 4th port (Windows: "MIDIIN4 (MPK249)" / "MIDIOUT4 (MPK249)"; macOS: "MPK249 Remote"). Live then holds port 4 and this plugin sends through it.
+MIDI Ports list below: the first port's input with Track and Remote on; ports 2 and 3 with Track off; leave port 4 to MPKReborn_Port4.
+The "Link with the MPKReborn script" option (Layouts tab) must be on.
 
 3. THE ABLETON PRESET ON THE KEYBOARD
 The script reads the controls of the Ableton preset: transport CC 114-119, DAW buttons, knobs CC 22-29, faders CC 12-19 and switches CC 32-39 on channels 1-4 (one bank each), pads notes 60-86 on channels 2-5. Press "Save the Ableton preset on the keyboard" and pick a slot: any slot works (25, 1, ...), the script does not look at the number. Select that preset on the keyboard when you play in Live.
 To change it: Edit tab > Open / new > New from the Ableton preset, change what you like, Save on keyboard. Controls given other CCs or channels leave the script's job (Edit > "Show what each control does in Live" shows it) and are free for Live's MIDI Map. You can also read any preset from the keyboard there and edit it.
 
 4. SETTINGS
-Keyboard menu (needs the firmware patch): click the data knob; the knob moves, click or right arrow goes in, left arrow goes back, a long click leaves. Display, knobs, faders, pads and more; saved in MPK249MX_prefs.txt next to the script.
+Keyboard menu (needs the firmware patch): click the data knob; the knob moves, click or right arrow goes in, left arrow goes back, a long click leaves. Display, knobs, faders, pads and more; saved in MPKReborn_prefs.txt next to the script.
 Pad roles and colours: Pads tab. Synth pages for the knobs: Knobs tab > Edit map. Per track layouts: Tracks tab.
 
 5. FIRMWARE PATCH (recommended)
@@ -89,7 +89,7 @@ How:
   c. Close Live and every MIDI program. With the keyboard on, open the patched .upd in the Akai updater and update. Touch nothing until the keyboard starts again.
   d. Global page: "V1.02 R9".
 If the keyboard does not start, or to go back: switch it on holding the data knob pressed ("Emergency Updater"), start the Akai updater, release the knob when the updater is ready and flash the original .upd.
-Without the patch the script still works: set FIRMWARE_UNLOCK, CUSTOM_CHARS, LED_LEVELS, PAD_PALETTE and LED_FINE to False at the top of MPK249MX.py (and DISPLAY_FULL = False to leave the display to the keyboard).
+Without the patch the script still works: set FIRMWARE_UNLOCK, CUSTOM_CHARS, LED_LEVELS, PAD_PALETTE and LED_FINE to False at the top of MPKReborn.py (and DISPLAY_FULL = False to leave the display to the keyboard).
 A firmware update is always at your own risk. The patch was tested on MPK249 keyboards with firmware 1.02.
 )TXT";
 
@@ -266,7 +266,7 @@ TracksPanel::TracksPanel (MPKLayoutsProcessor& p) : proc (p)
     master.onClick = [this] { proc.masterMode = master.getToggleState(); shown = {}; shownRows = {}; };
     defaultLabel.setText ("Other tracks:", juce::dontSendNotification);
     selected.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    tableHead.setText ("Tracks of the set (from the MPK249MX script): choose the layout of each one", juce::dontSendNotification);
+    tableHead.setText ("Tracks of the set (from the MPKReborn script): choose the layout of each one", juce::dontSendNotification);
     tableHead.setColour (juce::Label::textColourId, textDim);
     defaultBox.onChange = [this] { proc.masterDefault = juce::jmax (0, defaultBox.getSelectedId() - 1); };
     viewport.setViewedComponent (&rowsHolder, false);
@@ -344,7 +344,7 @@ void TracksPanel::timerCallback()
     const juce::String id (juce::CharPointer_UTF8 (t.id.c_str())), name (juce::CharPointer_UTF8 (t.name.c_str()));
     const auto layoutList = proc.getLayouts();
     const int linked = known ? proc.linkedLayout (id) : 0;
-    const juce::String text = ! known ? juce::String ("Selected track: waiting for the MPK249MX script...")
+    const juce::String text = ! known ? juce::String ("Selected track: waiting for the MPKReborn script...")
                                       : "Selected track: " + name
                                             + (t.own ? juce::String ("  (has its own MPK249 Layouts)")
                                                : linked > 0 && linked <= layoutList.size() ? "  ->  layout " + juce::String (linked) + " " + layoutList[linked - 1].label
@@ -453,7 +453,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     storeAbleton.onClick = [this] { storeAbletonPreset(); };
     saveAbletonSyx.onClick = [this] { saveAbletonPresetFile(); };
     patchFirmware.onClick = [this] { patchFirmwareFile(); };
-    storeAbleton.setTooltip ("Writes the Ableton preset (the map the MPK249MX script expects) into a keyboard slot of your choice");
+    storeAbleton.setTooltip ("Writes the Ableton preset (the map the MPKReborn script expects) into a keyboard slot of your choice");
     patchFirmware.setTooltip ("Choose the official Akai 1.02 update (.upd): a patched copy is written next to it");
     addChildComponent (knobsPanel);
     padsView.setViewedComponent (&padsPanel, false);   // the Pads tab scrolls when the window is small
@@ -502,7 +502,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     addFile.onClick = [this] { addFiles(); };
     addSlot.onClick = [this] { addStored(); };
     installScript.onClick = [this] { installAbletonScript(); };
-    installScript.setTooltip ("Copies the MPK249MX Remote Script into Ableton's User Library (only needed with Ableton Live)");
+    installScript.setTooltip ("Copies the MPKReborn Remote Script into Ableton's User Library (only needed with Ableton Live)");
     remove.onClick = [this] { removeSelected(); };
     up.onClick = [this] { move (-1); };
     down.onClick = [this] { move (1); };
@@ -715,7 +715,7 @@ void MPKLayoutsEditor::applyLiveFeatures()
                                 "or on Program Change N. Live layouts are written into the active preset's RAM: instant, not saved.")
                       + (live ? juce::String()
                               : juce::String ("\nNot in Ableton Live: the Live-only parts (Tracks and Knobs tabs, (Live) pad roles and their colours, "
-                                              "script link) are hidden or off. They need Live and the MPK249MX script.")),
+                                              "script link) are hidden or off. They need Live and the MPKReborn script.")),
                   juce::dontSendNotification);
     padsPanel.refresh();
     if (! live && (tab == 5 || tab == 8)) showTab (0);
@@ -866,7 +866,7 @@ PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p), colours (p)
     for (auto* c : { &reset, &drumBank, &sendBanks }) addAndMakeVisible (c);
 
     pluginHead.setText ("Colours of the \"Scale written by the plugin\" banks", juce::dontSendNotification);
-    liveHead.setText ("Colours of the (Live) roles, used by the MPK249MX script", juce::dontSendNotification);
+    liveHead.setText ("Colours of the (Live) roles, used by the MPKReborn script", juce::dontSendNotification);
     for (auto* h : { &pluginHead, &liveHead }) { h->setFont (juce::FontOptions (15.0f, juce::Font::bold)); addAndMakeVisible (h); }
     const auto ps = proc.getPadScale();
     auto setupColour = [this] (juce::Label& l, const juce::String& text, juce::ComboBox& box, int value)
@@ -886,7 +886,7 @@ PadsPanel::PadsPanel (MPKLayoutsProcessor& p) : proc (p), colours (p)
     addAndMakeVisible (colourPads);
     addChildComponent (colours);
 
-    note.setText ("(Live) roles: the MPK249MX script plays the bank in Live, in Live's scale (knobs K5C / K6C), and colours it: "
+    note.setText ("(Live) roles: the MPKReborn script plays the bank in Live, in Live's scale (knobs K5C / K6C), and colours it: "
                   "Drum Rack pads by sound (on a track without a Drum Rack: Live's scale), clips by clip colour. "
                   "Several Clips banks = the next 4 tracks each. The keyboard needs the Ableton preset (Script tab). "
                   "In Live the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts in the set.\n"
@@ -952,8 +952,8 @@ void PadsPanel::refresh()
     }
     colours.refresh();
     liveInfo.setText (! live ? "Not in Ableton Live: the (Live) roles are off. Use \"Scale written by the plugin\" or \"Preset notes\"."
-                      : shownLive ? "MPK249MX script running: the (Live) roles are active."
-                                  : "No MPK249MX script: only \"Scale written by the plugin\" and \"Preset notes\" do something.",
+                      : shownLive ? "MPKReborn script running: the (Live) roles are active."
+                                  : "No MPKReborn script: only \"Scale written by the plugin\" and \"Preset notes\" do something.",
                       juce::dontSendNotification);
 }
 
@@ -1140,8 +1140,8 @@ void ColoursPanel::resized()
 }
 
 //==============================================================================
-// "Install Ableton script...": copies the MPK249MX Remote Script (embedded in the plugin)
-// into <User Library>/Remote Scripts/MPK249MX. Looks in the usual places first; if Live's
+// "Install / update the script...": copies the MPKReborn Remote Script (embedded in the plugin)
+// into <User Library>/Remote Scripts/MPKReborn. Looks in the usual places first; if Live's
 // User Library is not there, it says where it usually is and lets the user choose it.
 static juce::String usualUserLibraryText()
 {
@@ -1200,19 +1200,19 @@ void MPKLayoutsEditor::installAbletonScript()
     }
     juce::Component::SafePointer<MPKLayoutsEditor> safe (this);
     // Never replace a newer script with the older copy inside this plugin without asking.
-    juce::String message = "The MPK249MX scripts will be copied to:\n" + target.getFullPathName()
-                           + "\n(MPK249MX and MPK249MX_Port4)\n\nAn older copy there is replaced.";
+    juce::String message = "The MPKReborn scripts will be copied to:\n" + target.getFullPathName()
+                           + "\n(MPKReborn and MPKReborn_Port4)\n\nAn older copy there is replaced.";
     auto icon = juce::MessageBoxIconType::QuestionIcon;
     juce::String install = "Install";
-    const auto installed = target.getChildFile ("MPK249MX").getChildFile ("MPK249MX.py");
+    const auto installed = target.getChildFile ("MPKReborn").getChildFile ("MPKReborn.py");
     int size = 0;
-    const auto* data = AbletonScript::getNamedResource ("MPK249MX_py", size);
+    const auto* data = AbletonScript::getNamedResource ("MPKReborn_py", size);
     juce::MemoryBlock current;
     if (installed.existsAsFile() && data != nullptr && installed.loadFileAsData (current)
         && current.getSize() == (size_t) size && std::memcmp (current.getData(), data, (size_t) size) == 0)
     {
-        message = "The MPK249MX script in:\n" + target.getFullPathName() + "\nis already the same as the one in this plugin.\n\n"
-                  "Install again anyway (also MPK249MX_Port4)?";
+        message = "The MPKReborn script in:\n" + target.getFullPathName() + "\nis already the same as the one in this plugin.\n\n"
+                  "Install again anyway (also MPKReborn_Port4)?";
     }
     else if (installed.existsAsFile() && data != nullptr
              && compareVersions (scriptVersion (juce::String::fromUTF8 ((const char*) current.getData(), (int) current.getSize())),
@@ -1220,7 +1220,7 @@ void MPKLayoutsEditor::installAbletonScript()
     {
         icon = juce::MessageBoxIconType::WarningIcon;
         install = "Replace with the older one";
-        message = "The MPK249MX script already installed is a NEWER version than the one in this plugin.\n\n"
+        message = "The MPKReborn script already installed is a NEWER version than the one in this plugin.\n\n"
                   "Installing would put an older script back. Usually: Cancel, and update this plugin instead.";
     }
    #ifdef MPK_BUILD_ISO
@@ -1232,7 +1232,7 @@ void MPKLayoutsEditor::installAbletonScript()
         {
             icon = juce::MessageBoxIconType::WarningIcon;
             install = "Replace with the older one";
-            message = "The MPK249MX script already installed is NEWER than the one in this plugin:\n\n"
+            message = "The MPKReborn script already installed is NEWER than the one in this plugin:\n\n"
                       "installed: changed " + changed.formatted ("%Y-%m-%d %H:%M") + "\n"
                       "in this plugin: build " + built.formatted ("%Y-%m-%d %H:%M") + "\n\n"
                       "Installing would put an older script back. Usually: Cancel, and update this plugin instead.";
@@ -1269,7 +1269,7 @@ void MPKLayoutsEditor::chooseRemoteScriptsFolder()
                               auto dir = fc.getResult();
                               if (dir == juce::File() || ! dir.isDirectory())
                                   return;
-                              if (dir.getFileName().equalsIgnoreCase ("MPK249MX"))
+                              if (dir.getFileName().equalsIgnoreCase ("MPKReborn"))
                                   dir = dir.getParentDirectory();
                               if (! dir.getFileName().equalsIgnoreCase ("Remote Scripts"))
                                   dir = dir.getChildFile ("Remote Scripts");
@@ -1310,26 +1310,31 @@ struct Port4Script
 
 void MPKLayoutsEditor::writeAbletonScript (juce::File remoteScripts)
 {
-    auto folder = remoteScripts.getChildFile ("MPK249MX");
+    auto folder = remoteScripts.getChildFile ("MPKReborn");
     juce::String error = writeScriptFolder (folder, MainScript());
     if (error.isEmpty())
-        error = writeScriptFolder (remoteScripts.getChildFile ("MPK249MX_Port4"), Port4Script());
+        error = writeScriptFolder (remoteScripts.getChildFile ("MPKReborn_Port4"), Port4Script());
     if (error.isNotEmpty())
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Install the Ableton script",
-                                                error + "\n\nCheck that the folder is writable, or copy the MPK249MX folder "
+                                                error + "\n\nCheck that the folder is writable, or copy the MPKReborn folder "
                                                         "from the release zip by hand.");
         return;
     }
     juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Ableton script installed",
-        "MPK249MX is in:\n" + folder.getFullPathName() + "\n\n"
+        "MPKReborn is in:\n" + folder.getFullPathName() + "\n\n"
         "In Ableton Live:\n"
         "1. Restart Live (or open it).\n"
         "2. Settings (Preferences) > Link, Tempo & MIDI.\n"
-        "3. In a free Control Surface row choose MPK249MX, Input: MPK249, Output: MPK249 (the first MPK249 port).\n"
-        "4. In another row choose MPK249MX_Port4, Input and Output: MPK249 (Port 4). It holds port 4 in Live; "
+        "3. In a free Control Surface row choose MPKReborn, Input: MPK249, Output: MPK249 (the first MPK249 port).\n"
+        "4. In another row choose MPKReborn_Port4, Input and Output: MPK249 (Port 4). It holds port 4 in Live; "
         "this plugin sends its layouts through it.\n"
-        "5. Select the Ableton preset on the keyboard (Script tab: save it in a slot first).");
+        "5. Select the Ableton preset on the keyboard (Script tab: save it in a slot first)."
+        + juce::String (remoteScripts.getChildFile ("MPK249MX").isDirectory()
+            ? "\n\nThe script was called MPK249MX before: in those two rows choose MPKReborn and MPKReborn_Port4 "
+              "instead of MPK249MX and MPK249MX_Port4. Your settings, menu choices, pad colours and synth maps are "
+              "copied from the old folder when Live starts; then you can delete the MPK249MX and MPK249MX_Port4 folders."
+            : ""));
 }
 
 //==============================================================================
@@ -1344,16 +1349,18 @@ static juce::String versionText (const juce::Array<int>& v)
 void MPKLayoutsEditor::refreshScriptStatus()
 {
     int size = 0;
-    const auto* data = AbletonScript::getNamedResource ("MPK249MX_py", size);
+    const auto* data = AbletonScript::getNamedResource ("MPKReborn_py", size);
     const auto carried = data != nullptr ? versionText (scriptVersion (juce::String::fromUTF8 (data, size))) : juce::String ("?");
     juce::String installed = "not installed";
     const auto folder = findRemoteScriptsFolder();
-    const auto file = folder != juce::File() ? folder.getChildFile ("MPK249MX").getChildFile ("MPK249MX.py") : juce::File();
+    const auto file = folder != juce::File() ? folder.getChildFile ("MPKReborn").getChildFile ("MPKReborn.py") : juce::File();
     if (file.existsAsFile())
     {
         const auto v = versionText (scriptVersion (file.loadFileAsString()));
         installed = v.isNotEmpty() ? "version " + v : juce::String ("installed (old version)");
     }
+    else if (folder != juce::File() && folder.getChildFile ("MPK249MX").isDirectory())
+        installed = "only the old MPK249MX (press Install / update)";
     const bool running = MPKLayoutsProcessor::scriptActive();
     scriptStatus.setText ("Script in the User Library: " + installed + "\nThis plugin carries version " + carried
                               + "\nLink with Live: " + (running ? juce::String ("the script is running") : juce::String ("not seen (Live closed, script off, or link off)")),
@@ -1363,8 +1370,8 @@ void MPKLayoutsEditor::refreshScriptStatus()
 
 static mpk::Bytes abletonPreset()
 {
-    mpk::Bytes d ((const uint8_t*) BinaryData::Ableton_MPK249MX_syx,
-                  (const uint8_t*) BinaryData::Ableton_MPK249MX_syx + BinaryData::Ableton_MPK249MX_syxSize);
+    mpk::Bytes d ((const uint8_t*) BinaryData::Ableton_MPKReborn_syx,
+                  (const uint8_t*) BinaryData::Ableton_MPKReborn_syx + BinaryData::Ableton_MPKReborn_syxSize);
     return mpk::withDisplayName (d, "Ableton");
 }
 
@@ -1377,7 +1384,7 @@ void MPKLayoutsEditor::storeAbletonPreset()
         if (safe == nullptr || slot <= 0) return;
         juce::AlertWindow::showOkCancelBox (
             juce::MessageBoxIconType::WarningIcon, "Save the Ableton preset in slot " + juce::String (slot),
-            "The Ableton preset (the map the MPK249MX script expects) is saved on the keyboard in slot " + juce::String (slot)
+            "The Ableton preset (the map the MPKReborn script expects) is saved on the keyboard in slot " + juce::String (slot)
                 + ", for good. The preset saved there now is lost unless you have a copy (e.g. the editor app's backup).\n\n"
                   "Then select it on the keyboard when you play in Live.",
             "Save", "Cancel", nullptr,

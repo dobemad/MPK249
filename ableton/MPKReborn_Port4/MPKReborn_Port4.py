@@ -1,7 +1,7 @@
 # Bridge between UDP on this computer and the MPK249's port 4.
 #   "MPK249PING"                       -> answers "MPK249PONG" to the sender (the plugin checks the bridge)
 #   "MPK249SYSEX\t<hex>\t<hex>..."     -> each hex string is one SysEx message (F0 ... F7), sent in order
-#   "MPK249GOODBYE\t<hex>..."         -> SysEx kept and sent when Live closes (MPK249MX: give the display back)
+#   "MPK249GOODBYE\t<hex>..."         -> SysEx kept and sent when Live closes (MPKReborn: give the display back)
 #   "MPK249LISTEN"                     -> for 10 s the sender gets the keyboard's SysEx too (the plugin reads presets)
 # SysEx coming from the keyboard on port 4 goes to UDP 47251 as "MPK249SYSEXIN\t<hex>".
 from __future__ import absolute_import, print_function, unicode_literals
@@ -16,10 +16,10 @@ ANSWER_PORT = 47251
 MESSAGES_PER_TICK = 3      # update_display runs every 100 ms: about 30 ms between messages, like the plugin
 
 
-class MPK249MX_Port4(ControlSurface):
+class MPKReborn_Port4(ControlSurface):
 
     def __init__(self, c_instance):
-        super(MPK249MX_Port4, self).__init__(c_instance)
+        super(MPKReborn_Port4, self).__init__(c_instance)
         self._queue = []
         self._goodbye = []
         self._sent = 0
@@ -30,10 +30,10 @@ class MPK249MX_Port4(ControlSurface):
             s.bind(('127.0.0.1', BRIDGE_PORT))
             s.setblocking(False)
             self._socket = s
-            self.log_message('MPK249MX Port 4: listening on UDP %d' % BRIDGE_PORT)
+            self.log_message('MPKReborn Port 4: listening on UDP %d' % BRIDGE_PORT)
         except Exception as e:
-            self.log_message('MPK249MX Port 4: cannot listen on UDP %d (%s)' % (BRIDGE_PORT, e))
-        self.show_message('MPK249MX Port 4: SysEx bridge ready')
+            self.log_message('MPKReborn Port 4: cannot listen on UDP %d (%s)' % (BRIDGE_PORT, e))
+        self.show_message('MPKReborn Port 4: SysEx bridge ready')
 
     def disconnect(self):
         # Live is closing: no more ticks, so what is waiting and the goodbye go out now.
@@ -42,7 +42,7 @@ class MPK249MX_Port4(ControlSurface):
             for message in self._queue + self._goodbye:
                 self._send_midi(message)
             if self._goodbye:
-                self.log_message('MPK249MX Port 4: goodbye sent')
+                self.log_message('MPKReborn Port 4: goodbye sent')
         except Exception:
             pass
         self._queue = []
@@ -52,10 +52,10 @@ class MPK249MX_Port4(ControlSurface):
             except Exception:
                 pass
             self._socket = None
-        super(MPK249MX_Port4, self).disconnect()
+        super(MPKReborn_Port4, self).disconnect()
 
     def update_display(self):
-        super(MPK249MX_Port4, self).update_display()
+        super(MPKReborn_Port4, self).update_display()
         try:
             self._read_socket()
             for _ in range(MESSAGES_PER_TICK):
@@ -64,7 +64,7 @@ class MPK249MX_Port4(ControlSurface):
                 self._send_midi(self._queue.pop(0))
                 self._sent += 1
         except Exception:
-            self.log_message('MPK249MX Port 4: %s' % traceback.format_exc())
+            self.log_message('MPKReborn Port 4: %s' % traceback.format_exc())
 
     def _read_socket(self):
         if self._socket is None:
@@ -95,7 +95,7 @@ class MPK249MX_Port4(ControlSurface):
                             and all(b < 0x80 for b in message[1:-1]):
                         (self._goodbye if goodbye else self._queue).append(message)
                     else:
-                        self.log_message('MPK249MX Port 4: not a SysEx message, dropped')
+                        self.log_message('MPKReborn Port 4: not a SysEx message, dropped')
 
     def handle_sysex(self, midi_bytes):
         # Answers of the keyboard (reads): for the plugin.

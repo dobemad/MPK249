@@ -3,7 +3,7 @@
 
 static constexpr int kGapMs = 30;   // pause between RAM writes, same as the editor's Send live
 
-// In Live, the "MPK249MX Port 4" control surface can hold the keyboard's port 4: then the
+// In Live, the "MPKReborn Port 4" control surface can hold the keyboard's port 4: then the
 // messages go to it over UDP (this computer only) and Live sends them. Other hosts: port 4 directly.
 namespace
 {
@@ -279,11 +279,11 @@ bool LayoutSender::sendJob (const Job& job, int index, const juce::String& reaso
         if (! sendViaBridge (job.messages)) return false;
         if (! job.quiet)
             writeLog ("sent " + (index > 0 ? "layout " + juce::String (index) + " " : juce::String ("custom ")) + job.label
-                      + " | " + juce::String ((int) job.messages.size()) + " messages via Live (MPK249MX Port 4)"
+                      + " | " + juce::String ((int) job.messages.size()) + " messages via Live (MPKReborn Port 4)"
                       + (reason.isNotEmpty() ? " | " + reason : juce::String()));
         if (index > 0) lastApplied = index;
         if (! job.quiet)
-            setStatus ((index > 0 ? juce::String (index) + ": " : juce::String()) + job.label + " sent through Live (MPK249MX Port 4)");
+            setStatus ((index > 0 ? juce::String (index) + ": " : juce::String()) + job.label + " sent through Live (MPKReborn Port 4)");
         return true;
     }
     const auto info = findPort (getPortName());
@@ -380,7 +380,7 @@ juce::MidiDeviceInfo findInput()
 }
 } // namespace
 
-// In Live the MPK249MX_Port4 bridge holds port 4: the requests go through it and it sends the
+// In Live the MPKReborn_Port4 bridge holds port 4: the requests go through it and it sends the
 // keyboard's answers back to this socket for 10 s after "MPK249LISTEN".
 juce::String LayoutSender::readViaBridge (const Read& read, mpk::Bytes& ram)
 {
@@ -457,7 +457,7 @@ void LayoutSender::readJob (const Read& read)
     const auto outInfo = findPort (getPortName());
     const auto inInfo = findInput();
     if (bridgeAlive())
-        error = readViaBridge (read, ram);   // Live holds port 4 (MPK249MX_Port4): ask and listen through it
+        error = readViaBridge (read, ram);   // Live holds port 4 (MPKReborn_Port4): ask and listen through it
     else if (outInfo.identifier.isEmpty() || inInfo.identifier.isEmpty())
         error = "MPK keyboard not found (port 4 in and out)";
     else

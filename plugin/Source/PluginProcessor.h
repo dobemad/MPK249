@@ -98,24 +98,24 @@ public:
     void sendPluginBanks();                              // the "Scale written by the plugin" banks, now
     std::atomic<bool> scaleAfterLayout { false };        // add the scale to every layout sent
     static juce::String describe (const mpk::PadScale&);
-    // Live's current scale, sent by the MPK249MX script ("MPK249SCALE" packets). Shared by every
+    // Live's current scale, sent by the MPKReborn script ("MPK249SCALE" packets). Shared by every
     // instance in the process. With followLiveScale on, root and scale come from Live and the
     // pad scale goes with every layout sent.
     std::atomic<bool> followLiveScale { false };
     static void setLiveScale (int root, const std::vector<int>& steps, const juce::String& name);
     static bool getLiveScale (int& root, std::vector<int>& steps, juce::String& name);
     mpk::PadScale effectivePadScale() const;
-    // While the MPK249MX script runs (a packet in the last 10 s), pad bank A belongs to the Drum Rack
+    // While the MPKReborn script runs (a packet in the last 10 s), pad bank A belongs to the Drum Rack
     // (the script maps the pads onto it): no scale or chords are written there.
     static bool scriptActive();
     // Ableton Live features (Tracks and Colours tabs, the (Live) pad roles, the script link): only
-    // in Live, or in a standalone plugin while the MPK249MX script talks to it. Elsewhere hidden.
+    // in Live, or in a standalone plugin while the MPKReborn script talks to it. Elsewhere hidden.
     static bool liveFeatures();
     static void scriptSeen();
     bool scaleBlockedOnBankA() const;            // the pad scale with Live's root and steps when followed
     bool scaleGoesWithLayouts() const;
     // --- pad banks (Pads tab): the role of each bank A-D ---
-    // Drums, Scale, Chords, Clips: played by the MPK249MX script in Live (the plugin sends it the
+    // Drums, Scale, Chords, Clips: played by the MPKReborn script in Live (the plugin sends it the
     // roles). Plugin: this plugin writes its own scale (root, scale, octave) into the bank's notes,
     // in any DAW. Preset: the notes of the layout, untouched. Octaves in Live's naming (C1 = note 36).
     struct BankSetup { int role = mpk::kRolePreset, octave = 1, root = 0, scale = 0; };
@@ -124,11 +124,11 @@ public:
     void setBanks (const Banks&);                        // message thread; applies them now
     std::vector<mpk::Bytes> pluginBankMessages() const;  // the Plugin banks' scales (RAM writes)
     static juce::String rolesPacketToSend();             // from the master, else the first instance
-    // Pad colours for the MPK249MX script (Colours tab), one value per mpk::colourKeys() entry.
+    // Pad colours for the MPKReborn script (Colours tab), one value per mpk::colourKeys() entry.
     std::vector<int> getColours() const;
     void setColours (const std::vector<int>&);
     static juce::String coloursPacketToSend();           // same source as the roles
-    // Roles and colours are written into MPK249MX_settings.txt in the script's folder (only when
+    // Roles and colours are written into MPKReborn_settings.txt in the script's folder (only when
     // they change): the script reads it at start and when it changes, so no packets every 2 s.
     static juce::File remoteScriptsFolder();             // <User Library>/Remote Scripts, or {} if not found
     static void writeScriptSettings();                   // any thread; does nothing if unchanged
@@ -151,7 +151,7 @@ public:
     juce::String screenNameOnKeyboard() const;           // name to put back ("" = unknown)
 
     // --- master: the layout of the track selected in Live ---
-    // The MPK249MX script sends the selected track ("MPK249TRACK": a hidden id saved in the track,
+    // The MPKReborn script sends the selected track ("MPK249TRACK": a hidden id saved in the track,
     // its name, whether it has its own MPK249 Layouts). With masterMode on, this plugin sends the
     // layout linked to that track; a track with its own MPK249 Layouts keeps its own.
     struct TrackLink { juce::String id, name, layoutLabel; int layout = 0; };
@@ -161,7 +161,7 @@ public:
     void linkSelectedTrack (int layoutIndex);            // message thread; also sends it now
     // Links track `id` to layout `layoutIndex` (0 = no link). Sends it now when that track is selected.
     void linkTrack (const juce::String& id, const juce::String& name, int layoutIndex);
-    // Every track of the set, from the MPK249MX script (order of the set).
+    // Every track of the set, from the MPKReborn script (order of the set).
     static juce::Array<mpk::SelectedTrack> getTrackList();
     static void trackListed (int index, int count, const mpk::SelectedTrack&);
     void removeTrackLink (const juce::String& id);

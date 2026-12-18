@@ -231,7 +231,7 @@ int main (int argc, char** argv)
 
     {
         // Controls that differ from the Ableton preset (conflict 1): same file none, a moved knob one.
-        const auto live = readFile (root + "/plugin/templates/Ableton_MPK249MX.syx");
+        const auto live = readFile (root + "/plugin/templates/Ableton_MPKReborn.syx");
         CHECK (mpk::changedControls (live, live).empty());
         auto moved = live;
         const auto& f = mpk::controlFields (mpk::Control::Knob);
@@ -253,7 +253,7 @@ int main (int argc, char** argv)
 
     {
         // A bank put back from the Ableton preset: 5 writes of 16 bytes, bank B notes 60.. on channel 3 (index 2).
-        const auto live = readFile (root + "/plugin/templates/Ableton_MPK249MX.syx");
+        const auto live = readFile (root + "/plugin/templates/Ableton_MPKReborn.syx");
         const auto m = mpk::padBankMessages (live, 1);
         CHECK (m.size() == 5);
         CHECK (m.size() == 5 && m[2].size() == 10 + 16 + 1 && m[2][10] == 60 && m[2][11] == 62);

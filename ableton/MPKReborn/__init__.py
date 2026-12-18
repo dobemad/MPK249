@@ -1,4 +1,4 @@
-from .MPK249MX import MPK249MX
+from .MPKReborn import MPKReborn
 from _Framework.Capabilities import controller_id, inport, outport, CONTROLLER_ID_KEY, PORTS_KEY, NOTES_CC, SCRIPT, REMOTE
 
 def get_capabilities():
@@ -7,4 +7,4 @@ def get_capabilities():
 
 
 def create_instance(c_instance):
-    return MPK249MX(c_instance)
+    return MPKReborn(c_instance)

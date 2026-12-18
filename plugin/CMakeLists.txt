@@ -67,15 +67,15 @@ juce_add_plugin(MPK249LayoutsFX
     AU_MAIN_TYPE kAudioUnitType_Effect
     BUNDLE_ID com.dobemad.mpk249layoutsfx)
 
-# Templates for "New layout" in the editor (BinaryData::Ableton_MPK249MX_syx ...).
-juce_add_binary_data(MPKTemplates SOURCES templates/Ableton_MPK249MX.syx templates/Generic.syx)
+# Templates for "New layout" in the editor (BinaryData::Ableton_MPKReborn_syx ...).
+juce_add_binary_data(MPKTemplates SOURCES templates/Ableton_MPKReborn.syx templates/Generic.syx)
 set_target_properties(MPKTemplates PROPERTIES POSITION_INDEPENDENT_CODE ON)
-# The MPK249MX Remote Script for Ableton Live, copied by the "Install Ableton script..." button.
+# The MPKReborn Remote Script for Ableton Live, copied by the "Install / update the script..." button.
 juce_add_binary_data(MPKAbletonScript HEADER_NAME AbletonScript.h NAMESPACE AbletonScript
-    SOURCES ../ableton/MPK249MX/__init__.py ../ableton/MPK249MX/MPK249MX.py)
+    SOURCES ../ableton/MPKReborn/__init__.py ../ableton/MPKReborn/MPKReborn.py)
 set_target_properties(MPKAbletonScript PROPERTIES POSITION_INDEPENDENT_CODE ON)
 juce_add_binary_data(MPKAbletonPort4 HEADER_NAME AbletonPort4.h NAMESPACE AbletonPort4
-    SOURCES ../ableton/MPK249MX_Port4/__init__.py ../ableton/MPK249MX_Port4/MPK249MX_Port4.py)
+    SOURCES ../ableton/MPKReborn_Port4/__init__.py ../ableton/MPKReborn_Port4/MPKReborn_Port4.py)
 set_target_properties(MPKAbletonPort4 PROPERTIES POSITION_INDEPENDENT_CODE ON)
 foreach(target MPK249Layouts MPK249LayoutsFX)
     target_sources(${target} PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/LayoutSender.cpp
