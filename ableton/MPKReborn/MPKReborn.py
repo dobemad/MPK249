@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.20.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.20.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -2603,9 +2603,10 @@ class MPKReborn(ControlSurface):
                 pass
             browser.load_item(item)
             self._mx_swap_target = None
+            label = self._mx_nav_label().capitalize()
             self._mx_nav_end(None)           # a swap closes the browser (dobemad, 6 Dec)
             self.schedule_message(2, self._mx_end_hotswap)   # and Live's browser leaves hot-swap mode
-            self._mx_preset_show(u'Swapped: %s' % self._mx_base_name(item.name), self._mx_base_name(item.name))
+            self._mx_preset_show(u'%s: %s' % (label, self._mx_base_name(item.name)), self._mx_base_name(item.name))
         else:
             try:
                 browser.hotswap_target = None
@@ -2616,6 +2617,13 @@ class MPKReborn(ControlSurface):
             self._mx_preset_show(u'Added %s on %s' % (self._mx_base_name(item.name), track.name), self._mx_base_name(item.name))
         self.log_message('MPKReborn browser: loaded %s on %s' % (item.name, track.name))
         self.schedule_message(5, self._mx_on_selected_track_changed)
+
+    def _mx_nav_label(self):
+        """The browser's name on the display. 19 Dec (dobemad): not SWAP, which reads as changing the
+        instrument: choosing in place of a device is choosing a PRESET (a SAMPLE on Simpler / pads)."""
+        if self._mx_nav != 'swap':
+            return u'ADD'
+        return u'SAMPLE' if getattr(self, '_mx_nav_samples', False) else u'PRESET'
 
     def _mx_swap_retarget(self):
         if self._mx_nav == 'swap':
@@ -2632,7 +2640,7 @@ class MPKReborn(ControlSurface):
         items, index = self._mx_dev_levels[-1]
         item = items[index] if items else None
         folder = item is not None and not isinstance(item, tuple) and (len(self._mx_dev_levels) == 1 or not item.is_loadable)
-        label = u'SWAP' if self._mx_nav == 'swap' else u'ADD'
+        label = self._mx_nav_label()
         self._mx_disp_browse = names[-1] + (u'/' if folder else u'')
         parent = names[-2] if len(names) > 1 else label
         self._mx_disp_event = (u'%s %d/%d %s' % (label, index + 1, len(items), parent), time.time() + 3600)
@@ -3455,7 +3463,7 @@ class MPKReborn(ControlSurface):
             index = self._mx_chain_index
             title = u'DEVICE %d/%d' % (index + 1, len(names))
             # keys: left = leave, Enter/S8 = swap the device or add an effect
-            keys = [32, 32, 32] + self._mx_lcd(u'Swap' if self._mx_chain[index][0] == 'device' else u'Add', 5)
+            keys = [32, 32, 32] + self._mx_lcd(u'Prset' if self._mx_chain[index][0] == 'device' else u'Add', 5)
             back = False
         elif self._mx_nav in ('swap', 'add') and self._mx_dev_levels:
             items, index = self._mx_dev_levels[-1]
@@ -3470,7 +3478,7 @@ class MPKReborn(ControlSurface):
                     names.append(u'+' + name if opens else name)
             if not names:
                 names = [u'(empty)']
-            label = u'SWAP' if self._mx_nav == 'swap' else u'ADD'
+            label = self._mx_nav_label()
             if len(self._mx_dev_levels) > 1:
                 parent_items, parent_index = self._mx_dev_levels[-2]
                 parent = parent_items[parent_index]
@@ -4809,7 +4817,7 @@ class MPKReborn(ControlSurface):
         instrument = self._mx_preset_target()
         items = []
         if instrument is not None:
-            items.append((u'Sound: %s' % self._mx_preset_name(instrument) if self._mx_preset_name(instrument) else u'Sound: %s' % instrument.name,
+            items.append((u'Preset: %s' % self._mx_preset_name(instrument) if self._mx_preset_name(instrument) else u'Preset: %s' % instrument.name,
                           'open', lambda: self._mx_swap_open(self._mx_preset_target())))
         elif getattr(track, 'has_midi_input', False):
             items.append((u'Load instrument', 'open', lambda: self._mx_add_open(None)))
@@ -4984,7 +4992,7 @@ class MPKReborn(ControlSurface):
 
         def build():
             items = [(u'+Parameters', 'sub', lambda: self._mx_menu_params(device)),
-                     (u'Change (swap)', 'open', lambda: self._mx_swap_open(device))]
+                     (u'Presets', 'open', lambda: self._mx_swap_open(device))]
             if on is not None and on.name == 'Device On':
                 items.append((u'On: %s' % self._mx_on_off(on.value), 'do',
                               lambda: setattr(on, 'value', 0.0 if on.value else 1.0)))
