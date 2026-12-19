@@ -15,6 +15,8 @@ set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VSTGUI_SUPPORT OFF CACHE BOOL "" FORCE)
 set(SMTG_RUN_VST_VALIDATOR OFF CACHE BOOL "" FORCE)
 set(SMTG_CREATE_PLUGIN_LINK OFF CACHE BOOL "" FORCE)
+# static C++ runtime (/MT), so plugin_dump.exe needs no Visual C++ redistributable
+set(SMTG_USE_STATIC_CRT ON CACHE BOOL "" FORCE)
 FetchContent_Declare(vst3sdk
     GIT_REPOSITORY https://github.com/steinbergmedia/vst3sdk.git
     GIT_TAG v3.8.1_build_84
@@ -23,11 +25,6 @@ FetchContent_Declare(vst3sdk
 )
 FetchContent_MakeAvailable(vst3sdk)
 set(SDK ${vst3sdk_SOURCE_DIR})
-if(MSVC)
-    # static C++ runtime everywhere, so plugin_dump.exe needs no Visual C++ redistributable
-    set_property(TARGET sdk_hosting sdk_common base pluginterfaces
-                 PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-endif()
 
 if(WIN32)
     set(MODULE_SRC ${SDK}/public.sdk/source/vst/hosting/module_win32.cpp)
