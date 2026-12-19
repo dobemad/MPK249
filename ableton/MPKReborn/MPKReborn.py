@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.20.0'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.20.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -1661,8 +1661,8 @@ class MPKReborn(ControlSurface):
             if dev and dev.lower() in programs:
                 folder = programs[dev.lower()]
                 break
-        if folder is None and len(programs) == 1:
-            dev, folder = list(programs.items())[0]
+        if folder is None and len(programs) == 1 and getattr(device, 'class_name', '') in ('PluginDevice', 'AuPluginDevice'):
+            dev, folder = list(programs.items())[0]   # a plugin whose name differs from the map's (only one map has programs)
         if not folder or not os.path.isdir(folder):
             return None
         try:
@@ -1691,8 +1691,8 @@ class MPKReborn(ControlSurface):
         self.log_message('MPKReborn program change values: bank %d program %d -> %s' % (msb, program, found))
         if found:
             bank_name, name = found
-            self._mx_preset_loaded = name                     # the Sound line of the menu shows it too
-            self._mx_preset_track = self.song().view.selected_track
+            self._mx_pc_name = name                           # the Sound line of the menu shows it too,
+            self._mx_pc_device = self._mx_focus_device()      # only while this device is the one in focus
             self.show_message(u'%s: %s  (%s, %d:%d)' % (u'Preset', name, bank_name, msb, program))
             self._mx_kbd_event(name)
 
@@ -3440,6 +3440,9 @@ class MPKReborn(ControlSurface):
             index = device.selected_preset_index
             if 0 <= index < len(presets):
                 return presets[index]
+        pc_device = getattr(self, '_mx_pc_device', None)
+        if pc_device is not None and device == pc_device:
+            return self._mx_pc_name                      # chosen by Program Change on the keyboard
         loaded = getattr(self, '_mx_preset_loaded', None)
         if loaded and self.song().view.selected_track == getattr(self, '_mx_preset_track', None):
             return loaded
