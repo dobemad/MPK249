@@ -22,8 +22,9 @@ Levels (each one has everything of the one before):
   --advanced  + the 8 custom characters of the display (the script's bars and curves)
               + two keyboard zones like the MPK261: keyboard split and its menu pages
               (factory presets 1 and 7 have the split on at B3).
-  --full      + 17 brightness levels for every LED and pad colours 17-127 loaded by the
-              script (Live's clip colours). The default.
+  --full      + 17 brightness levels for every LED; a base palette with names: pad colours
+              17-86 = Live's 70 clip colours, 87-111 extra colours, in the Edit menu
+              by name also without Live; the script can change them (127 = its own). The default.
 
 Option:
   --relative  the data knob sends +1 / -1 instead of a position (no dead first click).
@@ -162,6 +163,121 @@ FINE_SPI = (0x0801A100, bytes.fromhex("3820"), bytes.fromhex("3020"))
 FINE_COLOURS = 0x080321D3
 
 
+# --colours (full): a base palette and colour names in flash, so the keyboard has colours 17+ from power on,
+# without Live. 17-86 = Live's 70 clip colours (color_index 0-69) as tuned on the pads by eye (taratura_colori.py,
+# levels 0-16); 87+ = extra colours chosen to look clearly different from all the others (computed on a model of
+# the pad LEDs fitted to the tuning). Each colour has a name (9 letters at most) shown in the Edit menu
+# (pad On / Off Color). Colours after the last one (up to 127) stay free for the script (127 = its dynamic colour).
+#  - f_800D714 (max of a parameter) -> maxfn: pad colours (type 59) 0-127 from boot (SysEx, RAM writes);
+#  - the Edit menu (0x0801926C) -> menumax: pad colours stop at the last colour with a name;
+#  - f_800D8F8 (colour -> r, g, b) -> look: 0-16 factory, 17+ the palette loaded by the script (if any) else flash;
+#  - the first palette command (03 70) copies the flash palette to RAM first (sign), so the script changes only
+#    the colours it sends;
+#  - the Edit menu's name of 17+ -> name: the table, else "Custom NNN" as before.
+BASE_COLOURS = [
+    ('Rose',      15,  4,  4),   # 17 Live 0
+    ('Apricot',   11,  5,  1),   # 18 Live 1
+    ('Mustard',    9,  4,  0),   # 19 Live 2
+    ('Lemon',     12, 10,  2),   # 20 Live 3
+    ('Lime',       8, 12,  0),   # 21 Live 4
+    ('Neon Grn',   0, 12,  0),   # 22 Live 5
+    ('Mint',       0, 12,  4),   # 23 Live 6
+    ('Turquoise',  2, 12,  8),   # 24 Live 7
+    ('Sky',        6,  7, 10),   # 25 Live 8
+    ('Cornflowr',  2,  4, 10),   # 26 Live 9
+    ('Periwinkl',  6,  3, 10),   # 27 Live 10
+    ('Orchid',    10,  2, 12),   # 28 Live 11
+    ('Raspberry', 10,  1,  5),   # 29 Live 12
+    ('White',     13, 12, 10),   # 30 Live 13
+    ('Scarlet',   12,  0,  0),   # 31 Live 14
+    ('Tangerine', 12,  3,  0),   # 32 Live 15
+    ('Walnut',     5,  4,  0),   # 33 Live 16
+    ('Canary',    14, 11,  0),   # 34 Live 17
+    ('Spring',     4, 12,  2),   # 35 Live 18
+    ('Grass',      3,  8,  0),   # 36 Live 19
+    ('Teal',       2,  8,  4),   # 37 Live 20
+    ('Cyan',       2,  6,  8),   # 38 Live 21
+    ('Azure',      0,  4,  8),   # 39 Live 22
+    ('Ocean',      0,  2,  5),   # 40 Live 23
+    ('Violet',     8,  2, 14),   # 41 Live 24
+    ('Mauve',     10,  2,  8),   # 42 Live 25
+    ('Fuchsia',   12,  0,  6),   # 43 Live 26
+    ('Silver',     8,  8,  7),   # 44 Live 27
+    ('Coral',     11,  2,  2),   # 45 Live 28
+    ('Peach',     12,  5,  3),   # 46 Live 29
+    ('Sand',      10,  6,  3),   # 47 Live 30
+    ('Cream',     10, 12,  5),   # 48 Live 31
+    ('Pistachio',  8, 10,  3),   # 49 Live 32
+    ('Celery',    10, 12,  1),   # 50 Live 33
+    ('Sage',       8, 12,  4),   # 51 Live 34
+    ('Pale Mint', 10, 11,  8),   # 52 Live 35
+    ('Pale Sky',   9, 12, 10),   # 53 Live 36
+    ('Pale Blue',  8,  6,  8),   # 54 Live 37
+    ('Lilac',      9,  6, 11),   # 55 Live 38
+    ('Lavender',  10,  4, 10),   # 56 Live 39
+    ('Pearl',     10,  8,  8),   # 57 Live 40
+    ('Lt Grey',    6,  7,  5),   # 58 Live 41
+    ('Dusty Pnk',  8,  3,  4),   # 59 Live 42
+    ('Caramel',    9,  4,  3),   # 60 Live 43
+    ('Taupe',      6,  4,  3),   # 61 Live 44
+    ('Khaki',      8,  8,  2),   # 62 Live 45
+    ('Apple',      7,  8,  0),   # 63 Live 46
+    ('Fern',       6, 10,  2),   # 64 Live 47
+    ('Seafoam',    6, 11,  8),   # 65 Live 48
+    ('Steel',      5,  6,  7),   # 66 Live 49
+    ('Denim',      2,  4,  5),   # 67 Live 50
+    ('Slate Blu',  4,  4,  8),   # 68 Live 51
+    ('Heather',    6,  3,  6),   # 69 Live 52
+    ('Dusty Lil',  8,  4,  6),   # 70 Live 53
+    ('Mulberry',   6,  1,  2),   # 71 Live 54
+    ('Mid Grey',   3,  3,  2),   # 72 Live 55
+    ('Crimson',    5,  0,  0),   # 73 Live 56
+    ('Rust',       7,  1,  0),   # 74 Live 57
+    ('Cocoa',      3,  1,  0),   # 75 Live 58
+    ('Gold',      10,  6,  0),   # 76 Live 59
+    ('Olive',      6,  6,  0),   # 77 Live 60
+    ('Leaf',       3,  6,  1),   # 78 Live 61
+    ('Jade',       0,  5,  4),   # 79 Live 62
+    ('Petrol',     1,  3,  3),   # 80 Live 63
+    ('Navy',       0,  0,  6),   # 81 Live 64
+    ('Cobalt',     2,  2,  6),   # 82 Live 65
+    ('Indigo',     2,  0,  7),   # 83 Live 66
+    ('Plum',       6,  0,  7),   # 84 Live 67
+    ('Cerise',    10,  0,  2),   # 85 Live 68
+    ('Dk Grey',    1,  1,  1),   # 86 Live 69
+    ('Deep Blue',  0,  1,  8),   # 87
+    ('Ruby',      15,  0,  1),   # 88
+    ('Magenta',   16,  0, 16),   # 89
+    ('Royal Blu',  0,  1, 16),   # 90
+    ('Tomato',    16,  2,  1),   # 91
+    ('Emerald',    0, 16,  3),   # 92
+    ('Cerulean',   0, 11, 16),   # 93
+    ('Ice',        4, 16, 16),   # 94
+    ('Acid',       5, 16,  0),   # 95
+    ('Bubblegum', 16,  3,  6),   # 96
+    ('Bluebell',   3,  4, 16),   # 97
+    ('Forest',     0,  6,  1),   # 98
+    ('Iris',       2,  2, 15),   # 99
+    ('Thistle',   16, 12, 16),   # 100
+    ('Pale Jade',  5, 16,  7),   # 101
+    ('Dk Green',   0,  7,  0),   # 102
+    ('Glacier',    3,  9, 16),   # 103
+    ('Flame',     16,  2,  0),   # 104
+    ('Amethyst',  10,  1, 16),   # 105
+    ('Dk Violet',  3,  1,  7),   # 106
+    ('Terracota', 12,  3,  1),   # 107
+    ('Baby Blue',  7, 13, 16),   # 108
+    ('Aquamarin',  0, 16,  9),   # 109
+    ('Peony',     16,  5, 16),   # 110
+    ('Blush',     16,  7,  8),   # 111
+]
+COLOURS_AT = 0x08032AA0
+# made with tools/firmware/colours_asm.py (Keystone) for len(BASE_COLOURS) colours; run it again if the count changes
+COLOURS_CODE = "304951f830003b2804d02f4901eb4000407870477f2070472a4951f830003b2804d0294901eb4000407870476f207047112804d2254900eb4000014413e0113823490a68234b9a4207d10a79904204d200eb40000144083105e05f280bd21e4900eb4000014408784a788b7840ea022040ea03407047002070470eb518600833154940f24d1240f21d1c013a0020624500d2885c9854002af7d10ebc5f20187100bda4f10b010a2909d2a0f111025f2a06d202eb8202094b03eb42035d5c7047fff7bebe9ca60108b6070020d3210308008000204d504b50942b0308b42c0308a02a0308b82a0308d02a03081a2b0308422b0308"
+COLOURS_SYMS = {'maxfn': 134425248, 'menumax': 134425272, 'look': 134425296, 'sign': 134425370, 'name': 134425410}
+COLOURS_PAL, COLOURS_NAMES = 0x08032B94, 0x08032CB4
+
+
 def b_w(src, dst):
     h1, h2 = struct.unpack("<HH", bl(src, dst))
     return struct.pack("<HH", h1, h2 & ~0x4000)   # B.W (T4): bit 14 of the second half cleared
@@ -194,7 +310,7 @@ ORIGINAL_SYX_SHA256 = "1b3af40f844e040854375f28df0ff587a80ebcbff47714f0eba548d1a
 LEVELS = {
     "basic": ("knob", "label"),
     "advanced": ("knob", "chars", "split261", "label"),
-    "full": ("knob", "chars", "split261", "levels", "palette", "label", "fine"),
+    "full": ("knob", "chars", "split261", "levels", "palette", "label", "fine", "colours"),
 }
 FULL = LEVELS["full"]
 
@@ -216,7 +332,7 @@ def load_image(d):
 
 
 def patch_image(img, knob=False, relative=False, split=False, chars=False, split261=False, levels=False,
-                palette=False, label=False, fine=False, nonames=False):
+                palette=False, label=False, fine=False, nonames=False, colours=False):
     """Patches the image in place and returns the bytes of the new routines (from STUB)."""
     knob = knob or relative
     old = bytes(img[CMD02 + i] for i in range(6))
@@ -226,11 +342,16 @@ def patch_image(img, knob=False, relative=False, split=False, chars=False, split
     assert not levels or chars, "--levels needs --chars"
     assert not palette or levels, "--palette needs --levels"
     assert not fine or palette, "--fine needs --palette"
+    assert not colours or (fine and not nonames), "--colours needs --fine and the names"
     assert not (split and split261), "--split261 replaces --split"
     patches = []
     if palette:
         a, old_hex, new_hex = COLOUR_FN
-        patches.append((a, bytes.fromhex(old_hex), bytes.fromhex(new_hex)))
+        new = b_w(a, COLOURS_SYMS["look"]) if colours else bytes.fromhex(new_hex)
+        patches.append((a, bytes.fromhex(old_hex), new))
+    if colours:
+        patches += [(0x0800D714, bytes.fromhex("034951f8"), b_w(0x0800D714, COLOURS_SYMS["maxfn"])),
+                    (0x0801926C, bl(0x0801926C, 0x0800D714), bl(0x0801926C, COLOURS_SYMS["menumax"]))]
         if not nonames:
             patches += [(src, bytes.fromhex("11280ad2"), b_w(src, dst)) for src, dst in NAMES_ENTRIES]
     if label:
@@ -288,11 +409,28 @@ def patch_image(img, knob=False, relative=False, split=False, chars=False, split
             h = code.hex()                           # levels and palette: limit 16 instead of 8
             assert h.count("082900d90821") == 1 and h.count("082f00d90827") == 3
             code = bytes.fromhex(h.replace("082900d90821", "102900d91021").replace("082f00d90827", "102f00d91027"))
+        if colours:                              # the first palette command copies the flash palette (sign)
+            at = 0x08032806 - LEVELS_STUB
+            assert code[at:at + 6] == bytes.fromhex("186000201871")
+            code = code[:at] + bl(0x08032806, COLOURS_SYMS["sign"]) + bytes.fromhex("00bf") + code[at + 6:]
         put(LEVELS_STUB, code)
     if palette and not nonames:
-        put(NAMES_STUB, bytes.fromhex(NAMES_CODE))
+        code = bytes.fromhex(NAMES_CODE)
+        if colours:                              # names of 17+ from the table
+            for at in (0x080328C8, 0x080328D8):
+                o = at - NAMES_STUB
+                assert code[o:o + 4] == bl(at, 0x080328E0)
+                code = code[:o] + bl(at, COLOURS_SYMS["name"]) + code[o + 4:]
+        put(NAMES_STUB, code)
     if fine:
         put(FINE_STUB, bytes.fromhex(FINE_CODE))
+    if colours:
+        n = len(BASE_COLOURS)
+        assert all(len(name) <= 9 and max(rgb) <= 16 for name, *rgb in BASE_COLOURS)
+        put(COLOURS_AT, bytes.fromhex(COLOURS_CODE))
+        assert 16 + n <= 126 and COLOURS_SYMS["menumax"] and COLOURS_NAMES + 10 * n < 0x08033800
+        put(COLOURS_PAL, bytes(v for name, *rgb in BASE_COLOURS for v in rgb))
+        put(COLOURS_NAMES, b"".join(name.ljust(10).encode("ascii") for name, *rgb in BASE_COLOURS))
     for i in range(len(blob)):
         assert (STUB + i) not in img
     return bytes(blob)
@@ -392,7 +530,7 @@ def export_changes(d, path):
 FLAG_NAMES = {"knob": ("--knob", "--manopola"), "relative": ("--relative", "--relativa"), 
               "chars": ("--chars", "--caratteri"), "split261": ("--split261",), "levels": ("--levels", "--luci"),
               "palette": ("--palette", "--tavolozza"), "label": ("--label", "--etichetta"), "fine": ("--fine",),
-              "nonames": ("--nonames", "--senzanomi")}
+              "nonames": ("--nonames", "--senzanomi"), "colours": ("--colours",)}
 
 
 def main(argv):

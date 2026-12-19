@@ -36,7 +36,7 @@ Three levels; each one has everything of the one before.
 | --- | --- | --- |
 | `--basic` | SysEx 02 gives the display and the LEDs back to the keyboard (with the original firmware, once a program writes them they stay taken until power off). While the script owns the display, the data knob, its click and the four arrows go to the computer (the script's menu); **Preset**, **Edit**, **Global**, **Program Change** and **Preview** always give everything back. The Global page reads "Version: V1.02 R9". | `CUSTOM_CHARS`, `LED_LEVELS`, `PAD_PALETTE`, `LED_FINE` = `False` |
 | `--advanced` | The 8 custom characters of the display (the script's bars and envelope / filter curves). Two keyboard zones like the MPK261: keyboard split and its menu pages (factory presets 1 and 7 have the split on at B3: switch it off there if you don't want it). | `LED_LEVELS`, `PAD_PALETTE`, `LED_FINE` = `False` |
-| `--full` (default) | 17 brightness levels for every LED, so the pads show many more colours, and pad colours 17-127 loaded by the script (the clip colours of Live). | all `True` (as shipped) |
+| `--full` (default) | 17 brightness levels for every LED, so the pads show many more colours. A base palette in the firmware: pad colours 17-86 are Live's 70 clip colours and 87-111 extra colours, each with a name in the Edit menu (pad On / Off Color), also without Live; the script can change them and uses 127 for its own colour. | all `True` (as shipped) |
 
 One option: `--relative` makes the data knob send +1 / -1 instead of a position, so the first
 click is never lost. It has not been tried on a keyboard yet; with it set `KNOB_RELATIVE = True`
