@@ -44,7 +44,7 @@ The script listens to these CCs (the Ableton preset), so a layout that keeps the
   Knobs C (channel 3, CC 22-29): K1C pan, K2C send A, K3C send B, K4C groove, K5C root and K6C scale of Live's scale, K7C drum page / clip grid, K8C presets
   Faders A / B / C (channels 1-3, CC 12-19): volume / send A / send B of tracks 1-8
   Switches A (channel 2, CC 32-39): select track 1-8 (press again: arm); switches B (channel 3): mute tracks 1-8
-  Switches C (channel 4): S1C undo 32, S2C quantize 33, S3C duplicate 34, S4C metronome 35, S5C scale 36, S6C length 37, S7C / S8C preset -/+ 112 / 113
+  Switches C (channel 4): S1C undo 32, S2C quantize 33, S3C duplicate 34, S4C new scene 35, S5C scale 36, S6C length 37, S7C / S8C preset -/+ 112 / 113
   Pads A-D: notes 60-86 on channels 2-5; the script turns them into drums, scale, chords or clips (Pads tab)
 Edit > "Show what each control does in Live" uses the same list. Everything else is free: use other CCs (or other channels) and map them with Ctrl+M.
 
