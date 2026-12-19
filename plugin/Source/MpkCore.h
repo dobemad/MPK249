@@ -74,11 +74,11 @@ std::vector<Bytes> padScaleMessages (const PadScale& p, uint8_t modelId = kMpk24
 // (RAM writes). Puts a bank back after a scale was written on it.
 std::vector<Bytes> padBankMessages (const Bytes& dump, int bank);
 
-// Pad bank roles (Pads tab), sent to the MPK249MX script: "MPK249ROLES\t0,1,2,3\t2,1,1,1".
+// Pad bank roles (Pads tab), sent to the MPKReborn script: "MPK249ROLES\t0,1,2,3\t2,1,1,1".
 enum BankRole { kRoleDrums, kRoleScale, kRoleChords, kRoleClips, kRolePlugin, kRolePreset, kRoleCount };
 std::string rolesPacket (const int roles[4], const int octaves[4]);
 
-// Pad colours the MPK249MX script uses in Live (Colours tab), sent with the roles:
+// Pad colours the MPKReborn script uses in Live (Colours tab), sent with the roles:
 // "MPK249COLOURS\tscale_root=1,scale_note=9,...". Value = keyboard colour code 0-16, or
 // kClipColour (-1) = the clip's own colour (clip keys only).
 constexpr int kClipColour = -1;
@@ -112,9 +112,10 @@ int fieldValue (const Bytes& dump, Control, int index, const Field&);
 void setFieldValue (Bytes& dump, Control, int index, const Field&, int value);
 std::string optionLabel (const Field&, int value);   // the option's label, or the number
 // Knobs, faders, switches and DAW buttons whose settings differ from `reference` (e.g. "knob 3"):
-// in Live the MPK249MX script expects the LiveSuit controls.
+// in Live the MPKReborn script expects the controls of the Ableton preset.
 std::vector<std::string> changedControls (const Bytes& dump, const Bytes& reference);
 std::string noteName (int note);                     // 60 -> "C4"
+std::string octaveLabel (int note);                  // 48 -> "C3  (note 48, Live C2)": one way to name octaves in every tab
 extern const char* const kDawNames[5];               // Enter, Left, Right, Up, Down (dump order)
 
 // RAM writes for the keyboard's channel and octave (preset header, RAM 0x016-0x017).
@@ -207,7 +208,7 @@ bool parsePagesPacket (const std::string& packet, std::string& device, std::vect
 
 int programChange (const uint8_t* msg, size_t size, int channel = 0);
 
-// What a knob, fader, switch or DAW button does in Ableton Live with the MPK249MX script,
+// What a knob, fader, switch or DAW button does in Ableton Live with the MPKReborn script,
 // found from the MIDI message it sends (type, channel, CC), so a control given another
 // control's CC takes over that job. Empty label: the script does nothing with it.
 struct LiveRole { std::string label, text; };   // label: a few letters for the drawing

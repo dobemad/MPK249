@@ -274,7 +274,7 @@ std::string rolesPacket (const int roles[4], const int octaves[4])
 
 const std::vector<ColourKey>& colourKeys()
 {
-    // Same defaults as the colours the script used before (MPK249MX.py).
+    // Same defaults as the colours the script used before (MPKReborn.py).
     static const std::vector<ColourKey> k = {
         { "scale_root", "Root notes", "Scale", 1, false },
         { "scale_note", "Other notes", "Scale", 9, false },
@@ -335,6 +335,13 @@ std::string noteName (int note)
 {
     note = std::clamp (note, 0, 127);
     return std::string (kNoteNames[note % 12]) + std::to_string (note / 12 - 1);
+}
+
+std::string octaveLabel (int note)
+{
+    note = std::clamp (note, 0, 127);
+    return noteName (note) + "  (note " + std::to_string (note) + ", Live " + kNoteNames[note % 12]
+           + std::to_string (note / 12 - 2) + ")";
 }
 
 namespace

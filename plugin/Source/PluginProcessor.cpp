@@ -117,6 +117,12 @@ bool MPKLayoutsProcessor::storeLayoutInMemory (int index, int slot)
         if (l.display.isNotEmpty()) dump = mpk::withDisplayName (dump, l.display.toStdString());
         name = l.label;
     }
+    return storeDumpInMemory (std::move (dump), slot, name);
+}
+
+bool MPKLayoutsProcessor::storeDumpInMemory (mpk::Bytes dump, int slot, const juce::String& name)
+{
+    if (slot < 1 || slot > 30 || dump.size() < mpk::kDumpSize) return false;
     dump = mpk::repairTail (dump);
     dump[7] = (uint8_t) slot;   // the memory the keyboard stores the preset in
     LayoutSender::Job job;
@@ -150,8 +156,8 @@ void MPKLayoutsProcessor::parameterChanged (const juce::String& id, float value)
             }
             if (index > 0)
                 sender.request (index, "Send now, track " + getTrackName());
-            else if (scaleGoesWithLayouts())
-                sendPadScale();   // no layouts, but the pads follow Live's scale: send the scale alone
+            else if (! pluginBankMessages().empty())
+                sendPluginBanks();   // no layouts: the plugin's scale banks alone
             else
                 LayoutSender::writeLog ("Send now on track " + getTrackName() + ": the layout list is empty");
             resendTempo();   // also when the layout is skipped: the tempo may have been changed on the keyboard
@@ -184,22 +190,21 @@ bool MPKLayoutsProcessor::buildJob (int index, LayoutSender::Job& job)
     job.label = l.label;
     if (scriptActive())
     {
-        // In Live the MPK249MX script needs the LiveSuit controls (preset 25): warn about a layout
+        // In Live the MPKReborn script needs the controls of the Ableton preset: warn about a layout
         // that moves knobs, faders or switches elsewhere.
         juce::String warning;
-        if (! l.live && l.slot != 25)
-            warning = "stored preset " + juce::String (l.slot) + " is not LiveSuit (25): the script's knobs and switches may not work";
-        else if (l.live)
+        // A stored preset can be the Ableton preset in any slot: only live layouts are checked.
+        if (l.live)
         {
-            const mpk::Bytes tmpl ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
-                                   (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+            const mpk::Bytes tmpl ((const uint8_t*) BinaryData::Ableton_MPKReborn_syx,
+                                   (const uint8_t*) BinaryData::Ableton_MPKReborn_syx + BinaryData::Ableton_MPKReborn_syxSize);
             const mpk::Bytes mine ((const uint8_t*) l.dump.getData(), (const uint8_t*) l.dump.getData() + l.dump.getSize());
             const auto changed = mpk::changedControls (mine, tmpl);
             if (! changed.empty())
             {
                 juce::StringArray names;
                 for (size_t i = 0; i < changed.size() && i < 4; ++i) names.add (changed[i]);
-                warning = juce::String ((int) changed.size()) + " controls differ from LiveSuit (" + names.joinIntoString (", ")
+                warning = juce::String ((int) changed.size()) + " controls differ from the Ableton preset (" + names.joinIntoString (", ")
                           + (changed.size() > 4 ? ", ..." : "") + "): the script may lose them";
             }
         }
@@ -293,7 +298,7 @@ bool MPKLayoutsProcessor::scriptActive() { return juce::Time::getMillisecondCoun
 
 bool MPKLayoutsProcessor::scaleBlockedOnBankA() const
 {
-    // In Live the MPK249MX script plays the pads itself (bank A Drum Rack, banks B/C in Live's scale
+    // In Live the MPKReborn script plays the pads itself (bank A Drum Rack, banks B/C in Live's scale
     // and chords): pad notes written here would break its translation.
     return scriptActive();
 }
@@ -303,7 +308,7 @@ bool MPKLayoutsProcessor::scaleGoesWithLayouts() const
     int root = 0;
     std::vector<int> steps;
     juce::String name;
-    if (scaleBlockedOnBankA()) return false;   // the MPK249MX script plays the pads
+    if (scaleBlockedOnBankA()) return false;   // the MPKReborn script plays the pads
     return scaleAfterLayout || (followLiveScale && getLiveScale (root, steps, name));
 }
 
@@ -323,11 +328,17 @@ MPKLayoutsProcessor::Banks MPKLayoutsProcessor::getBanks() const { const juce::S
 std::vector<mpk::Bytes> MPKLayoutsProcessor::pluginBankMessages() const
 {
     std::vector<mpk::Bytes> msgs;
+    const auto look = getPadScale();      // the colours of the plugin's scale banks (Pads tab)
+    const auto all = getBanks();
     for (int b = 0; b < 4; ++b)
     {
-        const auto& s = getBanks()[(size_t) b];
+        const auto& s = all[(size_t) b];
         if (s.role != mpk::kRolePlugin) continue;
         mpk::PadScale p;
+        p.colours = look.colours;
+        p.rootColour = look.rootColour;
+        p.scaleColour = look.scaleColour;
+        p.onColour = look.onColour;
         p.root = s.root;
         p.scale = s.scale;
         p.octave = s.octave + 1;                         // PadScale counts C1 = octave 2
@@ -345,12 +356,12 @@ void MPKLayoutsProcessor::setBanks (const Banks& now)
         before = banks;
         banks = now;
     }
-    // Plugin banks get their scale; a bank that was Plugin gets its notes back: the LiveSuit ones
+    // Plugin banks get their scale; a bank that was Plugin gets its notes back: the Ableton preset ones
     // in Live (the script translates those), else the layout on the keyboard is sent again.
     std::vector<mpk::Bytes> msgs = pluginBankMessages();
     bool resend = false;
-    const mpk::Bytes liveSuit ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
-                               (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+    const mpk::Bytes liveSuit ((const uint8_t*) BinaryData::Ableton_MPKReborn_syx,
+                               (const uint8_t*) BinaryData::Ableton_MPKReborn_syx + BinaryData::Ableton_MPKReborn_syxSize);
     for (int b = 0; b < 4; ++b)
         if (before[(size_t) b].role == mpk::kRolePlugin && now[(size_t) b].role != mpk::kRolePlugin)
         {
@@ -434,9 +445,9 @@ void MPKLayoutsProcessor::writeScriptSettings()
     const auto text = roles + "\n" + colourLine + "\n";
     const juce::ScopedLock sl (writeLock);
     if (text == lastWritten) return;
-    const auto folder = remoteScriptsFolder().getChildFile ("MPK249MX");
+    const auto folder = remoteScriptsFolder().getChildFile ("MPKReborn");
     if (! folder.isDirectory()) return;                  // script not installed: nothing to write
-    const auto file = folder.getChildFile ("MPK249MX_settings.txt");
+    const auto file = folder.getChildFile ("MPKReborn_settings.txt");
     if (file.existsAsFile() && file.loadFileAsString() == text) { lastWritten = text; return; }
     if (file.replaceWithText (text, false, false, "\n"))
     {
@@ -459,11 +470,20 @@ juce::String MPKLayoutsProcessor::describe (const mpk::PadScale& p)
     return text;
 }
 
+void MPKLayoutsProcessor::sendPluginBanks()
+{
+    auto msgs = pluginBankMessages();
+    if (msgs.empty()) return;
+    LayoutSender::Job job { "plugin scale banks", std::move (msgs) };
+    job.key = "banks";
+    sender.requestMessages (std::move (job));
+}
+
 void MPKLayoutsProcessor::sendPadScale()
 {
     if (scaleBlockedOnBankA())
     {
-        LayoutSender::writeLog ("pad scale not sent: in Live the MPK249MX script plays the pads in Live's scale");
+        LayoutSender::writeLog ("pad scale not sent: in Live the MPKReborn script plays the pads in Live's scale");
         return;
     }
     const auto p = effectivePadScale();
@@ -632,9 +652,9 @@ void MPKLayoutsProcessor::makeEditable (int index, std::function<void (juce::Str
         if (! *flag) return;
         if (error.isEmpty())
         {
-            // Settings not found in RAM (and the header) come from the LiveSuit template.
-            const mpk::Bytes tmpl ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
-                                   (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+            // Settings not found in RAM (and the header) come from the Ableton template.
+            const mpk::Bytes tmpl ((const uint8_t*) BinaryData::Ableton_MPKReborn_syx,
+                                   (const uint8_t*) BinaryData::Ableton_MPKReborn_syx + BinaryData::Ableton_MPKReborn_syxSize);
             const auto dump = mpk::ramToDump (ram, tmpl, slot);
             const juce::ScopedLock sl (layoutLock);
             if (index <= layouts.size() && ! layouts.getReference (index - 1).live && layouts.getReference (index - 1).slot == slot)
@@ -790,11 +810,32 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
         p.rootColour = juce::jlimit (0, 16, e->getIntAttribute ("rootColour", 1));
         p.scaleColour = juce::jlimit (0, 16, e->getIntAttribute ("scaleColour", 9));
         p.onColour = juce::jlimit (0, 16, e->getIntAttribute ("onColour", 16));
-        p.chordBank = juce::jlimit (-1, 3, e->getIntAttribute ("chordBank", -1));
+        p.chordBank = -1;   // chord pads left the plugin (17 Dec): in Live the script's Chords role plays them
         p.chordColour = juce::jlimit (0, 16, e->getIntAttribute ("chordColour", 10));
         setPadScale (p);
         scaleAfterLayout = e->getBoolAttribute ("afterLayout", false);
-        followLiveScale = e->getBoolAttribute ("followLive", false);
+        followLiveScale = false;   // left the plugin (17 Dec): it only worked without the script it needed
+        // 17 Dec: the Pad scales tab became the "Scale written by the plugin" role of the Pads tab.
+        // A project that added its scale to every layout gets that role on the same bank(s) (all
+        // banks: going up two octaves a bank). Not in Live, where the script blocked the old tab.
+        auto b = getBanks();
+        bool anyPlugin = false;
+        for (const auto& s : b) anyPlugin = anyPlugin || s.role == mpk::kRolePlugin;
+        if (scaleAfterLayout && ! anyPlugin && ! juce::PluginHostType().isAbletonLive())
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                if (p.bank < 4 && p.bank != i) continue;
+                auto& s = b[(size_t) i];
+                s.role = mpk::kRolePlugin;
+                s.root = p.root;
+                s.scale = p.scale;
+                s.octave = juce::jlimit (-1, 7, p.octave - 1 + (p.bank < 4 ? 0 : 2 * i));
+            }
+            const juce::ScopedLock sl (layoutLock);
+            banks = b;
+        }
+        scaleAfterLayout = false;
     }
     juce::Array<Layout> list;
     for (auto* e : xml->getChildWithTagNameIterator ("Layout"))
@@ -831,7 +872,7 @@ void MPKLayoutsProcessor::setStateInformation (const void* data, int size)
 
 // When a project opens every instance with "Send the layout when the project opens" asks to send:
 // only one does, after the project has loaded (the master if there is one, else the first loaded).
-// In Live with the MPK249MX script, the script sends the selected track's layout instead.
+// In Live with the MPKReborn script, the script sends the selected track's layout instead.
 namespace { bool openSendScheduled = false; }
 
 void MPKLayoutsProcessor::requestOpenSend (int layout)
@@ -857,7 +898,7 @@ void MPKLayoutsProcessor::pickOpenSender()
         }
     if (chosen == nullptr) return;
     if (scriptActive())
-        LayoutSender::writeLog ("project opened: the MPK249MX script sends the selected track's layout");
+        LayoutSender::writeLog ("project opened: the MPKReborn script sends the selected track's layout");
     else
         chosen->sender.request (chosen->openPending.load(), waiting > 1 ? "project opened (one plugin of " + juce::String (waiting) + ")"
                                                                         : juce::String ("project opened"));
@@ -1061,7 +1102,7 @@ namespace
 
 void MPKLayoutsProcessor::ParameterListener::run()
 {
-    constexpr int kPort = 47249;           // same as DISPLAY_PORT in the MPK249MX script
+    constexpr int kPort = 47249;           // same as DISPLAY_PORT in the MPKReborn script
     constexpr int kSecondPort = 47252;     // the other plugin file (the script sends to both)
     bool holding = false, primary = false;
     double lastUpgrade = 0.0, lastRoles = 0.0;
@@ -1128,6 +1169,8 @@ void MPKLayoutsProcessor::ParameterListener::run()
             mpk::Bytes off, on;
             const bool padPacket = mpk::parsePadColoursPacket (packet, first, off, on);
             if (packet.rfind ("MPK249", 0) == 0) scriptSeen();
+            if (packet.rfind ("MPK249PARAMLIST", 0) == 0) MapParams::storeChunk (juce::String::fromUTF8 (packet.c_str()));   // map editor
+            if (packet.rfind ("MPK249TOUCHED", 0) == 0) MapParams::storeTouched (juce::String::fromUTF8 (packet.c_str()));   // map editor: learn
             mpk::KnobsState knobs;
             std::vector<std::string> pageNames;
             if (mpk::parseKnobsPacket (packet, knobs))
@@ -1206,9 +1249,9 @@ void MPKLayoutsProcessor::ParameterListener::run()
             if (restore.isEmpty())
             {
                 // No layout sent from here (e.g. only the script drives the keyboard): put back the
-                // name of the LiveSuit preset the script works with, never leave the text on screen.
-                const mpk::Bytes liveSuit ((const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx,
-                                           (const uint8_t*) BinaryData::LiveSuit_MPK249MX_syx + BinaryData::LiveSuit_MPK249MX_syxSize);
+                // name of the Ableton preset the script works with, never leave the text on screen.
+                const mpk::Bytes liveSuit ((const uint8_t*) BinaryData::Ableton_MPKReborn_syx,
+                                           (const uint8_t*) BinaryData::Ableton_MPKReborn_syx + BinaryData::Ableton_MPKReborn_syxSize);
                 restore = juce::String (mpk::presetName (liveSuit));
             }
             if (restore.isNotEmpty())

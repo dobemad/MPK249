@@ -1,29 +1,34 @@
-MPK249MX - Ableton Live Remote Script for the Akai MPK249
-==========================================================
+MPKReborn - Ableton Live Remote Script for the Akai MPK249 (MPK Reborn)
+=======================================================================
 
 Only for Ableton Live users. Other DAWs do not need it.
 
-Easiest way: open the MPK249 Layouts plugin, Layouts tab, and press
-"Install Ableton script...". It copies the script for you.
+Easiest way: open the MPK249 Layouts plugin, Script tab, and press
+"Install / update the script...". It copies both folders and explains the steps.
 
 By hand:
 
-1. Copy the MPK249MX folder into the Remote Scripts folder of your User Library:
+1. Copy the MPKReborn and MPKReborn_Port4 folders into the Remote Scripts folder of your
+   User Library:
    - Windows: Documents\Ableton\User Library\Remote Scripts
    - macOS:   ~/Music/Ableton/User Library/Remote Scripts
    (Create "Remote Scripts" if it is not there. If you moved the User Library,
    Live shows where it is in Settings > Library > Location of User Library.)
 2. Restart Live.
-3. Settings (Preferences) > Link, Tempo & MIDI: in a free Control Surface row
-   choose MPK249MX, Input: MPK249, Output: MPK249 (the first MPK249 port).
-   Leave the MPK249 port 4 to the MPK249 Layouts plugin.
-4. Optional, recommended with MPK249 Layouts: copy the MPK249MX_Port4 folder too and, in a
-   second Control Surface row, choose MPK249MX_Port4 with Input and Output on the MPK249's
-   port 4 (MIDIIN4 / MIDIOUT4). Live then holds port 4 and the plugin sends through it:
-   no "keyboard not found", any number of plugins. Close the MPK249 editor app while Live runs.
-5. Optional: put the MPK249 Layouts plugin on a track and turn on
-   "Ableton script link" to see the knob you turn on the keyboard screen and
-   the clip colours on pad bank D.
+3. Settings (Preferences) > Link, Tempo & MIDI, Control Surface table:
+   - row 1: MPKReborn, Input: MPK249, Output: MPK249 (the first MPK249 port);
+   - row 2: MPKReborn_Port4, Input and Output on the MPK249's port 4
+     (Windows MIDIIN4 / MIDIOUT4 (MPK249), macOS "MPK249 Remote").
+   Live then holds port 4 and the plugin sends through it. Close the MPK249 editor app
+   while Live runs.
+4. Put the Ableton preset (Ableton_MPKReborn.syx, or the plugin's Script tab) in any
+   keyboard slot and select it.
+5. Without the MPK Reborn firmware patch: set FIRMWARE_UNLOCK, CUSTOM_CHARS, LED_LEVELS,
+   PAD_PALETTE and LED_FINE to False at the top of MPKReborn.py.
+
+Upgrading from MPK249MX (the old name, up to 0.18): choose MPKReborn and MPKReborn_Port4 in
+Live instead. MPKReborn copies your settings, menu choices, pad colours and synth maps from
+the old folder on its first start; then delete the MPK249MX and MPK249MX_Port4 folders.
 
 Based on the MPK261MX script by maxcloutier13
 (https://github.com/maxcloutier13/AbletonLive10_MPK261_MIDIRemoteScript),

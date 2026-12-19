@@ -48,6 +48,16 @@ Change the keyboard layout from your DAW, on stage or in the studio: the plugin 
 list of layouts inside the project and puts one on the keyboard when its Layout parameter
 is automated, or on a Program Change. See [plugin/README.md](plugin/README.md).
 
+## MPK Reborn: Ableton Live script and firmware patch
+
+- **MPKReborn** ([ableton/README.md](ableton/README.md)): a Remote Script for Ableton Live
+  that drives transport, mixer, the knobs of the instrument in focus (with pages for your
+  synths), the pads as drums, scale, chords or clips, the display and a menu on the data knob.
+  The plugin installs it (Script tab). It was called MPK249MX up to version 0.18.
+- **Firmware patch** ([tools/firmware/README.md](tools/firmware/README.md)): an optional patch
+  of the official Akai firmware 1.02 that lets the script use the display, the pad LEDs and the
+  data knob. The Akai firmware is not included.
+
 ## Known Bugs
 
 ~~When using the Preset Info button to change the name and the preset number, the number you type in are 0-29 intead of 1-30.~~
@@ -230,7 +240,7 @@ Media Technologies GmbH; Audio Units of Apple Inc. The names are used only to sa
 software works with. The SysEx commands were found by testing a keyboard we own, for
 interoperability; no Akai firmware or software is included.
 
-The Ableton Remote Script in `ableton/MPK249MX` is based on the MPK261MX script by
+The Ableton Remote Script in `ableton/MPKReborn` (formerly MPK249MX) is based on the MPK261MX script by
 [maxcloutier13](https://github.com/maxcloutier13/AbletonLive10_MPK261_MIDIRemoteScript)
 and was much modified for the MPK249. The app and the plugin draw the keyboard as
 vector graphics: no Akai photos or logos are used.

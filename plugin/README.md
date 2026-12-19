@@ -24,33 +24,14 @@ colours and the name on the screen. No extra app and no virtual MIDI port needed
   layouts travel with it.
 - **Send the layout when the project opens**: open the set and the keyboard is ready. With many
   plugins in the project only one sends (the master if there is one, else the first loaded); in Live
-  with the MPK249MX script the script sends the selected track's layout instead.
+  with the MPKReborn script the script sends the selected track's layout instead.
 
-## Pad scales
+### Chord pads in Live (Chords role of the MPKReborn script)
 
-The **Pad scales** tab puts a scale on the pads: root, scale (major, minors, modes,
-pentatonics, blues, chromatic), lowest octave, one bank or all four (the scale goes on
-from bank A to D), and colours: the root notes in one colour, the other notes in another.
-A preview shows the 16 pads. **Send scale to pads** writes it into the active preset's RAM
-(instant, not saved). Tick *Add the scale to every layout sent* to keep the scale when
-you change layout.
-
-Only the pads: the keyboard does not let a preset remap its keys. For the keys use your
-DAW's scale tool (in Live, the Scale MIDI effect). Note names follow the editor app:
-C4 = 60 (Ableton calls the same note C3).
-
-### Live's scale and chord pads (with the MPK249MX script)
-
-**Follow Live's scale** (off by default; tick it, then choose the bank, e.g. B): the MPK249MX script sends Live's current scale (the
-Scale menu of Live 12 / 13, also changed with knobs C5 and C6) and root and scale come from
-there. Every layout sent carries the pads in that scale, and when the scale changes the script
-sends the selected track's layout again. Needs the plugin's link with the script (*Show the
-knob you turn on the keyboard screen* on).
-
-**Chord pads**: one bank (bank C in the track-centred map) plays chords of the scale. Pads 1-7
-send degrees I-VII as notes 96-107 (Live: C6-B6), pads 9-15 the same degrees as notes 108-119
-(Live: C7-B7); pads 8 and 16 repeat pads 1 and 9. A MIDI Effect Rack before the synth turns
-them into chords:
+A bank with the **Chords** role (Pads tab) plays chords of Live's scale (root and scale also
+with knobs K5C and K6C). Pads 1-7 send degrees I-VII as notes 96-107 (Live: C6-B6), pads 9-15
+the same degrees as notes 108-119 (Live: C7-B7); pads 8 and 16 repeat pads 1 and 9. A MIDI
+Effect Rack before the synth turns them into chords:
 
 | Chain | Key zone (Live names) | Devices |
 | --- | --- | --- |
@@ -63,43 +44,78 @@ every sound you make from it has keys in the scale and chords on the pads.
 
 ## In Ableton Live and in other DAWs
 
-Some parts work only in Ableton Live with the MPK249MX script: the Tracks and Colours tabs, the
-(Live) pad roles and the script link. In any other DAW the plugin hides them or switches them off,
-and the Layouts tab says so. Layouts, the preset editor, Pad scales (Scale written by the plugin)
+Some parts work only in Ableton Live with the MPKReborn script: the Tracks and Knobs tabs, the
+(Live) pad roles with their colours, and the script link. In any other DAW the plugin hides them or switches them off,
+and the Layouts tab says so. Layouts, the preset editor, the Pads tab's "Scale written by the plugin"
 and the arpeggiator work everywhere.
 
-## Pads tab: a role for each pad bank
+## Pads tab: roles and colours of the pad banks
 
 One row per bank (A-D), with a role:
 
 | Role | Who plays it | Where |
 | --- | --- | --- |
-| Drums, Live's scale, Chords, Clips 4x4 | the MPK249MX script (see [../ableton](../ableton/README.md)) | Ableton Live |
+| Drums, Live's scale, Chords, Clips 4x4 | the MPKReborn script (see [../ableton](../ableton/README.md)) | Ableton Live |
 | Scale written by the plugin (root, scale, octave of its own) | this plugin, into the keyboard's notes, with every layout | any DAW |
 | Preset notes | nobody: the layout's own pads | any DAW |
 
+- **Bank A: chromatic drum pads** sets bank A to notes 36-51 (pad 1 = 36), like a drum rack in any DAW.
+- Under the table: the colours of the plugin's scale banks (root, other notes, when hit) and
+  **Send to keyboard** (they also go with every layout). Only the pads: the keyboard does not let a
+  preset remap its keys, for those use the DAW's scale tool.
+- In Live, at the bottom: the colours of the (Live) roles (Drum Rack sounds, scale, chords, clips).
+  With *Display > Pads: Track colour* in the keyboard's menu, scale and chord banks take the selected
+  track's colour instead.
+- Octaves are written as `C3  (note 48, Live C2)`: C4 = 60 as in the editor app, Live's name beside it.
+
 Four scales on four banks, all banks as clip grids, bank D left to the preset: any mix works. In Live
-the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts loaded,
-are written, with the Colours tab, into `MPK249MX_settings.txt` in the script's folder
-(`User Library/Remote Scripts/MPK249MX`) when they change. The script reads that file when Live starts
+the roles come from the Master plugin (Tracks tab), or else from the first MPK249 Layouts loaded, and
+are written, with their colours, into `MPKReborn_settings.txt` in the script's folder
+(`User Library/Remote Scripts/MPKReborn`) when they change. The script reads that file when Live starts
 and whenever it changes, so the roles and colours stay even in a set without the plugin.
+
+Projects saved with the old *Pad scales* tab and *Add the scale to every layout sent* open with the
+same scale as "Scale written by the plugin" on that bank (outside Live).
 
 ## Edit tab: the preset editor
 
-Pick a live layout, click a pad, knob, fader, switch or DAW button on the drawing and change
-its fields (type, channel, CC, note, colours, mode...). A-D change the pad bank, A-C the
-control bank. With **Keyboard follows the edits** each change goes to the keyboard at once:
-only the changed byte, so it is instant. **New layout** starts from a template (Ableton +
-MPK249MX script, or Generic, a plain MIDI CC layout) or copies the current layout;
-**Save as .syx** writes a preset file for the editor app or a keyboard slot. **Save preset...** saves the
-layout on the keyboard as one of its 30 presets, for good, after asking (25 is the LiveSuit the
-Ableton script expects). **Show what each control does in Live** (on by default) writes on the
-drawing the job of each knob, fader, switch and DAW button with the MPK249MX script, and clicking
-one explains it. The job comes from the CC and channel the control sends: give a knob another
-knob's CC and it takes over that job. With no layout in the list the drawing shows LiveSuit
-(preset 25) read-only. Stored presets
-can't be edited (the plugin has no copy of them). The **Help** tab explains every option and
-lists the CCs the MPK249MX script uses.
+The Edit tab changes any preset, the one for Ableton or one of your own.
+
+- **Open / new...** picks what to edit: **Read a preset from the keyboard** (1-30) reads that
+  slot and opens a copy of it; **New from the Ableton preset** starts from the preset the
+  MPKReborn script is made for; **New from a generic preset** starts from a plain MIDI CC layout;
+  **Copy of this layout** duplicates the one on screen. Each one becomes a layout in the list.
+- Click a pad, knob, fader, switch or DAW button on the drawing and change its fields (type,
+  channel, CC, note, colours, mode...). A-D change the pad bank, A-C the control bank.
+- With **Keyboard follows the edits** each change goes to the keyboard's working memory at
+  once (only the changed byte, so it is instant). Nothing is saved yet: switching the keyboard
+  off or changing preset loses it.
+- **Save on keyboard...** writes the layout into one of the 30 preset slots, for good, after
+  asking. **Save as .syx** writes a preset file for the editor app or for later.
+- **Show what each control does in Live** (on by default) writes on the drawing the job of
+  each knob, fader, switch and DAW button with the MPKReborn script, and clicking one explains
+  it. The job comes from the CC and channel the control sends: give a knob another knob's CC
+  and it takes over that job.
+
+In Live the MPKReborn script sets the pad colours of each role, so colours edited here show
+outside Live. Reading from the keyboard works in Live too: the script's port 4 bridge passes
+the request on. The **Help** tab explains every option and lists the CCs the script uses.
+
+## Script tab: the Ableton companion
+
+Everything about the MPKReborn script in one place: how to install it (**Install / update the
+script...** copies MPKReborn and MPKReborn_Port4 into Live's User Library, and warns before
+replacing a newer copy), how to switch it on in Live (two Control Surface rows and which MIDI
+ports to turn on), the **Ableton preset** (put it in any slot with **Save the Ableton preset
+on keyboard...**, or save it as a .syx), and the optional **firmware patch**. The top line shows
+the installed script version and whether the link with it is running.
+
+**Patch the Akai firmware file...** takes the official MPK249 firmware 1.02 (`.upd` or `.syx`,
+from akaipro.com), checks that it is the untouched Akai file, and writes `<name> MPK Reborn
+<level>.upd` next to it. Three levels: Basic (display, LEDs and data knob), Advanced (+ display
+characters and keyboard split), Full (+ pad colours and LED levels, recommended). You then install that file with Akai's own updater. See
+[tools/firmware](../tools/firmware/README.md) for the list of patches, the risks and how to
+go back to the original firmware.
 
 ## Arp tab: the arpeggiator
 
@@ -111,14 +127,32 @@ with the transport stopped too (in time, but not locked to the bar). The address
 from the MPK261 map and were checked against an MPK249's RAM. In Live, where the keyboard follows Live's MIDI clock (Clock External), leave it off: the
 plugin shows a warning when it is on.
 
+## Knobs tab: pages of parameters for each synth (Ableton Live)
+
+The Knobs tab shows the knobs A and B of the device in focus in Live as the MPKReborn script maps
+them, with the pages of its map. **Edit map...** makes or changes that map:
+
+1. Select the synth in Live (its title bar), then press *Edit map...*: the script sends the list of its
+   parameters (MPKReborn 0.18 or newer).
+2. Pick a page (or *Add page*, give it a name) and click a knob K1A-K8A. Then click a parameter in the
+   list, or simply **move it in the synth's window** (learn): it goes on that knob and the next knob is
+   selected. Parameters turned from the keyboard's own knobs are not learned.
+3. Every change is saved at once in `Remote Scripts/MPKReborn/maps/<synth>.json`, and the script puts it
+   on the knobs within a second: knobs A = the page, knobs B = the next one, the panel arrows change page.
+   Other parts of an existing map (e.g. its faders) are kept.
+
+**Keyboard presets**: numbers 1-30 (e.g. `1, 7`). Choosing one of them on the keyboard selects that
+synth in Live, so the knobs get its pages at once. A preset that is in no map's list is matched by its
+name instead: a preset called `SYLENTH1` picks the Sylenth1 map. The preset's own CCs are not changed.
+
 ## Tracks tab: one master plugin for the whole set (Ableton Live)
 
 Instead of one plugin per track, put **one** MPK249 Layouts with all your layouts on any track and
-switch **Master** on in the Tracks tab. The tab lists every track of the set (sent by the MPK249MX
+switch **Master** on in the Tracks tab. The tab lists every track of the set (sent by the MPKReborn
 script): choose a layout next to each track. From then on selecting that track puts its layout on the
 keyboard. No need to select the track first, so the plugin window can stay where it is.
 
-- The MPK249MX script gives every track a hidden id saved in the Live Set, so the link survives
+- The MPKReborn script gives every track a hidden id saved in the Live Set, so the link survives
   renaming and moving the track; a duplicated track gets a new id and keeps the original's layout.
 - A track with its own MPK249 Layouts sends its own layout (it wins over the master).
 - "Other tracks": a layout for tracks with no link, or leave the keyboard as it is.
@@ -168,35 +202,25 @@ Two versions come in the same download:
    *Envelopes*, choose *MPK249 Layouts > Layout* and draw the value (for example 3).
    In Arrangement view, automate the **Layout** parameter.
 4. Or map the Layout parameter to a control of your choice (Configure, then MIDI Map).
-5. In Live the layouts should keep the LiveSuit controls (preset 25): a layout that moves knobs,
-   faders or switches gets a warning in the status line and in the log, because the script would
-   lose those controls.
-6. **Follow the selected track**: with the MPK249MX Remote Script ([../ableton](../ableton/README.md);
-   the **Install Ableton script...** button in the Layouts tab copies MPK249MX and MPK249MX_Port4 into
-   Live's User Library, and warns before replacing a newer script with the plugin's older copy),
+5. In Live the layouts should keep the controls of the Ableton preset: a layout that moves
+   knobs, faders or switches gets a warning in the status line and in the log, because the
+   script would lose those controls.
+6. **Follow the selected track**: with the MPKReborn Remote Script ([../ableton](../ableton/README.md);
+   the **Install / update the script...** button in the Script tab copies MPKReborn and
+   MPKReborn_Port4 into Live's User Library, and warns before replacing a newer script),
    selecting a track that holds the plugin puts that track's layout on the keyboard.
    Put one instance on each track that needs its own layout and set its Layout parameter.
 
 The **Send now** parameter sends the current layout again when it goes from off to on:
 map it to a button if you want to restore the layout by hand.
 
-### Parameter display (experimental)
+### The keyboard's display and the pad colours in Live
 
-The MPK249MX script watches the parameter that each knob and fader controls. When you
-turn one, Live's status bar shows "device | parameter: value", and the script sends the
-same to the plugin (UDP on 127.0.0.1:47249, this computer only). The plugin writes it on
-the keyboard's screen in place of the preset name: 5 letters of the name and the value
-0-127, e.g. "Fltr1 64". After 1.5 s without changes it puts the layout's name back. One
-plugin anywhere in the set is enough; switch it off with "Ableton script link". Whether the screen updates at once after a RAM write is still to be
-checked: `tools/mpk249_display_test.py` tests it without Live.
-
-### Clip grid on pad bank D (experimental)
-
-With the LiveSuit template, pad bank D (pads 49-64, notes C4..D6 on USB A5) is a 4x4
-clip launcher: the pads fire the clips of 4 tracks x 4 scenes starting at the selected
-track and scene (top row = selected scene). The script sends the clip colours to the
-plugin, which writes them in the pads' RAM: empty slot off, clip in its colour (nearest of
-the 16 pad colours), playing clip blinking. Bank A stays the Drum Rack.
+The MPKReborn script draws the whole display itself (track, knob turned with its value,
+scale, preset) and writes the pad colours of every role (Drum Rack sounds, scale, chords,
+clips) straight into the keyboard through MPKReborn_Port4. The plugin only chooses the roles
+and colours (Pads tab); *Link with the MPKReborn script* in the Layouts tab
+switches the whole link off.
 
 ## Other hosts
 
@@ -237,7 +261,7 @@ Media Technologies GmbH; Audio Units of Apple Inc. The names are used only to sa
 software works with. The SysEx commands were found by testing a keyboard we own, for
 interoperability; no Akai firmware or software is included.
 
-The Ableton Remote Script in `ableton/MPK249MX` is based on the MPK261MX script by
+The Ableton Remote Script in `ableton/MPKReborn` is based on the MPK261MX script by
 [maxcloutier13](https://github.com/maxcloutier13/AbletonLive10_MPK261_MIDIRemoteScript)
 and was much modified for the MPK249. The app and the plugin draw the keyboard as
 vector graphics: no Akai photos or logos are used.

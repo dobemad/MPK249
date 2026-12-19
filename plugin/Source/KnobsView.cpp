@@ -261,8 +261,13 @@ void Overlay::timerCallback()
 // ------------------------------------------------------------------ Knobs tab
 KnobsPanel::KnobsPanel()
 {
-    for (auto* c : std::initializer_list<juce::Component*> { &prev, &next, &overlay, &position, &note, &pagesHead, &list })
+    for (auto* c : std::initializer_list<juce::Component*> { &prev, &next, &overlay, &position, &note, &pagesHead, &list, &editMap })
         addAndMakeVisible (c);
+    // The map editor covers the tab while it is open (pages of parameters for the synth in focus).
+    addChildComponent (mapEditor);
+    editMap.setTooltip ("Make or change the pages of parameters of the device in focus in Live (maps/<synth>.json)");
+    editMap.onClick = [this] { mapEditor.setVisible (true); mapEditor.toFront (true); mapEditor.start(); };
+    mapEditor.onClose = [this] { mapEditor.setVisible (false); };
     prev.onClick = [this] { if (hasState && state.page > 1) KnobsView::requestPage (state.page - 1); };
     next.onClick = [this] { if (hasState && state.page < state.pages) KnobsView::requestPage (state.page + 1); };
     overlay.setToggleState (KnobsView::overlayOn.load(), juce::dontSendNotification);
@@ -270,8 +275,8 @@ KnobsPanel::KnobsPanel()
     position.addItemList ({ "Bottom", "Top", "Bottom right", "Top right" }, 1);
     position.setSelectedId (KnobsView::overlayPosition.load() + 1, juce::dontSendNotification);
     position.onChange = [this] { KnobsView::overlayPosition = position.getSelectedId() - 1; };
-    note.setText ("The knobs A and B of the device selected in Live, as the MPK249MX script maps them. A device with a "
-                  "map (Remote Scripts/MPK249MX/maps) has pages: knobs A = this page, knobs B = the next one; the panel "
+    note.setText ("The knobs A and B of the device selected in Live, as the MPKReborn script maps them. A device with a "
+                  "map (Remote Scripts/MPKReborn/maps) has pages: knobs A = this page, knobs B = the next one; the panel "
                   "arrows up/down or the list change page. Live only.",
                   juce::dontSendNotification);
     note.setColour (juce::Label::textColourId, juce::Colour (0xffa0a4ab));
@@ -327,7 +332,7 @@ void KnobsPanel::paint (juce::Graphics& g)
     else
     {
         g.setColour (juce::Colour (0xffa0a4ab));
-        g.drawText ("Waiting for the MPK249MX script (Live only)...", knobsArea, juce::Justification::centred);
+        g.drawText ("Waiting for the MPKReborn script (Live only)...", knobsArea, juce::Justification::centred);
     }
 }
 
@@ -343,7 +348,9 @@ void KnobsPanel::resized()
     overlay.setBounds (row.removeFromLeft (460));
     position.setBounds (row.removeFromLeft (140));
     r.removeFromBottom (8);
+    mapEditor.setBounds (getLocalBounds());
     auto arrows = r.removeFromTop (28);
+    editMap.setBounds (arrows.removeFromLeft (120));
     next.setBounds (arrows.removeFromRight (40));
     arrows.removeFromRight (6);
     prev.setBounds (arrows.removeFromRight (40));
