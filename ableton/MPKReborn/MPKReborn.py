@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.20.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.20.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -3780,6 +3780,8 @@ class MPKReborn(ControlSurface):
             self._mx_disp_event = (text, now)
         listing = self._mx_nav_list_lines()
         if listing is not None:
+            if self._mx_menu:
+                self._mx_menu_time = now                  # a browser opened from the menu: the menu waits for it
             return listing
         knob_map = getattr(self, '_mx_disp_map', None)
         if knob_map is not None:
@@ -4490,19 +4492,13 @@ class MPKReborn(ControlSurface):
                 # only with Preset (or Edit, Global, Program Change, Preview).
                 # 13 Dec (dobemad): only the focus moves, no chain view with Swap / Add: those are S8 / S7.
                 self._mx_focus_step(-1 if key == 'left' else 1)
-            elif key in ('up', 'down') and self._mx_nav == 'chain':
-                self._mx_nav_end(None)                    # K8C's chain view gives way to the pages
-                device = self._mx_focus_device()
-                pages = self._mx_device_map(device)
-                if pages:
-                    self._mx_map_set_page(device, self._mx_map_page(device, pages) + (-1 if key == 'up' else 1))
-            elif key in ('up', 'down') and self._mx_device_map(self._mx_focus_device()):
-                # up / down at rest on a device with a map: previous / next page of 8 parameters
-                device = self._mx_focus_device()
-                pages = self._mx_device_map(device)
-                self._mx_map_set_page(device, self._mx_map_page(device, pages) + (-1 if key == 'up' else 1))
-            elif not self._mx_nav:
-                self._mx_disp_event = (u'Preset = keyboard', time.time())   # up / down at rest: nothing
+            elif key in ('up', 'down'):
+                # up / down at rest: the pages of the device in focus (dobemad, 19 Dec): a map's pages
+                # (NKS, Diva...) or, on a Drum Rack track, the 16 pads shown (like knob C7).
+                if self._mx_nav == 'chain':
+                    self._mx_nav_end(None)                # K8C's chain view gives way to the pages
+                if not self._mx_page_step(-1 if key == 'up' else 1):
+                    self._mx_disp_event = (u'No pages here', time.time())
             # OPTIONAL, off by default: panel arrows at rest open the keyboard's own pages
             # (left = Factory settings, right = Store preset), as the script did until 12 Dec.
             # To turn it on: put these 3 lines in place of the 'elif key in ('left', 'right'):' block
@@ -4530,12 +4526,39 @@ class MPKReborn(ControlSurface):
         else:
             self._mx_menu_enter()
 
+    def _mx_page_step(self, step):
+        """Up / down at rest: step = -1 (up) / +1 (down). A map: previous / next page of 8 parameters.
+        A Drum Rack: up = the 16 pads above (higher notes, as in Live's pad view), down = below.
+        False when the focus has no pages."""
+        device = self._mx_focus_device()
+        pages = self._mx_device_map(device)
+        if pages:
+            self._mx_map_set_page(device, self._mx_map_page(device, pages) + step)
+            return True
+        track = self.song().view.selected_track
+        rack = self._mx_drum_rack(track) if track is not None else None
+        if rack is None:
+            return False
+        view = rack.view
+        view.drum_pads_scroll_position = self._mx_drum_page_step(view.drum_pads_scroll_position, -step)
+        name = self._mx_drum_page_name(rack)
+        self._mx_say('Drum pads %s' % name, name)
+        return True
+
     # --- The menu (data knob) ---
     # A stack of frames. A list frame: {'title', 'items': [(label, kind, fn)], 'index'} where kind is
     # 'sub' (fn() returns a frame), 'do' (fn() runs, the menu stays), 'pick' (fn() runs, then back)
     # or 'open' (fn() opens a browser; the menu shows again when it closes). A value frame:
     # {'title', 'value': (get, step), 'format'}: the knob changes the value at once.
-    MENU_TIMEOUT = 60.0
+    MENU_TIMEOUT = 10.0    # seconds with no knob / arrow / click before the menu closes by itself (dobemad, 19 Dec)
+    MENU_TIMEOUTS = (5, 10, 20, 30, 0)   # choices in Display > Menu closes (0 = never)
+
+    def _mx_menu_timeout(self):
+        value = self._mx_prefs().get('menu_timeout', self.MENU_TIMEOUT)
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return self.MENU_TIMEOUT
 
     def _mx_menu_open_main(self):
         track = self.song().view.selected_track
@@ -4823,6 +4846,9 @@ class MPKReborn(ControlSurface):
         """How the display shows things: for now, a turned knob as a curve (Graph) or as a bar (Bars)."""
         views = self.KNOB_VIEWS
 
+        def secs(t):
+            return u'%d s' % t if t else u'Never'
+
         def build():
             names = dict(views)
             styles = ((u'filled', u'Filled'), (u'line', u'Line'))
@@ -4844,6 +4870,11 @@ class MPKReborn(ControlSurface):
                 (u'+Pads: %s' % dict(pads).get(pad_style, u'By role'), 'sub', lambda: self._mx_frame(
                     u'Pad colours', [(label, 'pick', (lambda v=v: self._mx_set_pad_style(v))) for v, label in pads],
                     index=[v for v, l in pads].index(pad_style) if pad_style in dict(pads) else 0)),
+                (u'+Menu closes: %s' % secs(self._mx_menu_timeout()), 'sub', lambda: self._mx_frame(
+                    u'Menu closes after', [(secs(t), 'pick', (lambda t=t: self._mx_set_pref('menu_timeout', t)))
+                                           for t in self.MENU_TIMEOUTS],
+                    index=list(self.MENU_TIMEOUTS).index(int(self._mx_menu_timeout()))
+                    if int(self._mx_menu_timeout()) in self.MENU_TIMEOUTS else 1)),
             ], rebuild=build)
         return build()
 
@@ -5291,8 +5322,10 @@ class MPKReborn(ControlSurface):
         """The menu on the display: title and keys, then previous / selected / next."""
         if not self._mx_menu:
             return None
-        if time.time() - self._mx_menu_time > self.MENU_TIMEOUT:
-            self._mx_menu_stash()
+        timeout = self._mx_menu_timeout()
+        if timeout and time.time() - self._mx_menu_time > timeout:
+            self._mx_menu_stash()                         # right arrow after Click goes back to the same page
+            self._mx_disp_event = (u'Menu closed', time.time())
             return None
         track = self.song().view.selected_track
         if track != self._mx_menu_track:
