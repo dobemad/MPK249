@@ -539,7 +539,7 @@ MPKLayoutsEditor::MPKLayoutsEditor (MPKLayoutsProcessor& p) : juce::AudioProcess
     showTab (0);
     setResizable (true, true);
     setResizeLimits (720, 480, 1800, 1400);
-    setSize (1000, 680);
+    setSize (1000, 720);   // tall enough for the Pads tab's roles and (Live) colours without scrolling
     applyLiveFeatures();
     startTimerHz (5);
 }
@@ -955,7 +955,9 @@ void PadsPanel::refresh()
         liveHead.setVisible (live);
         colours.setVisible (live);
         resized();
-        if (auto* parent = getParentComponent()) parent->resized();   // the viewport's height follows
+        // The panel's height (set by the editor, inside the viewport) must follow: the viewport's
+        // content holder is our parent, so ask the editor itself.
+        if (auto* editor = findParentComponentOfClass<MPKLayoutsEditor>()) editor->resized();
     }
     colours.refresh();
     liveInfo.setText (! live ? "Not in Ableton Live: the (Live) roles are off. Use \"Scale written by the plugin\" or \"Preset notes\"."
@@ -984,12 +986,12 @@ void PadsPanel::timerCallback()
     if (MPKLayoutsProcessor::scriptActive() != shownLive || (int) MPKLayoutsProcessor::liveFeatures() != shownLiveFeatures) refresh();
 }
 
-static constexpr int kColoursHeight = 360;   // the (Live) colours grid under the roles
+static constexpr int kColoursHeight = 296;   // the (Live) colours grid under the roles (ColoursPanel::resized)
 
 int PadsPanel::preferredHeight() const
 {
-    // roles table + buttons + info + plugin colours + note (+ the Live colours)
-    return 22 + 4 * 34 + 10 + 28 + 8 + 22 + 10 + 24 + 34 + 8 + 100 + (shownLiveFeatures == 1 ? 10 + 24 + kColoursHeight : 0);
+    // roles table + buttons + info (+ the Live colours) + plugin colours + note
+    return 22 + 4 * 32 + 8 + 28 + 6 + 22 + (shownLiveFeatures == 1 ? 10 + 24 + kColoursHeight : 0) + 10 + 24 + 34 + 8 + 100;
 }
 
 void PadsPanel::resized()
@@ -1000,17 +1002,24 @@ void PadsPanel::resized()
     for (int i = 0; i < 5; ++i) { header[i].setBounds (row.removeFromLeft (widths[i])); row.removeFromLeft (8); }
     for (int b = 0; b < 4; ++b)
     {
-        r.removeFromTop (6);
+        r.removeFromTop (4);
         row = r.removeFromTop (28);
         juce::Component* cells[] = { &bankLabel[b], &role[b], &octave[b], &root[b], &scale[b] };
         for (int i = 0; i < 5; ++i) { cells[i]->setBounds (row.removeFromLeft (widths[i])); row.removeFromLeft (8); }
     }
-    r.removeFromTop (10);
+    r.removeFromTop (8);
     row = r.removeFromTop (28);
     if (reset.isVisible()) { reset.setBounds (row.removeFromLeft (320)); row.removeFromLeft (10); }
     drumBank.setBounds (row.removeFromLeft (280));
-    r.removeFromTop (8);
+    r.removeFromTop (6);
     liveInfo.setBounds (r.removeFromTop (22));
+    // In Live the (Live) colours come first, right under the roles: they fit the default window.
+    if (shownLiveFeatures == 1)
+    {
+        r.removeFromTop (10);
+        liveHead.setBounds (r.removeFromTop (24));
+        colours.setBounds (r.removeFromTop (kColoursHeight));
+    }
     r.removeFromTop (10);
     pluginHead.setBounds (r.removeFromTop (24));
     row = r.removeFromTop (28);
@@ -1026,12 +1035,6 @@ void PadsPanel::resized()
     sendBanks.setBounds (row.removeFromLeft (150));
     r.removeFromTop (8);
     note.setBounds (r.removeFromTop (100));
-    if (shownLiveFeatures == 1)
-    {
-        r.removeFromTop (10);
-        liveHead.setBounds (r.removeFromTop (24));
-        colours.setBounds (r.removeFromTop (kColoursHeight));
-    }
 }
 
 //==============================================================================
@@ -1115,8 +1118,8 @@ void ColoursPanel::resized()
 {
     // Four columns: Scale + Chords, Drums (two columns), Clips.
     auto r = getLocalBounds();
-    note.setBounds (r.removeFromBottom (44));
-    const int colW = r.getWidth() / 4, rowH = 28;
+    note.setBounds (r.removeFromBottom (48));
+    const int colW = r.getWidth() / 4, rowH = 26;
     const auto& keys = mpk::colourKeys();
     auto placeRow = [&] (juce::Rectangle<int>& col, int i)
     {
