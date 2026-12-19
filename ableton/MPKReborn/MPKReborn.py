@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.20.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.20.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -2988,16 +2988,6 @@ class MPKReborn(ControlSurface):
             busy = slot.is_recording or slot.is_triggered
         except Exception:
             busy = False
-        try:
-            clip = slot.clip if slot.has_clip else None
-            beats = getattr(self, '_mx_record_beats', None)
-            if busy and clip is not None and beats and slot.is_recording and clip.length > beats + 0.01:
-                # Safety net: the take is longer than asked, close it once as REC would.
-                self.log_message('MPKReborn record: %.2f beats instead of %.2f, closing' % (clip.length, beats))
-                self._mx_record_beats = None
-                slot.fire()
-        except Exception:
-            pass
         if not busy:
             self._mx_recording_slot = None
             try:
