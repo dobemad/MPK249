@@ -153,6 +153,13 @@ track first, then the others; inside racks too). Without it the preset's name is
 maps' device names (`SYLENTH1` -> Sylenth1). Needs `DISPLAY_FULL` (the script reads the active preset
 through MPKReborn_Port4).
 
+`programs` (optional): the folder the synth loads its presets from on Bank Select + Program Change,
+e.g. Diva's `...\Diva.data\Presets\Diva\MIDI Programs` (bank 0 = the folder, bank n = its n-th
+sub-folder, program = n-th preset, alphabetical). The script cannot see a Program Change, so it
+reads the values of the keyboard's Prog Change page and shows the preset's name (Live's status bar,
+the keyboard's display and the menu's Sound line). Diva ignores folder links: `tools/diva_midi_programs.ps1`
+fills that folder with hard links to your preset folders (no copies).
+
 ## Install
 
 Only Ableton Live users need the script. The easiest way: in the MPK249 Layouts plugin open

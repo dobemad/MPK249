@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.19.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.19.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -1596,7 +1596,7 @@ class MPKReborn(ControlSurface):
         if cache is not None and cache[2] == stamp:
             self._mx_maps_cache = (now, cache[1], stamp)
             return cache[1]
-        maps, faders, presets = {}, {}, {}
+        maps, faders, presets, programs = {}, {}, {}, {}
         for n in names:
             try:
                 with open(os.path.join(folder, n), 'rb') as f:
@@ -1606,6 +1606,8 @@ class MPKReborn(ControlSurface):
                     maps[dev.lower()] = pages
                     if data.get('faders'):
                         faders[dev.lower()] = data['faders']
+                    if data.get('programs'):
+                        programs[dev.lower()] = data['programs']   # the synth's "MIDI Programs" folder
                 devs = data.get('devices', []) or [os.path.splitext(n)[0]]
                 for number in data.get('presets', []) or []:
                     if isinstance(number, int) and 1 <= number <= 30 and devs:
@@ -1618,7 +1620,61 @@ class MPKReborn(ControlSurface):
         self._mx_maps_cache = (now, maps, stamp)
         self._mx_map_faders = faders
         self._mx_map_presets = presets
+        self._mx_map_programs = programs
         return maps
+
+    # --- Program Change names (dobemad, 19 Dec, Diva): a synth that takes its presets by Bank Select +
+    # Program Change from a folder ("programs" in its map, e.g. Diva's "MIDI Programs": bank 0 = the
+    # folder, bank n = its n-th sub-folder, program = n-th preset file, alphabetical). The script cannot
+    # see the Program Change (it goes from the keyboard to the track), so it reads the values from the
+    # keyboard's Prog Change page in its memory and shows the preset's name.
+    KBD_PC_PROGRAM = 0x26       # keyboard global memory, Prog Change page (from the 19 Dec log, to verify)
+    KBD_PC_MSB = 0x27
+    KBD_PC_PAGES = (5, 6)       # keyboard page (global 0x1E) of Prog Change and Prog Change with bank
+
+    def _mx_program_name(self, msb, program):
+        self._mx_device_maps()
+        programs = getattr(self, '_mx_map_programs', {})
+        device = self._mx_focus_device()
+        folder = None
+        for dev in (getattr(device, 'class_display_name', None), getattr(device, 'name', None)):
+            if dev and dev.lower() in programs:
+                folder = programs[dev.lower()]
+                break
+        if folder is None and len(programs) == 1:
+            dev, folder = list(programs.items())[0]
+        if not folder or not os.path.isdir(folder):
+            return None
+        try:
+            if msb > 0:
+                subs = sorted((d for d in os.listdir(folder) if os.path.isdir(os.path.join(folder, d))), key=lambda d: d.lower())
+                if msb > len(subs):
+                    return None
+                bank_name = subs[msb - 1]
+                folder = os.path.join(folder, bank_name)
+            else:
+                bank_name = os.path.basename(folder)
+            files = sorted((f for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f))
+                            and not f.startswith(u'_') and f.lower() != u'midi.bank.cache.txt'), key=lambda f: f.lower())
+            if program >= len(files):
+                return None
+            return bank_name, os.path.splitext(files[program])[0]
+        except Exception as e:
+            self.log_message('MPKReborn programs: %s' % e)
+            return None
+
+    def _mx_on_program_values(self, body):
+        if len(body) <= self.KBD_PC_MSB:
+            return
+        msb, program = body[self.KBD_PC_MSB], body[self.KBD_PC_PROGRAM]
+        found = self._mx_program_name(msb, program)
+        self.log_message('MPKReborn program change values: bank %d program %d -> %s' % (msb, program, found))
+        if found:
+            bank_name, name = found
+            self._mx_preset_loaded = name                     # the Sound line of the menu shows it too
+            self._mx_preset_track = self.song().view.selected_track
+            self.show_message(u'%s: %s  (%s, %d:%d)' % (u'Preset', name, bank_name, msb, program))
+            self._mx_kbd_event(name)
 
     # --- Keyboard preset -> synth map (dobemad, 17 Dec): choosing a preset on the keyboard focuses the
     # synth of its map, so the knobs get its pages. The map whose "presets" list has the preset's number
@@ -5132,6 +5188,8 @@ class MPKReborn(ControlSurface):
             return
         self.log_message('MPKReborn keyboard global changed: %s' % ', '.join(
             '0x%02X %d->%d' % (i, old[i], body[i]) for i in changed))
+        if (self.KBD_PC_PROGRAM in changed or self.KBD_PC_MSB in changed) and body[0x1E] in self.KBD_PC_PAGES:
+            self._mx_on_program_values(body)
         if 0x01 in changed:
             self._mx_kbd_program = None   # the name comes with the next preset read
             self._mx_kbd_preset_due = True
