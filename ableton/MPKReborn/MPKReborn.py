@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.21.0'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.21.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -2504,6 +2504,17 @@ class MPKReborn(ControlSurface):
             self._mx_dev_levels = [[[(i, p) for i, p in enumerate(presets)], max(0, device.selected_preset_index)]]
         else:
             self._mx_dev_levels = self._mx_swap_path(device)
+        # 19 Dec (dobemad): PRESET only while the cursor is inside this device's own presets; up in the
+        # folders the title says INSTRUMENT / EFFECT, because loading there changes the device.
+        self._mx_swap_home = None
+        levels = self._mx_dev_levels
+        own = getattr(device, 'can_have_chains', False) or (
+            levels and levels[-1][0] and isinstance(levels[-1][0][0], _DefaultEntry))
+        if own and len(levels) >= 2 and not isinstance(levels[0][0][0] if levels[0][0] else None, tuple):
+            k = len(levels) - 2   # the column holding this device (or its rack folder); below it = its presets
+            items, index = levels[k]
+            if items:
+                self._mx_swap_home = (k, self._mx_item_key(items[index]))
         self.log_message('MPKReborn browser: swap %s on %s (%d levels)' % (device.name, track.name, len(self._mx_dev_levels)))
         self._mx_nav_changed()
 
@@ -2657,9 +2668,9 @@ class MPKReborn(ControlSurface):
                 browser.hotswap_target = target
             except Exception:
                 pass
+            label = self._mx_nav_label().capitalize()   # before the target is cleared
             browser.load_item(item)
             self._mx_swap_target = None
-            label = self._mx_nav_label().capitalize()
             self._mx_nav_end(None)           # a swap closes the browser (dobemad, 6 Dec)
             self.schedule_message(2, self._mx_end_hotswap)   # and Live's browser leaves hot-swap mode
             self._mx_preset_show(u'%s: %s' % (label, self._mx_base_name(item.name)), self._mx_base_name(item.name))
@@ -2674,12 +2685,36 @@ class MPKReborn(ControlSurface):
         self.log_message('MPKReborn browser: loaded %s on %s' % (item.name, track.name))
         self.schedule_message(5, self._mx_on_selected_track_changed)
 
+    @staticmethod
+    def _mx_item_key(item):
+        if isinstance(item, tuple):
+            return (u'program', item[1])
+        if isinstance(item, _DefaultEntry):
+            item = item.item
+        return getattr(item, 'uri', None) or getattr(item, 'name', u'')
+
     def _mx_nav_label(self):
-        """The browser's name on the display. 19 Dec (dobemad): not SWAP, which reads as changing the
-        instrument: choosing in place of a device is choosing a PRESET (a SAMPLE on Simpler / pads)."""
+        """The browser's name on the display. 19 Dec (dobemad): not SWAP. PRESET while the cursor is
+        among the device's own presets (a plugin's programs, the presets under its entry, the folder of
+        a rack), INSTRUMENT / EFFECT once you go up to other devices, SAMPLE on Simpler / pads."""
         if self._mx_nav != 'swap':
             return u'ADD'
-        return u'SAMPLE' if getattr(self, '_mx_nav_samples', False) else u'PRESET'
+        if getattr(self, '_mx_nav_samples', False):
+            return u'SAMPLE'
+        levels = self._mx_dev_levels or []
+        if levels and levels[0][0] and isinstance(levels[0][0][0], tuple):
+            return u'PRESET'                      # a plugin's own programs
+        home = getattr(self, '_mx_swap_home', None)
+        if home is not None:
+            k, key = home
+            if len(levels) > k + 1 and levels[k][0] and self._mx_item_key(levels[k][0][levels[k][1]]) == key:
+                return u'PRESET'
+        target = getattr(self, '_mx_swap_target', None)
+        try:
+            effect = target is not None and target.type != Live.Device.DeviceType.instrument
+        except Exception:
+            effect = False
+        return u'EFFECT' if effect else u'INSTRUMENT'
 
     def _mx_swap_retarget(self):
         if self._mx_nav == 'swap':
