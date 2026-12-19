@@ -6,8 +6,8 @@ the keyboard's 30 slots.
 
 | Control | Does |
 | --- | --- |
-| Transport Play / Stop / Loop (CC 118 / 117 / 114, ch 1) | Play, stop, loop (Session view: Loop = Capture MIDI) |
-| Record (CC 119) | Arrangement: record. Session: fixed-length recording (see below) |
+| Transport Play / Stop / Loop (CC 118 / 117 / 114, ch 1) | Arrangement: play, stop, loop. Session view: Play launches the selected scene, Stop stops the selected track (press twice quickly = stop everything), Loop = Capture MIDI |
+| Record (CC 119) | Arrangement: record. Session: records a loop, or overdubs on the loop that is playing (see *Loop workflow*) |
 | Back / Forward (CC 116 / 115) | Show Arrangement / Session |
 | DAW Up / Down (CC 88 / 89), Left / Right (CC 20 / 21) | Previous / next scene, previous / next track |
 | Knobs bank A (CC 22-29, ch 1, relative) | Parameters of the selected device: a rack's macros 1-8 |
@@ -16,8 +16,8 @@ the keyboard's 30 slots.
 | Faders bank A / B / C (CC 12-19, ch 1 / 2 / 3) | Volume / send A / send B of tracks 1-8 |
 | Switches bank A (CC 32-39, ch 2) | Select track 1-8 (the selected MIDI track is armed, as on Push); press again = arm on / off |
 | Switches bank B (CC 32-39, ch 3) | Mute tracks 1-8 |
-| Switches 17-21 (CC 32-36, ch 4) | Undo, Quantize the clip to 1/16, Duplicate the clip's loop, Metronome on / off, Live's Scale mode on / off (with the track's Scale devices) |
-| Switch 22 (CC 37, ch 4) | Recording length 1 / 2 / 4 / 8 bars |
+| Switches 17-21 (CC 32-36, ch 4) | Undo, Quantize the clip to 1/16, Duplicate the clip's loop, New (a new scene with the clips that are playing), Live's Scale mode on / off (with the track's Scale devices) |
+| Switch 22 (CC 37, ch 4) | Recording length 1 / 2 / 4 / 8 / 16 bars / free |
 | Switches 23 / 24 (CC 112 / 113, ch 4) | Preset - / + |
 | Pads, banks A-D (notes 60-86 on ch 2-5) | A role for each bank, chosen in the plugin's **Pads** tab (default: A Drums, B Scale from C1, C Chords, D Clips). See *Pad banks* below |
 
@@ -59,21 +59,32 @@ translating the pads' notes inside Live, as Push does, so changing role or scale
 
 Keep the Ableton preset selected on the keyboard: the script expects its pad notes.
 
-## Simple recording (Session view)
+## Loop workflow (Session view)
 
-For recording without worrying about playing in time:
+Record one instrument, let it loop, add the next one on top, as with a loop station:
 
-- **Loop** (transport): *Capture MIDI*. Play freely, then press Loop: Live makes a clip of
-  what you just played and loops it (with the transport stopped it also guesses the tempo).
-  In Arrangement view Loop still turns the loop on and off.
-- **REC** (and **Enter** of the DAW keypad, CC 90 in the Ableton preset): records a
-  clip of fixed length in the first free slot of the selected track, then it loops on its own.
-  Notes are quantized to 1/16 while recording, the metronome is on only while recording.
-  Press REC again to stop early. In Arrangement view REC is Live's record button as before.
-- **Switch 22** (bank C): recording length 1, 2, 4 or 8 bars (shown on the screen). This
-  switch no longer arms track 22.
+1. Select the track with switches 1-8 (bank A): it is armed.
+2. **REC** (or **Enter** of the DAW keypad, CC 90 in the Ableton preset) records a clip of fixed
+   length in the first free slot of the selected track, then it loops on its own. Notes are
+   quantized to 1/16 while recording, the metronome is on only while recording (Live's count-in,
+   if set in the Metronome menu, comes first). Press REC again to stop early.
+3. **REC on a MIDI track whose clip is playing = overdub**: what you play is added to the loop
+   at every pass (kick first, then snare, then hi-hats with Note Repeat). REC again ends it.
+   Undo (switch 17) removes the last pass. On an audio track REC records a new take instead.
+4. Select the next track and do the same: the other loops keep playing.
+5. **New** (switch 20) makes a new scene with the clips that are playing and leaves the selected
+   track's slot empty: REC records a variation while the rest goes on.
+6. **Play** launches the selected scene; **Stop** stops the selected track at the next bar,
+   Stop twice quickly stops everything.
+7. **Loop**: *Capture MIDI*. Play freely, then press Loop: Live makes a clip of what you just
+   played and loops it (with the transport stopped it also guesses the tempo).
 
-Then move to the next track (Left / Right) and record the next instrument.
+**Switch 22** (bank C): recording length 1, 2, 4, 8, 16 bars or free (REC closes the loop).
+The data knob menu *Record* has the same settings plus input quantize and click.
+
+In Arrangement view REC, Play, Stop and Loop are Live's buttons as before. `LOOP_TRANSPORT =
+False` at the top of `MPKReborn.py` keeps Play / Stop as Live's everywhere. A footswitch can
+work as REC: set `REC_FOOTSWITCH = (channel - 1, cc)`, e.g. `(0, 64)`.
 
 ## Preset - / + (switches 23 and 24, knob C8)
 
