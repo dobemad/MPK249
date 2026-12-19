@@ -839,6 +839,8 @@ class MPKReborn(ControlSurface):
             for word in words:
                 word = self._mx_drum_words(word)
                 if (u' %s ' % word) in text or (len(word) >= 4 and word.replace(u' ', u'') in squashed):
+                    if key == 'drum_hat_closed' and u' open ' in text:
+                        key = 'drum_hat_open'          # 'Hihat-707-Open': "open" anywhere in a hat's name
                     return self._mx_col(key)
         return self._mx_col('drum_other')
 
