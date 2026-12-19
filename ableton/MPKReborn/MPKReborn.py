@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.20.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.20.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -5217,6 +5217,14 @@ class MPKReborn(ControlSurface):
                     chosen.append((label, target))
                 if chosen:
                     page_items.append((page.get('name') or u'Page %d' % (i + 1), chosen))
+            # 19 Dec (dobemad, Sylenth1: "LFO 1 Rate is in a lot of menus"): the favourite pages at the
+            # start of a map (Sylenth1 Main, Mod / FX; Diva Main), made only of parameters that later
+            # pages have too, are left out of Edit, so each parameter sits once, under its module. The
+            # knob pages keep them. Only at the start: Diva's oscillator models share parameters.
+            def later(k):
+                return set(id(p) for _, chosen in page_items[k + 1:] for _, p in chosen)
+            while len(page_items) > 1 and set(id(p) for _, p in page_items[0][1]) <= later(0):
+                page_items.pop(0)
             rest = [p for p in params if id(p) not in used]
 
             def page_list(title, chosen):
