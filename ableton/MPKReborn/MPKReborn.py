@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.20.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.21.0'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -371,7 +371,7 @@ class MPKReborn(ControlSurface):
 
     SETTINGS_FILE = u'MPKReborn_settings.txt'   # written by the plugin next to this script
     PREFS_FILE = u'MPKReborn_prefs.txt'         # written by this script: choices made in the knob menu
-    KNOB_VIEWS = ((u'graph', u'Graph'), (u'bar', u'Bars'))   # what a turned knob shows (menu > Display)
+    KNOB_VIEWS = ((u'graph', u'Graph'), (u'bar', u'Bars'))   # what a turned knob shows (menu > Settings)
 
     def _mx_prefs_path(self):
         return os.path.join(os.path.dirname(os.path.abspath(__file__)), self.PREFS_FILE)
@@ -671,7 +671,7 @@ class MPKReborn(ControlSurface):
     TRACK_NOTE_DIM = 0.15               # their brightness against the root (dobemad 17 Dec: accent too weak)
 
     def _mx_track_pad_colours(self, track):
-        """Display > Pads: Track colour (dobemad, 17 Dec): scale and chord banks take the selected track's
+        """Settings > Pad colours: Track colour (dobemad, 17 Dec): scale and chord banks take the selected track's
         colour: the root pads exactly as tuned, the other pads the same colour dimmed, like Push.
         (note code, root code), or None."""
         if not PAD_PALETTE or track is None or self._mx_prefs().get('pad_colours', u'roles') != u'track':
@@ -1040,13 +1040,50 @@ class MPKReborn(ControlSurface):
             return self._mx_knob_map_pages(bank, params)
         if CUSTOM_CHARS:
             self._mx_glyphs_wanted = self.MAP_GLYPHS
+        # 19 Dec (dobemad): no bars any more (the knob you turn shows its value on its own page):
+        # each knob's name on two rows, module on top, parameter below ('FltA' / 'Cut').
+        names = [self._mx_map_name2(p) for p in params]
         cells = []
         for half in (0, 4):
+            tops = set(names[i][0] for i in range(half, half + 4))
+            if len(tops) == 1 and params[half] is not None and names[half][1]:
+                # the 4 knobs of a row share their module (LFO 1 Gain / Offset / Rate / Wave): its whole
+                # name once on the top row, the parameters below
+                words = params[half].name.split()
+                cells += self._mx_lcd(u' '.join(words[:-1]) if len(words) > 1 else names[half][0], 20)
+            else:
+                for i in range(half, half + 4):
+                    cells += self._mx_lcd(names[i][0], 4) + [32]
             for i in range(half, half + 4):
-                cells += self._mx_lcd(self._mx_map_name(params[i], params), 4) + [32]
-            for i in range(half, half + 4):
-                cells += self._mx_map_bar(params[i]) + [32]
+                cells += self._mx_lcd(names[i][1], 4) + [32]
         return cells
+
+    CAMEL = re.compile(r'[A-Z]+[a-z]*|[a-z]+|\d+|[^\sA-Za-z\d]+')
+
+    def _mx_map_name2(self, p):
+        """Two rows of 4 characters for a knob: ('FltA', 'Cut') for 'Filter A Cutoff', ('LFO1', 'Rate'),
+        ('Freq', '') for a single word."""
+        if p is None:
+            return (u'-', u'')
+        text = p.name.replace(u'<', u' ').replace(u'>', u' ').replace(u'Dry/Wet', u'Mix').replace(u'DryWet', u'Mix').strip()
+        words = text.split()
+        if len(words) == 1 and len(words[0]) > 4:
+            parts = []
+            for x in self.CAMEL.findall(words[0]):    # 'FreqModSrc' -> Freq Mod Src, 'Tune1ModDepth' -> Tune1 Mod Depth
+                if x.isdigit() and parts:
+                    parts[-1] += x
+                else:
+                    parts.append(x)
+            if len(parts) > 1 and all(len(x) > 1 for x in parts):
+                words = parts
+        if len(words) == 1:
+            return (self._mx_short_name(words[0], 4), u'')
+        top = self._mx_short_name(u' '.join(words[:-1]), 4)
+        digits = u''.join(c for c in u''.join(words[:-1]) if c.isdigit())
+        if digits and digits not in top:
+            # 'Osc A1' -> 'OA1': initials + the module's number, which must not get lost
+            top = (u''.join(x[0] for w in words[:-1] for x in self.CAMEL.findall(w) if x[0].isalpha()) + digits)[:4]
+        return (top, self._mx_short_name(words[-1], 4))
 
     def _mx_knob_map_pages(self, bank, params):
         """Two pages, knobs 1-4 then 5-8, one knob per row: number, longer name, 8-cell bar (or the value
@@ -1110,6 +1147,8 @@ class MPKReborn(ControlSurface):
                     self._mx_glyphs_wanted = self.MAP_GLYPHS
         return line1 + line2 + line3 + line4
 
+    KNOB_VALUE_SHOW = 1.5    # seconds a turned knob's value stays on the display before the knob map comes back
+
     def _mx_show_knob_map(self, bank, seconds=4.0):
         self._mx_disp_map = (bank, time.time() + seconds)
 
@@ -1157,7 +1196,7 @@ class MPKReborn(ControlSurface):
         self._mx_disp_graph = parameter
         knob_map = getattr(self, '_mx_disp_map', None)
         if knob_map is not None and time.time() < knob_map[1]:
-            self._mx_disp_map = (knob_map[0], time.time() + 3.0)   # the map stays while you turn
+            self._mx_disp_map = (knob_map[0], time.time() + self.KNOB_VALUE_SHOW + 3.0)   # back to the map once you let go
 
     def _mx_send_display(self, name, value_text, value127):
         self._mx_disp_param = (name, value_text, value127, time.time())
@@ -1564,7 +1603,7 @@ class MPKReborn(ControlSurface):
 
     # --- Device maps (dobemad, 12 Dec): pages of 8 parameters for a plugin, taken from its NKS mapping
     # and saved as maps/<synth>.json next to this script. With a map, knobs A = the current page and
-    # knobs B = the next one; panel up/down at rest (or menu Knobs A/B > Page) change page.
+    # knobs B = the next one; panel up/down at rest (or menu Edit > a page) change page.
     # File: {"devices": ["Sylenth1"], "pages": [{"name": "Filter A", "params": [{"name": "Cutoff",
     #        "param": "<Live parameter name>", "id": <NKS id>}, ... up to 8, null = empty knob]}]}
     def _mx_migrate_old_folder(self):
@@ -3540,7 +3579,7 @@ class MPKReborn(ControlSurface):
     def _mx_graph_rows(self, parameter):
         """60 cells (rows 2-4) with the shape the parameter belongs to, or None."""
         if self._mx_knob_view() != u'graph':
-            return None                             # menu > Display > Knob view: Bars
+            return None                             # menu > Settings > Knob view: Bars
         try:
             prefix, found = self._mx_graph_siblings(parameter)
             if prefix is None:
@@ -3792,7 +3831,9 @@ class MPKReborn(ControlSurface):
                 self._mx_menu_time = now                  # a browser opened from the menu: the menu waits for it
             return listing
         knob_map = getattr(self, '_mx_disp_map', None)
-        if knob_map is not None:
+        turning = getattr(self, '_mx_disp_param', None)
+        turning = turning is not None and now - turning[3] < self.KNOB_VALUE_SHOW
+        if knob_map is not None and not turning:          # 19 Dec (dobemad): the knob you turn shows its value, then the map again
             if now < knob_map[1]:
                 return self._mx_knob_map_lines(knob_map[0])
             self._mx_disp_map = None
@@ -4559,7 +4600,7 @@ class MPKReborn(ControlSurface):
     # or 'open' (fn() opens a browser; the menu shows again when it closes). A value frame:
     # {'title', 'value': (get, step), 'format'}: the knob changes the value at once.
     MENU_TIMEOUT = 10.0    # seconds with no knob / arrow / click before the menu closes by itself (dobemad, 19 Dec)
-    MENU_TIMEOUTS = (5, 10, 20, 30, 0)   # choices in Display > Menu closes (0 = never)
+    MENU_TIMEOUTS = (5, 10, 20, 30, 0)   # choices in Settings > Menu closes (0 = never)
 
     def _mx_menu_timeout(self):
         value = self._mx_prefs().get('menu_timeout', self.MENU_TIMEOUT)
@@ -4576,6 +4617,7 @@ class MPKReborn(ControlSurface):
         if fwd and getattr(self, '_mx_menu_fwd_track', None) == track:
             fwd.pop()                                     # the old main page: a fresh one opens now
         self._mx_menu = [self._mx_menu_main()]
+        self._mx_menu[0]['opened'] = time.time()
         self._mx_menu_track = track
         self._mx_menu_time = time.time()
         self.log_message('MPKReborn menu: open on %s' % track.name)
@@ -4637,6 +4679,17 @@ class MPKReborn(ControlSurface):
     def _mx_menu_turn(self, delta):
         frame = self._mx_menu[-1]
         self._mx_menu_time = time.time()
+        if frame.get('page_of') is not None:
+            device = frame['page_of']
+            pages = self._mx_device_map(device)
+            if pages:
+                self._mx_map_set_page(device, self._mx_map_page(device, pages) + (1 if delta > 0 else -1))
+                frame['shown'] = time.time()
+                parent = self._mx_menu[-2] if len(self._mx_menu) > 1 else {}
+                page = self._mx_map_page(device, pages)
+                if page in parent.get('pages', ()):
+                    parent['index'] = parent['pages'].index(page)   # back in Edit, the cursor is on this page
+            return
         if 'value' in frame:
             get, step = frame['value']
             step(delta)
@@ -4646,7 +4699,7 @@ class MPKReborn(ControlSurface):
             index = frame['index']
             for _ in range(abs(delta)):
                 nxt = index + (1 if delta > 0 else -1)
-                while 0 <= nxt < len(items) and items[nxt][1] == 'sep':
+                while 0 <= nxt < len(items) and items[nxt][1] in ('sep', 'off'):
                     nxt += 1 if delta > 0 else -1               # the cursor jumps over a separator line
                 if 0 <= nxt < len(items):
                     index = nxt
@@ -4655,13 +4708,13 @@ class MPKReborn(ControlSurface):
     def _mx_menu_enter(self):
         frame = self._mx_menu[-1]
         self._mx_menu_time = time.time()
-        if 'value' in frame:
+        if 'value' in frame or frame.get('page_of') is not None:
             self._mx_menu_back()                         # click on a value = OK
             return
         if not frame['items']:
             return
         label, kind, fn = frame['items'][frame['index']]
-        if kind == 'sep':
+        if kind in ('sep', 'off'):
             return
         try:
             if kind == 'sub':
@@ -4688,12 +4741,21 @@ class MPKReborn(ControlSurface):
         if rebuild is not None:
             fresh = rebuild()
             fresh['index'] = min(frame['index'], max(0, len(fresh['items']) - 1))
+            if fresh['items'] and fresh['items'][fresh['index']][1] in ('sep', 'off'):
+                fresh['index'] = self._mx_frame(u'', fresh['items'], index=fresh['index'])['index']
+            for key in ('main', 'opened'):
+                if key in frame:
+                    fresh[key] = frame[key]
             self._mx_menu[-1] = fresh
 
     MENU_SEPARATOR = (u'-' * 18, 'sep', None)   # a line between groups; the cursor never stops on it
 
     @staticmethod
     def _mx_frame(title, items, rebuild=None, index=0):
+        # the cursor never starts on a separator or on a line that does nothing here ('-')
+        free = [k for k, item in enumerate(items) if item[1] not in ('sep', 'off')]
+        if free and index not in free:
+            index = min(free, key=lambda k: (abs(k - index), k))
         return {'title': title, 'items': items, 'index': index, 'rebuild': rebuild}
 
     def _mx_on_off(self, flag):
@@ -4812,46 +4874,61 @@ class MPKReborn(ControlSurface):
         self.log_message('MPKReborn: Drum Rack not found in the browser')
 
     def _mx_menu_main(self):
+        """19 Dec (dobemad, proposals A-I): every line keeps its place on every track, so the hand
+        learns where things are. A line that does nothing here reads '-' and the cursor jumps it.
+        Above the first line: this track; then Live; then settings."""
         song = self.song()
         track = song.view.selected_track
         instrument = self._mx_preset_target()
+        midi = getattr(track, 'has_midi_input', False)
+        audio = getattr(track, 'has_audio_input', False) and not midi and track != song.master_track
+        devices = [d for d in track.devices if not self._mx_is_ours(d)]
+        off = lambda label: (label, 'off', None)
         items = []
         if instrument is not None:
-            items.append((u'Preset: %s' % self._mx_preset_name(instrument) if self._mx_preset_name(instrument) else u'Preset: %s' % instrument.name,
-                          'open', lambda: self._mx_swap_open(self._mx_preset_target())))
-        elif getattr(track, 'has_midi_input', False):
+            name = self._mx_preset_name(instrument) or instrument.name
+            items.append((u'Preset: %s' % name, 'open', lambda: self._mx_swap_open(self._mx_preset_target())))
+        elif midi:
             items.append((u'Load instrument', 'open', lambda: self._mx_add_open(None)))
-            items.append((u'Load sample (Simpler)', 'open', lambda: self._mx_add_open('samples')))
-        if getattr(track, 'has_audio_input', False) and not getattr(track, 'has_midi_input', False) and track != song.master_track:
-            # audio track: a sample goes into the selected clip slot
-            items.append((u'Load sample (clip)', 'open', lambda: self._mx_add_open('samples')))
+        else:
+            items.append(off(u'Preset: -'))
         pad = self._mx_drum_pad_selected(track)
         if pad is not None:
             # hit a pad, then load a sample into it
             items.append((u'Pad %s' % self._mx_pad_label(pad), 'open', lambda: self._mx_pad_open(self._mx_drum_pad_selected(self.song().view.selected_track))))
+        elif midi and instrument is None:
+            items.append((u'Load sample (Simpler)', 'open', lambda: self._mx_add_open('samples')))
+        elif audio:
+            items.append((u'Load sample (clip)', 'open', lambda: self._mx_add_open('samples')))   # into the selected clip slot
+        else:
+            items.append(off(u'Sample: -'))
         focus = self._mx_focus_device()
         if focus is not None:
-            # contextual: the parameters of the device in focus, the one the knobs drive (Live's blue
-            # hand: picked with K8C, in the menu's Devices or with the mouse). 12 Dec: one focus for all.
+            # the device in focus, the one the knobs drive (K8C, the panel arrows, Devices or the mouse)
             items.append((u'+Edit %s' % focus.name, 'sub', lambda: self._mx_menu_params(self._mx_focus_device())))
-        devices = [d for d in track.devices if not self._mx_is_ours(d)]
-        if devices and TRACK_MAP:
-            items.append((u'+Knobs A/B', 'sub', self._mx_menu_knobs))
-        if TRACK_MAP:
-            items.append((u'Faders: %s' % (u'Synth' if self._mx_faders_synth() else u'Mixer'), 'do', self._mx_toggle_faders))
-        if devices:
-            items.append((u'+Devices (%d)' % len(devices), 'sub', self._mx_menu_devices))
+        else:
+            items.append(off(u'Edit: -'))
+        items.append((u'+Devices (%d)' % len(devices), 'sub', self._mx_menu_devices) if devices else off(u'Devices: -'))
         items.append((u'Add effect', 'open', lambda: self._mx_add_open('audio_effects')))
-        items.append(self.MENU_SEPARATOR)                  # above: the track's devices, below: Live (dobemad, 12 Dec)
-        items.append((u'+New track', 'sub', self._mx_menu_new_track))
-        items.append((u'+Scale: %s %s' % (self.NOTE_NAMES[song.root_note % 12], song.scale_name), 'sub', self._mx_menu_scale))
+        items.append((u'+Track', 'sub', self._mx_menu_track_items))
+        items.append(self.MENU_SEPARATOR)
         items.append((u'+Record: %s' % self._mx_bars_label(self._mx_record_bars), 'sub', self._mx_menu_record))
-        items.append((u'+Tempo: %.1f BPM' % song.tempo, 'sub', self._mx_menu_time_items))
-        items.append((u'+Display', 'sub', self._mx_menu_display))
-        return self._mx_frame(track.name, items, rebuild=self._mx_menu_main)
+        items.append((u'+Quantize: %s' % dict(self._mx_quant_grids()).get(self._mx_clip_quant[0], u'?'), 'sub', self._mx_menu_quantize))
+        items.append((u'+Tempo: %.1f BPM' % song.tempo, 'sub', self._mx_menu_tempo))
+        metronome = song.metronome if self._mx_metronome_was is None else self._mx_metronome_was
+        items.append((u'Metronome: %s' % self._mx_on_off(metronome), 'do', lambda: self._mx_fn_metronome(127)))
+        items.append((u'+Groove: %d%%' % round(song.groove_amount * 100), 'sub', self._mx_menu_groove))
+        items.append((u'+Scale: %s %s' % (self.NOTE_NAMES[song.root_note % 12], song.scale_name), 'sub', self._mx_menu_scale))
+        items.append((u'+New track', 'sub', self._mx_menu_new_track))
+        items.append(self.MENU_SEPARATOR)
+        items.append((u'+Settings', 'sub', self._mx_menu_display))
+        items.append((u'+Assign knobs', 'sub', self._mx_menu_knobs) if devices and TRACK_MAP else off(u'Assign knobs: -'))
+        frame = self._mx_frame(track.name, items, rebuild=self._mx_menu_main)
+        frame['main'] = True
+        return frame
 
     def _mx_menu_display(self):
-        """How the display shows things: for now, a turned knob as a curve (Graph) or as a bar (Bars)."""
+        """Settings: how the display shows things, faders mode, when the menu closes."""
         views = self.KNOB_VIEWS
 
         def secs(t):
@@ -4865,7 +4942,10 @@ class MPKReborn(ControlSurface):
             pad_style = self._mx_prefs().get('pad_colours', u'roles')
             map_style = self._mx_prefs().get('map_style', u'grid')
             style = self._mx_prefs().get('curve_style', u'filled')
-            return self._mx_frame(u'Display', [
+            items = []
+            if TRACK_MAP:
+                items.append((u'Faders: %s' % (u'Synth' if self._mx_faders_synth() else u'Mixer'), 'do', self._mx_toggle_faders))
+            items += [
                 (u'+Knob view: %s' % names[self._mx_knob_view()], 'sub', lambda: self._mx_frame(
                     u'Knob view', [(label, 'pick', (lambda v=v: self._mx_set_pref('knob_view', v))) for v, label in views],
                     index=[v for v, l in views].index(self._mx_knob_view()))),
@@ -4875,7 +4955,7 @@ class MPKReborn(ControlSurface):
                 (u'+Knob map: %s' % dict(maps).get(map_style, u'4+4 one page'), 'sub', lambda: self._mx_frame(
                     u'Knob map', [(label, 'pick', (lambda v=v: self._mx_set_pref('map_style', v))) for v, label in maps],
                     index=[v for v, l in maps].index(map_style) if map_style in dict(maps) else 0)),
-                (u'+Pads: %s' % dict(pads).get(pad_style, u'By role'), 'sub', lambda: self._mx_frame(
+                (u'+Pad colours: %s' % dict(pads).get(pad_style, u'By role'), 'sub', lambda: self._mx_frame(
                     u'Pad colours', [(label, 'pick', (lambda v=v: self._mx_set_pad_style(v))) for v, label in pads],
                     index=[v for v, l in pads].index(pad_style) if pad_style in dict(pads) else 0)),
                 (u'+Menu closes: %s' % secs(self._mx_menu_timeout()), 'sub', lambda: self._mx_frame(
@@ -4883,7 +4963,8 @@ class MPKReborn(ControlSurface):
                                            for t in self.MENU_TIMEOUTS],
                     index=list(self.MENU_TIMEOUTS).index(int(self._mx_menu_timeout()))
                     if int(self._mx_menu_timeout()) in self.MENU_TIMEOUTS else 1)),
-            ], rebuild=build)
+            ]
+            return self._mx_frame(u'Settings', items, rebuild=build)
         return build()
 
     QUANT_GRIDS = (('rec_q_no_q', 'Off'), ('rec_q_quarter', '1/4'), ('rec_q_eight', '1/8'),
@@ -4895,24 +4976,18 @@ class MPKReborn(ControlSurface):
     def _mx_bars_label(bars):
         return u'%d bar%s' % (bars, u'' if bars == 1 else u's') if bars else u'Free'
 
+    def _mx_quant_grids(self):
+        return [g for g in self.QUANT_GRIDS if hasattr(Live.Song.RecordingQuantization, g[0])]
+
     def _mx_menu_record(self):
-        """Recording (REC / Enter): length, input quantize, click; and quantize the clip afterwards."""
-        grids = [g for g in self.QUANT_GRIDS if hasattr(Live.Song.RecordingQuantization, g[0])]
+        """How REC / Enter records: length, input quantize, click (19 Dec: quantizing a clip is its own menu)."""
+        grids = self._mx_quant_grids()
         names = dict(grids)
 
         def set_attr(name, value):
             return lambda: setattr(self, name, value)
 
-        def quantize_now():
-            self._mx_fn_quantize(127)
-
         def build():
-            grid, amount = self._mx_clip_quant
-
-            def amount_step(delta):
-                g, a = self._mx_clip_quant
-                self._mx_clip_quant = (g, max(0.05, min(1.0, round(a * 100 + delta * 5) / 100.0)))
-
             return self._mx_frame(u'Record', [
                 (u'+Length: %s' % self._mx_bars_label(self._mx_record_bars), 'sub', lambda: self._mx_frame(
                     u'Length', [(self._mx_bars_label(b), 'pick', set_attr('_mx_record_bars', b)) for b in self.REC_BARS],
@@ -4922,36 +4997,39 @@ class MPKReborn(ControlSurface):
                     index=[g for g, l in grids].index(self._mx_rec_quant) if self._mx_rec_quant in names else 0)),
                 (u'Click when rec: %s' % self._mx_on_off(self._mx_rec_click), 'do',
                  lambda: setattr(self, '_mx_rec_click', not self._mx_rec_click)),
-                (u'Metronome: %s' % self._mx_on_off(self.song().metronome if self._mx_metronome_was is None else self._mx_metronome_was),
-                 'do', lambda: self._mx_fn_metronome(127)),
-                (u'New scene', 'do', lambda: self._mx_fn_new(127)),
-                (u'Quantize clip now', 'do', quantize_now),
+            ], rebuild=build)
+        return build()
+
+    def _mx_menu_quantize(self):
+        """Quantize the selected clip: grid, amount, then do it."""
+        grids = [g for g in self._mx_quant_grids() if g[0] != 'rec_q_no_q']
+        names = dict(grids)
+
+        def amount_step(delta):
+            g, a = self._mx_clip_quant
+            self._mx_clip_quant = (g, max(0.05, min(1.0, round(a * 100 + delta * 5) / 100.0)))
+
+        def build():
+            grid, amount = self._mx_clip_quant
+            return self._mx_frame(u'Quantize', [
+                (u'Quantize clip now', 'do', lambda: self._mx_fn_quantize(127)),
                 (u'+Grid: %s' % names.get(grid, '?'), 'sub', lambda: self._mx_frame(
                     u'Quantize grid', [(label, 'pick', (lambda g=g: setattr(self, '_mx_clip_quant', (g, self._mx_clip_quant[1]))))
-                                       for g, label in grids if g != 'rec_q_no_q'])),
+                                       for g, label in grids],
+                    index=[g for g, l in grids].index(self._mx_clip_quant[0]) if self._mx_clip_quant[0] in names else 0)),
                 (u'+Amount: %d%%' % round(amount * 100), 'sub', lambda: {
                     'title': u'Quantize amount', 'index': 0, 'rebuild': None,
                     'value': (lambda: u'%d%%' % round(self._mx_clip_quant[1] * 100), amount_step)}),
-                (u'Undo', 'do', lambda: self._mx_fn_undo(127)),
             ], rebuild=build)
         return build()
 
-    def _mx_menu_time_items(self):
+    def _mx_menu_groove(self):
         song = self.song()
 
-        def groove_step(delta):
+        def step(delta):
             song.groove_amount = max(0.0, min(1.3, round(song.groove_amount * 100 + delta) / 100.0))
-
-        def build():
-            return self._mx_frame(u'Tempo', [
-                (u'Tempo: %.1f BPM' % song.tempo, 'sub', self._mx_menu_tempo),
-                (u'Metronome: %s' % self._mx_on_off(song.metronome), 'do',
-                 lambda: setattr(song, 'metronome', not song.metronome)),
-                (u'Groove: %d%%' % round(song.groove_amount * 100), 'sub',
-                 lambda: {'title': u'Groove amount', 'index': 0, 'rebuild': None,
-                          'value': (lambda: u'%d%%' % round(song.groove_amount * 100), groove_step)}),
-            ], rebuild=build)
-        return build()
+        return {'title': u'Groove amount', 'index': 0, 'rebuild': None,
+                'value': (lambda: u'%d%%' % round(song.groove_amount * 100), step)}
 
     def _mx_menu_new_track(self):
         song = self.song()
@@ -5032,26 +5110,23 @@ class MPKReborn(ControlSurface):
             items += [(u'+%s' % d.name, 'sub', (lambda i=i, d=d: params_frame(slot, i, d))) for i, d in enumerate(devices)]
             return self._mx_frame(self.KNOB_SLOTS[slot], items, index=1 if devices else 0)
 
-        def pages_frame(device, pages):
-            def choose(k):
-                def run():
-                    self._mx_map_set_page(device, k)
-                    if self._mx_menu:
-                        self._mx_menu.pop()             # back to Knobs A/B
-                return run
-            items = [(u'%d %s' % (k + 1, pg.get('name', u'')), 'pick', choose(k)) for k, pg in enumerate(pages)]
-            return self._mx_frame(device.name, items, index=self._mx_map_page(device, pages))
+        def bank_frame(bank):
+            def build_bank():
+                data = self._mx_knob_map_get(track)
+                return self._mx_frame(u'Knobs %s (*=yours)' % 'AB'[bank],
+                                      [(label(i, data[i]), 'sub', (lambda i=i: devices_frame(i))) for i in range(bank * 8, bank * 8 + 8)],
+                                      rebuild=build_bank)
+            return build_bank()
 
         def build():
             data = self._mx_knob_map_get(track)
-            items = [(u'Show knob map', 'do', lambda: self._mx_show_knob_map(self._mx_control_bank()))]
-            device = self.song().appointed_device
-            pages = self._mx_device_map(device) if device is not None else None
-            if pages:
-                items.append((u'+Page: %s' % pages[self._mx_map_page(device, pages)].get('name', u''), 'sub',
-                              lambda: pages_frame(device, pages)))
-            items += [(label(i, data[i]), 'sub', (lambda i=i: devices_frame(i))) for i in range(16)]
-            return self._mx_frame(u'Knobs A/B (*=yours)', items, rebuild=build)
+            mine = [sum(1 for e in data[b * 8:b * 8 + 8] if self._mx_knob_resolve(track, e) is not None) for b in (0, 1)]
+            # 19 Dec (proposal I): the bank first, then its 8 knobs (was one list of 18 lines)
+            return self._mx_frame(u'Assign knobs', [
+                (u'Show knob map', 'do', lambda: self._mx_show_knob_map(self._mx_control_bank())),
+                (u'+Knobs A (%d yours)' % mine[0], 'sub', lambda: bank_frame(0)),
+                (u'+Knobs B (%d yours)' % mine[1], 'sub', lambda: bank_frame(1)),
+            ], rebuild=build, index=1)
         return build()
 
     # Parameter groups (dobemad, 12 Dec): a synth's parameters by job, Oscillators / Filters / Amp /
@@ -5216,27 +5291,33 @@ class MPKReborn(ControlSurface):
                     label = (entry or {}).get('name') or target.name
                     chosen.append((label, target))
                 if chosen:
-                    page_items.append((page.get('name') or u'Page %d' % (i + 1), chosen))
+                    page_items.append((page.get('name') or u'Page %d' % (i + 1), chosen, i))
             # 19 Dec (dobemad, Sylenth1: "LFO 1 Rate is in a lot of menus"): the favourite pages at the
             # start of a map (Sylenth1 Main, Mod / FX; Diva Main), made only of parameters that later
             # pages have too, are left out of Edit, so each parameter sits once, under its module. The
             # knob pages keep them. Only at the start: Diva's oscillator models share parameters.
             def later(k):
-                return set(id(p) for _, chosen in page_items[k + 1:] for _, p in chosen)
+                return set(id(p) for _, chosen, _i in page_items[k + 1:] for _, p in chosen)
             while len(page_items) > 1 and set(id(p) for _, p in page_items[0][1]) <= later(0):
                 page_items.pop(0)
             rest = [p for p in params if id(p) not in used]
 
-            def page_list(title, chosen):
-                def build():
-                    return self._mx_frame(title, [(u'%s: %s' % (label, p), 'sub', (lambda p=p: value_frame(p)))
-                                                  for label, p in chosen], rebuild=build)
-                return build()
-            items = [(u'+%s' % t, 'sub', (lambda t=t, c=c: page_list(t, c))) for t, c in page_items]
+            # 19 Dec (dobemad): a page of the map opened from Edit IS the knobs' page: the knobs go there,
+            # the display shows the knob map; a turned knob shows its value, then the map again.
+            # Data knob / up / down = previous / next page, click or left = back to the list.
+            def knob_page(k):
+                self._mx_map_set_page(device, k)
+                return {'title': device.name, 'items': [], 'index': 0, 'rebuild': None,
+                        'page_of': device, 'shown': time.time()}
+            items = [(u'+%s' % t, 'sub', (lambda i=i: knob_page(i))) for t, c, i in page_items]
             if rest:
                 items.append((u'+Other (%d)' % len(rest), 'sub', (lambda: param_list(u'Other', rest))))
             if page_items:
-                return self._mx_frame(device.name, items)
+                current = self._mx_map_page(device, pages)
+                start = [n for n, (t, c, i) in enumerate(page_items) if i == current]
+                frame = self._mx_frame(device.name, items, index=start[0] if start else 0)
+                frame['pages'] = [i for t, c, i in page_items]     # list line -> map page, to follow the knobs
+                return frame
         if len(params) < self.PARAM_GROUPS_MIN:
             return param_list(device.name, params)
         groups = {}          # group title -> list of (key, [params]) in Live's order
@@ -5324,7 +5405,7 @@ class MPKReborn(ControlSurface):
                 items.append((u'Mute: %s' % self._mx_on_off(track.mute), 'do', lambda: setattr(track, 'mute', not track.mute)))
                 items.append((u'Solo: %s' % self._mx_on_off(track.solo), 'do', lambda: setattr(track, 'solo', not track.solo)))
                 items.append((u'Duplicate track', 'pick', lambda: song.duplicate_track(list(song.tracks).index(track))))
-            return self._mx_frame(track.name, items, rebuild=build)
+            return self._mx_frame(u'Track', items, rebuild=build)
         return build()
 
     def _mx_menu_tempo(self):
@@ -5358,6 +5439,25 @@ class MPKReborn(ControlSurface):
         frame = self._mx_menu[-1]
         back = len(self._mx_menu) > 1
         title = ([127] + self._mx_lcd(frame['title'], 19)) if back else self._mx_lcd(frame['title'], 20)
+        if 'value' not in frame and frame.get('items'):
+            # 19 Dec (proposal H): where you are in the list, n/N on the right of the title
+            free = [k for k, item in enumerate(frame['items']) if item[1] not in ('sep', 'off')]
+            pos = u'%d/%d' % (free.index(frame['index']) + 1 if frame['index'] in free else 0, len(free))
+            text = frame['title']
+            if frame.get('main') and time.time() - frame.get('opened', 0) < 2.0:
+                text = u'Hold knob=exit'           # the first moment: how to leave from anywhere
+            width = 19 - len(pos) - (1 if back else 0)
+            title = ([127] if back else []) + self._mx_lcd(text, width) + [32] + self._mx_lcd(pos, len(pos))
+        if frame.get('page_of') is not None:
+            device = frame['page_of']
+            pages = self._mx_device_map(device) or [{}]
+            k = self._mx_map_page(device, pages)
+            if time.time() - frame.get('shown', 0) < 1.2:
+                # the page's name first, then the knob map
+                return title + self._mx_lcd(u'  %d/%d %s' % (k + 1, len(pages), pages[k].get('name', u'')), 20) + \
+                    [32] * 20 + self._mx_lcd(u'Turn=page Knobs=edit', 20)
+            bank = self._mx_control_bank()
+            return self._mx_knob_map_lines(bank if bank < 2 else 0)
         if 'value' in frame:
             get, step = frame['value']
             rows = self._mx_graph_rows(frame['param']) if frame.get('param') is not None else None
@@ -5370,7 +5470,7 @@ class MPKReborn(ControlSurface):
                 return title + choices                    # Saw / Sine / Square: a list, turn to move
             bar = self._mx_value_bar(param, 18)
             bar = [32] + bar + [32] * (19 - len(bar)) if bar is not None else self._mx_lcd(u'', 20)
-            return title + self._mx_lcd(u'  ' + get(), 20) + bar + self._mx_lcd(u'Turn  Click=OK', 20)
+            return title + self._mx_lcd(u'  ' + get(), 20) + bar + self._mx_lcd(u'Turn  Click/Left=OK', 20)
         items = frame['items']
         index = frame['index']
         names = [label for label, kind, fn in items] or [u'(empty)']
