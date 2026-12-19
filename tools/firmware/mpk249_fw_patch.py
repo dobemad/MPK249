@@ -35,7 +35,7 @@ Recovery: switch the keyboard on while holding the data knob pressed (Push to En
 flash the original .upd (or a patched one).
 
 What the patch changes: a few bytes in the handlers of SysEx 02/03, in the panel button and
-knob handlers and in the LED driver, plus new routines in unused flash (0x08032700-0x080329FF).
+knob handlers and in the LED driver, plus new routines in unused flash (0x08032700-0x080333FF).
 The bootloader, the update flag page 0x08033800 and the marker at 0x08033FFC are untouched.
 """
 import hashlib
@@ -133,7 +133,9 @@ CMD03 = (0x0800E1F4, "68460021", "24f0e4ba")   # mov r0, sp; movs r1, #0 -> b.w 
 #    17+ the palette (when signed and loaded), otherwise off as before.
 PALETTE_CODE = "2078702816d0562d0fd10026a15d082900d908213046dff767fd0136562ef5d32f4801210170dbf7f6bc684600214346dbf714bd6178112931d31139294b1a682948824202d0186000201871a61caa1e032a1cdb6f291ad201eb4100184408303778082f00d9082707707778082f00d908274770b778082f00d9082787700336033a013118798142e2d91971e0e71748002101707f214170154801218170dbf7babc112804d2134900eb400001440ce011490a68114b9a420fd111380a7990420bd200eb40000144083108784a788b7840ea022040ea034070470020704700bff00b0020008000204d504b502c080020f00b0020d3210308008000204d504b50"
 COLOUR_FN = (0x0800D8F8, "0e4908b5", "24f0b3bf")   # ldr r1, [pc, #0x38]; push {r3, lr} -> b.w 0x08032862
-VERSION_STR = (0x0800A5B0, b"  Version: Vv.vv\x00\x00\x00\x00", b"  Version: Vv.vv R9\x00")
+# The page draws the string one character per column (0x0800D2B0: ldrsb r0, [r0, r4]), never as a C string,
+# so all 20 columns are text: a 0x00 at column 19 showed custom character 0 (the script's bar) after R9.
+VERSION_STR = (0x0800A5B0, b"  Version: Vv.vv\x00\x00\x00\x00", b"  Version: Vv.vv R9 ")
 # --label: the Global page draws one character per column and only up to column 15: limit 16 -> 20
 VERSION_COLS = (0x0800A2B8, bytes.fromhex("102c"), bytes.fromhex("142c"))   # cmp r4, #0x10 -> #0x14
 # Names in the Edit menu (pad On/Off Color pages): for colours 17+ the menu showed an empty field.
@@ -146,20 +148,23 @@ NAMES_STUB = 0x080328C0
 NAMES_ENTRIES = ((0x0800C044, 0x080328C0), (0x0800C096, 0x080328D0))   # On Color, Off Color
 
 
-# --fine (patch 10, needs --palette): 17 levels per LED instead of 9.
+# --fine (needs --palette): 33 levels per LED (0-32) instead of 9 (0-8).
 # The firmware sends the state of all LEDs to the keyboard's shift registers over SPI2 with DMA, one frame (11 bytes)
 # after the other (IRQ DMA1 ch5 0x080077A4, frame pointer from f_800D5CC); each LED is on in N frames out of 8.
-# Here: 16 frames (buffer in free RAM at 0x20008200, 176 bytes) and SPI2 at 1/128 instead of 1/256 (0x0801A100
-# movs r0,#0x38 -> #0x30), so the cycle stays at ~220 Hz. Routines from 0x08032940:
-#  - f_80122A8(led, level) -> fine: levels 0-16 (16-frame patterns, rotated per LED like the original);
-#  - the redraw f_800EF90 calls shim: buttons (LED <32 and >=80) level x2, pads already 0-16;
-#  - f_801233C(led, on, first) (bit 03 and 7-bit lights) -> win: windows x2 over 16 frames;
-#  - f_800D5CC -> frame: counter mod 16; f_8006EB4 (all off) -> clear on the new buffer;
-#  - the 17 factory colours at 0x080321D3 doubled (0-16); palette and level 03 accept 0-16.
-FINE_STUB = 0x8032940
-FINE_CODE = "000000808080208488884892a4a454aaaaaaaad5dadab6edeeeedefbfefefeffffff0000f0b50d46daf7e6fc041e2adbdaf7f9fda04226dd102d00d91025124830f8150004f00f0300fa03f242ea124296b20e4800ebd40004f00703012202fa03f20021037826fa01f717f0010f01d0934300e0134300f80b3b01311029f1d3034801218170f0bd4029030800820020f00b0020202801d3502803d34900102900d91021fff7bebff0b50d461646daf7a3fc041e22dbdaf7b6fda0421eddaf19082f18d86d007600af190d4800ebd40004f00703012202fa03f200210378b14203d3b94201d2934300e0134300f80b3b01311029f2d3034801218170f0bd00bf00820020f00b00200549c878013000f00f00c8700b22034900fb0210704700bff00b00200082002010b5ff22b0210548d3f7c8fb56210448d3f7cbfb03490120887010bd00820020301a0020f00b0020"
-FINE_SYMS = {"pat": 134424896, "fine": 134424932, "shim": 134425044, "win": 134425064, "frame": 134425160, "clear": 134425192}
-FINE_SPI = (0x0801A100, bytes.fromhex("3820"), bytes.fromhex("3020"))
+# Here: 32 frames (buffer in free RAM at 0x20008200, 352 bytes) and SPI2 at 1/64 instead of 1/256 (0x0801A100
+# movs r0,#0x38 -> #0x28), so the cycle stays at ~220 Hz (~4.5% CPU for the IRQ). The same SPI transfer reads only
+# the panel buttons (DMA1 ch4); keys and pads are read elsewhere. Routines from 0x08033200 (source: fine_asm.py):
+#  - f_80122A8(led, level) -> fine: levels 0-32 (32-frame patterns, rotated per LED like the original);
+#  - the redraw f_800EF90 calls shim: buttons (LED <32 and >=80) level x4, pads already 0-32;
+#  - f_801233C(led, on, first) (bit 03 and 7-bit lights) -> win: windows x4 over 32 frames;
+#  - f_800D5CC -> frame: counter mod 32; f_8006EB4 (all off) -> clear on the new buffer;
+#  - the 17 factory colours at 0x080321D3 x4 (0-32); palette and level 03 accept 0-32.
+# (Up to 13 Dec 2026, sblocco11-13: 16 frames, levels 0-16, SPI 1/128, routines at 0x08032940.)
+FINE_STUB = 0x08033200
+FINE_FRAMES = 32
+FINE_CODE = "0000000000000080008000800004208080808080401008822084208410224488888888888844229148924892244992a4a4a4a4a494524aa954aa54aa5455aaaaaaaaaaaaaaaa55d5aad5aad56aadb5d6dadadadadab66ddbb6edb6ed76bbddeeeeeeeeeeeeddbbf7defbdefbbeeff7fdfefefefefefbdffffefffefffefffffffffffffff0b50d46daf756f8041e27dbdaf769f9a04223dd202d00d92025384850f8250004f01f0360fa03f6354800ebd40004f00703012202fa03f20021037826fa01f717f0010f01d0934300e0134300f80b3b01312029f1d32b4801218170f0bd202801d3502803d38900202900d92021c7e7f0b50d461646daf71df8041e22dbdaf730f9a0421eddaf19082f18d8ad00b600af191b4800ebd40004f00703012202fa03f200210378b14203d3b94201d2934300e0134300f80b3b01312029f2d3114801218170f0bd0f49c878013000f01f00c8700b220a4900fb0210704710b5ff224ff4b0710648d2f74bff56210648d2f74eff04490120887010bd00bf0032030800820020f00b0020301a0020"
+FINE_SYMS = {'pat': 134427136, 'fine': 134427268, 'shim': 134427362, 'win': 134427380, 'frame': 134427466, 'clear': 134427488}
+FINE_SPI = (0x0801A100, bytes.fromhex("3820"), bytes.fromhex("2820"))
 FINE_COLOURS = 0x080321D3
 
 
@@ -366,7 +371,7 @@ def patch_image(img, knob=False, relative=False, split=False, chars=False, split
                     FINE_SPI]
         old_tab = bytes(img[FINE_COLOURS + i] for i in range(51))
         assert max(old_tab) <= 8, "unexpected colour table"
-        patches.append((FINE_COLOURS, old_tab, bytes(2 * v for v in old_tab)))
+        patches.append((FINE_COLOURS, old_tab, bytes(FINE_FRAMES // 8 * v for v in old_tab)))
     if levels:
         a, old_hex, new_hex = CMD03
         patches.append((a, bytes.fromhex(old_hex), bytes.fromhex(new_hex)))
@@ -406,9 +411,11 @@ def patch_image(img, knob=False, relative=False, split=False, chars=False, split
     if levels:
         code = bytes.fromhex(PALETTE_CODE if palette else LEVELS_CODE)
         if fine:
-            h = code.hex()                           # levels and palette: limit 16 instead of 8
+            h = code.hex()                           # levels and palette: limit 32 instead of 8
             assert h.count("082900d90821") == 1 and h.count("082f00d90827") == 3
-            code = bytes.fromhex(h.replace("082900d90821", "102900d91021").replace("082f00d90827", "102f00d91027"))
+            m = "%02x" % FINE_FRAMES
+            code = bytes.fromhex(h.replace("082900d90821", m + "2900d9" + m + "21")
+                                 .replace("082f00d90827", m + "2f00d9" + m + "27"))
         if colours:                              # the first palette command copies the flash palette (sign)
             at = 0x08032806 - LEVELS_STUB
             assert code[at:at + 6] == bytes.fromhex("186000201871")
@@ -422,15 +429,17 @@ def patch_image(img, knob=False, relative=False, split=False, chars=False, split
                 assert code[o:o + 4] == bl(at, 0x080328E0)
                 code = code[:o] + bl(at, COLOURS_SYMS["name"]) + code[o + 4:]
         put(NAMES_STUB, code)
-    if fine:
-        put(FINE_STUB, bytes.fromhex(FINE_CODE))
     if colours:
         n = len(BASE_COLOURS)
         assert all(len(name) <= 9 and max(rgb) <= 16 for name, *rgb in BASE_COLOURS)
         put(COLOURS_AT, bytes.fromhex(COLOURS_CODE))
         assert 16 + n <= 126 and COLOURS_SYMS["menumax"] and COLOURS_NAMES + 10 * n < 0x08033800
-        put(COLOURS_PAL, bytes(v for name, *rgb in BASE_COLOURS for v in rgb))
+        put(COLOURS_PAL, bytes(FINE_FRAMES // 16 * v for name, *rgb in BASE_COLOURS for v in rgb))   # 0-16 -> 0-32
         put(COLOURS_NAMES, b"".join(name.ljust(10).encode("ascii") for name, *rgb in BASE_COLOURS))
+        assert COLOURS_NAMES + 10 * n <= FINE_STUB
+    if fine:
+        put(FINE_STUB, bytes.fromhex(FINE_CODE))
+        assert FINE_STUB + len(bytes.fromhex(FINE_CODE)) < 0x08033800
     for i in range(len(blob)):
         assert (STUB + i) not in img
     return bytes(blob)
