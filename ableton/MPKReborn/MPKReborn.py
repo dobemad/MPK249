@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.21.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.21.2'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -3012,6 +3012,7 @@ class MPKReborn(ControlSurface):
             slot = self._mx_recording_slot
             if slot is not None and (slot.is_recording or slot.is_triggered):
                 slot.fire()   # stop early: the clip keeps what you played and loops
+                song.session_record = False
                 return
             if self._mx_overdubbing is not None:
                 self._mx_overdub_off()
@@ -3044,14 +3045,28 @@ class MPKReborn(ControlSurface):
                 if self._mx_metronome_was is None:
                     self._mx_metronome_was = song.metronome
                 song.metronome = True
-            if self._mx_record_bars:
-                beats = self._mx_record_bars * song.signature_numerator * 4.0 / song.signature_denominator
+            # Live's own Session Record (like its button and Push): it keeps the fixed length and plays
+            # the count-in. ClipSlot.fire(record_length) from a script skipped the count-in and, started
+            # with the transport stopped, ignored the length (dobemad's 19 Dec log: a 2-bar take of 5 bars).
+            song.view.selected_scene = song.scenes[free]
+            beats = self._mx_record_bars * song.signature_numerator * 4.0 / song.signature_denominator \
+                if self._mx_record_bars else None
+            trigger = getattr(song, 'trigger_session_record', None)
+            if trigger is not None:
+                if beats:
+                    trigger(beats)
+                else:
+                    trigger()                # free length: REC again stops and loops
+            elif beats:
                 slot.fire(record_length=beats)
             else:
-                slot.fire()                  # free length: REC again stops and loops
+                slot.fire()
             self._mx_recording_slot = slot
+            self._mx_record_beats = beats
             self._mx_record_ticks = 0
-            song.view.selected_scene = song.scenes[free]
+            self.log_message('MPKReborn record: %s on %s slot %d, transport %s, count-in %s' % (
+                'session record' if trigger is not None else 'slot fire', track.name, free + 1,
+                'playing' if song.is_playing else 'stopped', getattr(song, 'count_in_duration', '?')))
             if self._mx_record_bars:
                 self._mx_say('Recording %d bar%s on %s' % (self._mx_record_bars, '' if self._mx_record_bars == 1 else 's', track.name),
                              'REC %d' % self._mx_record_bars)
@@ -3072,8 +3087,23 @@ class MPKReborn(ControlSurface):
             busy = slot.is_recording or slot.is_triggered
         except Exception:
             busy = False
+        try:
+            clip = slot.clip if slot.has_clip else None
+            beats = getattr(self, '_mx_record_beats', None)
+            if busy and clip is not None and beats and slot.is_recording and clip.length > beats + 0.01:
+                # Safety net: the take is longer than asked, close it once as REC would.
+                self.log_message('MPKReborn record: %.2f beats instead of %.2f, closing' % (clip.length, beats))
+                self._mx_record_beats = None
+                slot.fire()
+        except Exception:
+            pass
         if not busy:
             self._mx_recording_slot = None
+            try:
+                if self._mx_overdubbing is None and self.song().session_record:
+                    self.song().session_record = False   # the take loops: no overdub on top of it
+            except Exception:
+                pass
             if self._mx_metronome_was is not None:
                 self.song().metronome = self._mx_metronome_was
                 self._mx_metronome_was = None
