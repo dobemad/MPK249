@@ -1,0 +1,50 @@
+name: Build the synth scanner
+
+# Builds "MPK Synth Scanner" for Windows: plugin_dump.exe (reads a plug-in's parameters with the
+# Steinberg VST3 SDK, MIT licence) and the Python scanner, packed in one exe with PyInstaller.
+# Download it from the run's "Artifacts" section.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scanner/**'
+      - '.github/workflows/scanner.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scanner/**'
+      - '.github/workflows/scanner.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build plugin_dump
+        run: |
+          cmake -S scanner/plugin_dump -B build -A x64
+          cmake --build build --config Release --target plugin_dump
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check the scanner
+        shell: bash
+        run: |
+          python -m py_compile scanner/mpk_synth_scan.py
+          python scanner/tests/test_scanner.py
+      - name: Pack the exe
+        shell: bash
+        run: |
+          pip install pyinstaller
+          pyinstaller --onefile --console --name "MPK Synth Scanner" \
+            --add-binary "build/Release/plugin_dump.exe;." scanner/mpk_synth_scan.py
+          mkdir out
+          cp "dist/MPK Synth Scanner.exe" build/Release/plugin_dump.exe scanner/README.md scanner/*.bat out/
+          cp build/_deps/vst3sdk-src/LICENSE.txt out/VST3_SDK_LICENSE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MPK-Synth-Scanner-Windows
+          path: out/
