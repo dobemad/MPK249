@@ -21,7 +21,7 @@ the keyboard's 30 slots.
 | Switches 23 / 24 (CC 112 / 113, ch 4) | Preset - / + |
 | Pads, banks A-D (notes 60-86 on ch 2-5) | A role for each bank, chosen in the plugin's **Pads** tab (default: A Drums, B Scale from C1, C Chords, D Clips). See *Pad banks* below |
 
-**Drum pad colours.** With a Drum Rack on the selected track, the script reads the names of its 16 visible pads and colours bank A by kind of sound: kick red, snare and rim orange, clap amber, closed hi-hat light blue, open hi-hat aqua, other cymbals blue, toms green, cowbell pink, shakers light green, congas and bongos green-blue, tambourine hot pink, claves and blocks light purple, other percussion yellow, anything else purple; empty pads off, grey when hit. It needs MPK249 Layouts in the set (it writes the colours). `DRUM_COLOURS = False` turns it off; `DRUM_GROUPS` holds the words and colours.
+**Drum pad colours.** With a Drum Rack on the selected track, the script reads the names of its 16 visible pads and colours bank A by kind of sound: kick red, snare and rim orange, clap amber, closed hi-hat yellow, open hi-hat aqua, other cymbals blue, toms green, cowbell pink, shakers light green, congas and bongos green-blue, tambourine hot pink, claves and blocks light purple, other percussion light blue, anything else purple; empty pads off, grey when hit. It needs MPK249 Layouts in the set (it writes the colours). `DRUM_COLOURS = False` turns it off; `DRUM_GROUPS` holds the words and colours.
 
 **Track-centred map.** Everything follows the selected track: it is armed when you select it
 (the track armed before by the script is disarmed), the knobs follow its instrument, the keyboard

@@ -339,8 +339,8 @@ class MPKReborn(ControlSurface):
     DEFAULT_COLOURS = {
         'scale_root': 1, 'scale_note': 9, 'scale_hit': 16,
         'chord_root': 1, 'chord_triad': 9, 'chord_seventh': 10, 'chord_hit': 16,
-        'drum_kick': 1, 'drum_snare': 2, 'drum_clap': 3, 'drum_hat_closed': 8, 'drum_hat_open': 7,
-        'drum_cymbal': 9, 'drum_tom': 5, 'drum_perc': 4, 'drum_bell': 11, 'drum_shaker': 14,
+        'drum_kick': 1, 'drum_snare': 2, 'drum_clap': 3, 'drum_hat_closed': 4, 'drum_hat_open': 7,
+        'drum_cymbal': 9, 'drum_tom': 5, 'drum_perc': 8, 'drum_bell': 11, 'drum_shaker': 14,
         'drum_hand': 6, 'drum_tamb': 12, 'drum_wood': 13, 'drum_other': 10, 'drum_empty': 0, 'drum_hit': 16,
         'clip_stopped': -1, 'clip_playing': 5, 'clip_recording': 1, 'clip_empty': 0, 'clip_hit': -1,
     }
@@ -777,7 +777,7 @@ class MPKReborn(ControlSurface):
         ('drum_hat_closed', ('hat', 'hats', 'hihat', 'hi-hat', 'hi hat', 'hh')),
         ('drum_kick', ('kick', 'kik', 'kck', 'bd', 'bass drum', 'bassdrum', '808 kick')),
         ('drum_clap', ('clap', 'clp', 'cp', 'snap', 'clapper')),
-        ('drum_snare', ('snare', 'snr', 'sd', 'rim', 'rimshot', 'rim shot', 'sidestick', 'side stick')),
+        ('drum_snare', ('snare', 'snr', 'sd', 'rim', 'rims', 'rimshot', 'rim shot', 'rs', 'sidestick', 'side stick', 'cross stick', 'crossstick', 'xstick')),
         ('drum_tom', ('tom', 'toms', 'floor tom', 'lt', 'mt', 'ht')),
         # The odd sounds: one colour each, none shared with the families above.
         ('drum_bell', ('cowbell', 'cow bell', 'bell', 'agogo')),
@@ -818,11 +818,26 @@ class MPKReborn(ControlSurface):
                             return inner
         return None
 
+    @staticmethod
+    def _mx_drum_words(name):
+        """Pad name as space-separated lower-case words: '-', '_' and other signs split words, and so
+        does a change between letters and digits ('Rim707' -> 'rim 707', 'Rim-707' -> 'rim 707')."""
+        out, last = [], u''
+        for c in (name or u'').lower():
+            if not c.isalnum():
+                c = u' '
+            elif last.isalpha() and c.isdigit() or last.isdigit() and c.isalpha():
+                out.append(u' ')
+            out.append(c)
+            last = c
+        return u' '.join(u''.join(out).split())
+
     def _mx_drum_colour(self, name):
-        text = u' %s ' % u''.join(c if c.isalnum() or c == '-' else u' ' for c in (name or u'').lower())
+        text = u' %s ' % self._mx_drum_words(name)
         squashed = text.replace(u' ', u'')
         for key, words in self.DRUM_GROUPS:
             for word in words:
+                word = self._mx_drum_words(word)
                 if (u' %s ' % word) in text or (len(word) >= 4 and word.replace(u' ', u'') in squashed):
                     return self._mx_col(key)
         return self._mx_col('drum_other')
