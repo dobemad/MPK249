@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.20.3'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.20.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -118,6 +118,7 @@ FUNCTION_CCS = {32: 'undo', 33: 'quantize', 34: 'duplicate', 35: 'new', 36: 'sca
 # S4C = New (a new scene with the clips that are playing, the selected track's slot left empty).
 LOOP_TRANSPORT = True           # False: Play / Stop are Live's play / stop everywhere, as before 0.20
 STOP_ALL_WINDOW = 0.5           # seconds: a second Stop within this time stops everything
+TRIM_LATE_DOWNBEAT = True      # remove a note in the last 1/16 of a take that repeats the pitch on the 1
 REC_FOOTSWITCH = None           # e.g. (0, 64): a footswitch sending CC 64 on channel 1 works as REC
 
 # Global variable to track overdub state
@@ -2981,6 +2982,10 @@ class MPKReborn(ControlSurface):
         slot = self._mx_recording_slot
         if slot is None:
             return
+        try:
+            self._mx_record_counter(slot)
+        except Exception:
+            pass
         self._mx_record_ticks += 1
         if self._mx_record_ticks < 10:
             return   # give Live a second to start the recording
@@ -2990,6 +2995,12 @@ class MPKReborn(ControlSurface):
             busy = False
         if not busy:
             self._mx_recording_slot = None
+            self._mx_rec_start = None
+            if TRIM_LATE_DOWNBEAT:
+                try:
+                    self._mx_trim_late_downbeat(slot)
+                except Exception:
+                    self.log_message('MPKReborn trim: %s' % traceback.format_exc())
             try:
                 if self._mx_overdubbing is None and self.song().session_record:
                     self.song().session_record = False   # the take loops: no overdub on top of it
@@ -2998,6 +3009,54 @@ class MPKReborn(ControlSurface):
             if self._mx_metronome_was is not None:
                 self.song().metronome = self._mx_metronome_was
                 self._mx_metronome_was = None
+
+    # --- Take counter and late downbeat (dobemad, 19 Dec: "I should count the bars in my head") ---
+    def _mx_record_counter(self, slot):
+        """While a fixed-length take records: COUNT-IN, then bar / bars and beat on the screen; LAST BAR at the end."""
+        song = self.song()
+        beats = getattr(self, '_mx_record_beats', None)
+        if getattr(song, 'is_counting_in', False):
+            text = u'COUNT-IN  get ready'
+        elif slot.is_recording:
+            if getattr(self, '_mx_rec_start', None) is None:
+                self._mx_rec_start = song.current_song_time
+            per_bar = song.signature_numerator * 4.0 / song.signature_denominator
+            beat_len = 4.0 / song.signature_denominator
+            elapsed = max(0.0, song.current_song_time - self._mx_rec_start)
+            bar = int(elapsed // per_bar) + 1
+            beat = int((elapsed % per_bar) // beat_len) + 1
+            if beats:
+                bars = int(round(beats / per_bar))
+                bar = min(bar, bars)
+                text = (u'LAST BAR! %d/%d  .%d' if bar == bars else u'REC %d/%d  beat %d') % (bar, bars, beat)
+            else:
+                text = u'REC bar %d  beat %d' % (bar, beat)
+        else:
+            return
+        if text != getattr(self, '_mx_rec_counter_text', None):
+            self._mx_rec_counter_text = text
+            self.show_message(u'MPKReborn: ' + text)
+        self._mx_disp_event = (text, time.time())
+
+    def _mx_trim_late_downbeat(self, slot):
+        """A note in the last 1/16 of a new take whose pitch also plays on the 1 is the next bar's 1 played a bit
+        early: when the loop comes round it doubles the 1. Remove it."""
+        if slot is None or not slot.has_clip or not slot.clip.is_midi_clip:
+            return
+        clip = slot.clip
+        end = clip.loop_end
+        late = [n for n in clip.get_notes_extended(0, 128, end - 0.25, 0.25)]
+        if not late:
+            return
+        first = set(n.pitch for n in clip.get_notes_extended(0, 128, clip.loop_start, 0.125))
+        removed = []
+        for n in late:
+            if n.pitch in first:
+                clip.remove_notes_extended(n.pitch, 1, n.start_time, 0.001)
+                removed.append(n.pitch)
+        if removed:
+            self.log_message('MPKReborn trim: removed the early 1 (%s) at the end of %s' % (removed, clip.name))
+            self._mx_say(u'Early 1 removed (%d note%s)' % (len(removed), u'' if len(removed) == 1 else u's'), u'Trimmed')
 
     # --- LOOP WORKFLOW (dobemad, 19 Dec): overdub, Play / Stop in Session view, New ---
     @staticmethod
