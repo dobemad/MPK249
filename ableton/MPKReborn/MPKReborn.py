@@ -15,7 +15,7 @@
 #   (switch 22) in the first free slot, quantized to 1/16, metronome only while recording
 # + Track-centred map (TRACK_MAP): knobs B = rack macros 9-16, knobs C = selected track, faders B / C =
 #   sends, switches A = select track 1-8 (the selected MIDI track is armed), switches B = mute, switches
-#   17-21 = Undo, Quantize, Duplicate loop, Metronome, Scale on the keys
+#   17-21 = Undo, Quantize, Duplicate loop, New scene, Scale on the keys
 
 from __future__ import with_statement
 import Live
@@ -73,7 +73,7 @@ DISPLAY_FULL = True
 DISPLAY_BRIDGE_PORT = 47250
 # True only with the patched firmware (firmware-patch): SysEx 02 00 00 gives display and LEDs back
 # to the keyboard. With the original firmware 02 locks the display instead, so keep it False.
-SCRIPT_VERSION = u'0.19.4'   # MPK Reborn script version: shown on the welcome screen and in Live's log
+SCRIPT_VERSION = u'0.20.1'   # MPK Reborn script version: shown on the welcome screen and in Live's log
 FIRMWARE_UNLOCK = True   # patched firmware installed on dobemad's keyboard (6 Dec 2026)
 _FIRE = {}              # heat field of the pad fire (shared by both starts)
 _SPLASH_START = None    # when the welcome screen started in this Live session (shared by both starts)
@@ -95,7 +95,7 @@ LED_MAX = 32 if LED_FINE32 else (16 if LED_FINE else 8)
 KNOB_RELATIVE = False    # True with firmware patch "sblocco04_manopola_relativa" (the data knob sends +1 / -1)
 LENGTH_CHANNEL = 3
 LENGTH_CC = 37
-RECORD_LENGTHS = (1, 2, 4, 8)   # bars
+RECORD_LENGTHS = (1, 2, 4, 8, 16, 0)   # bars (0 = free length: REC again closes the loop)
 SIMPLE_RECORD = True            # False: REC works as before (fire the highlighted slot, then overdub)
 
 # Track-centred map (setup phase 1). False = the old map: faders = volume of tracks 1-24,
@@ -107,12 +107,18 @@ SIMPLE_RECORD = True            # False: REC works as before (fire the highlight
 #   Switches A (USB A2): select track 1-8 (the selected MIDI track is armed: ARM_FOLLOWS_SELECTION);
 #                        press again on the selected track = arm on / off
 #   Switches B (USB A3): mute tracks 1-8
-#   Switches C (USB A4): 17 Undo, 18 Quantize, 19 Duplicate loop, 20 Metronome, 21 Live's Scale mode (and the keys),
+#   Switches C (USB A4): 17 Undo, 18 Quantize, 19 Duplicate loop, 20 New scene, 21 Live's Scale mode (and the keys),
 #                        22 recording length, 23 / 24 preset - / +
 TRACK_MAP = True
 ARM_FOLLOWS_SELECTION = True
 SELECT_CHANNEL, MUTE_CHANNEL, FUNCTION_CHANNEL = 1, 2, 3
-FUNCTION_CCS = {32: 'undo', 33: 'quantize', 34: 'duplicate', 35: 'metronome', 36: 'scale'}
+FUNCTION_CCS = {32: 'undo', 33: 'quantize', 34: 'duplicate', 35: 'new', 36: 'scale'}
+# Loop workflow (dobemad, 19 Dec): REC on a looping clip of the selected track = overdub on / off;
+# Session view: Play launches the selected scene, Stop stops the selected track (twice quickly = everything);
+# S4C = New (a new scene with the clips that are playing, the selected track's slot left empty).
+LOOP_TRANSPORT = True           # False: Play / Stop are Live's play / stop everywhere, as before 0.20
+STOP_ALL_WINDOW = 0.5           # seconds: a second Stop within this time stops everything
+REC_FOOTSWITCH = None           # e.g. (0, 64): a footswitch sending CC 64 on channel 1 works as REC
 
 # Global variable to track overdub state
 _overdub_flag = 0
@@ -180,8 +186,16 @@ class MPKReborn(ControlSurface):
             self._mx_drum_component = DrumRackComponent(name='Drum_Rack', is_enabled=False)
             self._mx_drum_component.set_enabled(True)
             
-            transport = TransportComponent(name='Transport', is_enabled=False, layer=Layer(play_button=midimap['Play'], stop_button=midimap['Stop']))
-            transport.set_enabled(True)
+            if LOOP_TRANSPORT:
+                # Play / Stop by the script: Live's own behaviour in Arrangement view, loop behaviour in Session view.
+                self._mx_play_button = midimap['Play']
+                self._mx_stop_button = midimap['Stop']
+                self._mx_play_button.add_value_listener(self._mx_on_play)
+                self._mx_stop_button.add_value_listener(self._mx_on_stop)
+                self._mx_last_stop = 0.0
+            else:
+                transport = TransportComponent(name='Transport', is_enabled=False, layer=Layer(play_button=midimap['Play'], stop_button=midimap['Stop']))
+                transport.set_enabled(True)
             
             self._BackButton = ButtonElement(False, MIDI_CC_TYPE, 0, 116, name='BackButton')
             self._FwdButton = ButtonElement(False, MIDI_CC_TYPE, 0, 115, name='FwdButton')
@@ -213,6 +227,11 @@ class MPKReborn(ControlSurface):
             self._mx_recording_slot = None
             self._mx_record_ticks = 0
             self._mx_metronome_was = None
+            self._mx_overdubbing = None       # the clip slot of the selected track while REC overdubs into it
+            if REC_FOOTSWITCH:
+                self._mx_rec_footswitch = ButtonElement(True, MIDI_CC_TYPE, REC_FOOTSWITCH[0], REC_FOOTSWITCH[1], name='Rec_Footswitch')
+                self._mx_rec_footswitch.add_value_listener(self._mx_on_rec_footswitch)
+                self._mx_rec_foot_down = False
 
             self._mx_faders = volume_sliders        # faders A/B/C 1-8 (Faders: Mixer / Synth, dobemad 13 Dec)
             if self.FADERS_FOOTSWITCH:
@@ -861,6 +880,7 @@ class MPKReborn(ControlSurface):
                 self.log_message('MPKReborn knobs view: %s' % traceback.format_exc())
         try:
             self._mx_watch_recording()
+            self._mx_watch_overdub()
         except Exception:
             pass
         try:
@@ -1641,8 +1661,8 @@ class MPKReborn(ControlSurface):
             if dev and dev.lower() in programs:
                 folder = programs[dev.lower()]
                 break
-        if folder is None and len(programs) == 1:
-            dev, folder = list(programs.items())[0]
+        if folder is None and len(programs) == 1 and getattr(device, 'class_name', '') in ('PluginDevice', 'AuPluginDevice'):
+            dev, folder = list(programs.items())[0]   # a plugin whose name differs from the map's (only one map has programs)
         if not folder or not os.path.isdir(folder):
             return None
         try:
@@ -1671,8 +1691,8 @@ class MPKReborn(ControlSurface):
         self.log_message('MPKReborn program change values: bank %d program %d -> %s' % (msb, program, found))
         if found:
             bank_name, name = found
-            self._mx_preset_loaded = name                     # the Sound line of the menu shows it too
-            self._mx_preset_track = self.song().view.selected_track
+            self._mx_pc_name = name                           # the Sound line of the menu shows it too,
+            self._mx_pc_device = self._mx_focus_device()      # only while this device is the one in focus
             self.show_message(u'%s: %s  (%s, %d:%d)' % (u'Preset', name, bank_name, msb, program))
             self._mx_kbd_event(name)
 
@@ -2878,7 +2898,7 @@ class MPKReborn(ControlSurface):
         bars = RECORD_LENGTHS[(RECORD_LENGTHS.index(self._mx_record_bars) + 1) % len(RECORD_LENGTHS)] \
             if self._mx_record_bars in RECORD_LENGTHS else 2
         self._mx_record_bars = bars
-        self._mx_say('Recording length: %s' % self._mx_bars_label(bars), 'Rec %d bar' % bars)
+        self._mx_say('Recording length: %s' % self._mx_bars_label(bars), ('Rec %d bar' % bars) if bars else 'Rec free')
 
     def _mx_say(self, message, screen):
         self._mx_disp_event = (message, time.time())
@@ -2894,8 +2914,15 @@ class MPKReborn(ControlSurface):
             if slot is not None and (slot.is_recording or slot.is_triggered):
                 slot.fire()   # stop early: the clip keeps what you played and loops
                 return
-            if track is None or not getattr(track, 'has_midi_input', False):
-                self._mx_say('Select a MIDI track to record', 'MIDI trk')
+            if self._mx_overdubbing is not None:
+                self._mx_overdub_off()
+                return
+            if track is None or not getattr(track, 'can_be_armed', False):
+                self._mx_say('Select a MIDI or audio track to record', 'No track')
+                return
+            playing = self._mx_playing_slot(track)
+            if playing is not None and getattr(track, 'has_midi_input', False):
+                self._mx_overdub_on(track, playing)   # the loop keeps playing, what you play is added to it
                 return
             if track.can_be_armed and not track.arm:
                 track.arm = True
@@ -2951,6 +2978,131 @@ class MPKReborn(ControlSurface):
             if self._mx_metronome_was is not None:
                 self.song().metronome = self._mx_metronome_was
                 self._mx_metronome_was = None
+
+    # --- LOOP WORKFLOW (dobemad, 19 Dec): overdub, Play / Stop in Session view, New ---
+    @staticmethod
+    def _mx_playing_slot(track):
+        """The clip slot of the track whose clip is playing (not just triggered), or None."""
+        try:
+            index = track.playing_slot_index
+            if index is not None and index >= 0:
+                slot = track.clip_slots[index]
+                if slot.has_clip and slot.clip.is_playing:
+                    return slot
+        except Exception:
+            pass
+        return None
+
+    def _mx_overdub_on(self, track, slot):
+        # Live's Session Record on an armed MIDI track whose clip plays = overdub into that clip, layer by layer.
+        song = self.song()
+        if track.can_be_armed and not track.arm:
+            track.arm = True
+            if TRACK_MAP:
+                self._mx_auto_armed.add(track)
+        song.midi_recording_quantization = getattr(Live.Song.RecordingQuantization, self._mx_rec_quant)
+        if self._mx_rec_click:
+            if self._mx_metronome_was is None:
+                self._mx_metronome_was = song.metronome
+            song.metronome = True
+        song.session_record = True
+        self._mx_overdubbing = slot
+        self._mx_say('Overdub on %s: play to add, REC = stop' % track.name, 'OVERDUB')
+
+    def _mx_overdub_off(self, quiet=False):
+        song = self.song()
+        self._mx_overdubbing = None
+        try:
+            song.session_record = False
+        except Exception:
+            pass
+        if self._mx_metronome_was is not None and self._mx_recording_slot is None:
+            song.metronome = self._mx_metronome_was
+            self._mx_metronome_was = None
+        if not quiet:
+            self._mx_say('Overdub off: the loop plays', 'LOOP')
+
+    def _mx_watch_overdub(self):
+        # Overdub ends by itself when its clip stops, the track changes or Live's own button turns it off.
+        slot = self._mx_overdubbing
+        if slot is None:
+            return
+        try:
+            song = self.song()
+            still = song.session_record and slot.has_clip and (slot.clip.is_playing or slot.is_triggered) \
+                and slot.canonical_parent == song.view.selected_track
+        except Exception:
+            still = False
+        if not still:
+            self._mx_overdub_off(quiet=True)
+
+    def _mx_on_rec_footswitch(self, value):
+        down = value >= 64
+        if down and not self._mx_rec_foot_down:
+            self._on_record_button_pressed(127)
+        self._mx_rec_foot_down = down
+
+    def _mx_on_play(self, value):
+        if not value:
+            return
+        song = self.song()
+        try:
+            if not self._mx_session_visible():
+                song.is_playing = not song.is_playing   # Arrangement: Live's Play as before
+                return
+            scene = song.view.selected_scene
+            if scene is not None and any(slot.has_clip for slot in scene.clip_slots):
+                scene.fire()      # Session: the selected scene (the whole loop) starts, at the next bar if playing
+                self._mx_say('Scene %s' % (scene.name or (list(song.scenes).index(scene) + 1)), 'Play scn')
+            elif not song.is_playing:
+                song.start_playing()
+        except Exception:
+            self.log_message('MPKReborn play: %s' % traceback.format_exc())
+
+    def _mx_on_stop(self, value):
+        if not value:
+            return
+        song = self.song()
+        now = time.time()
+        twice = now - self._mx_last_stop < STOP_ALL_WINDOW
+        self._mx_last_stop = now
+        try:
+            if self._mx_overdubbing is not None:
+                self._mx_overdub_off(quiet=True)
+            if not self._mx_session_visible():
+                song.is_playing = False
+                return
+            track = song.view.selected_track
+            busy = track is not None and getattr(track, 'clip_slots', None) and \
+                any(s.is_playing or s.is_triggered or s.is_recording for s in track.clip_slots)
+            if busy and not twice:
+                track.stop_all_clips()    # at the next bar: the other tracks keep looping
+                self._mx_say('Stop %s (Stop again = all)' % track.name, 'Stop trk')
+            else:
+                song.stop_all_clips(False)
+                song.is_playing = False
+                self._mx_say('Stop all', 'Stop all')
+        except Exception:
+            self.log_message('MPKReborn stop: %s' % traceback.format_exc())
+
+    def _mx_fn_new(self, value):
+        # Like Push's New (Scene workflow): a new scene below with the clips that are playing,
+        # the selected track's slot empty, so REC records a variation while the rest goes on.
+        if not value:
+            return
+        song = self.song()
+        try:
+            if self._mx_overdubbing is not None:
+                self._mx_overdub_off(quiet=True)
+            mode = getattr(getattr(Live.Song, 'CaptureMode', None), 'all_except_selected', None)
+            if mode is not None:
+                song.capture_and_insert_scene(mode)
+            else:
+                song.capture_and_insert_scene()
+            self._mx_say('New scene: REC records a new take on %s' % song.view.selected_track.name, 'New scn')
+        except Exception:
+            self.log_message('MPKReborn new: %s' % traceback.format_exc())
+            self._mx_say('New: nothing playing to copy', 'No clips')
 
     # --- PRESET - / + ---
     # Racks with macro variations: the buttons step through the variations.
@@ -3288,6 +3440,9 @@ class MPKReborn(ControlSurface):
             index = device.selected_preset_index
             if 0 <= index < len(presets):
                 return presets[index]
+        pc_device = getattr(self, '_mx_pc_device', None)
+        if pc_device is not None and device == pc_device:
+            return self._mx_pc_name                      # chosen by Program Change on the keyboard
         loaded = getattr(self, '_mx_preset_loaded', None)
         if loaded and self.song().view.selected_track == getattr(self, '_mx_preset_track', None):
             return loaded
@@ -4728,6 +4883,9 @@ class MPKReborn(ControlSurface):
                     index=[g for g, l in grids].index(self._mx_rec_quant) if self._mx_rec_quant in names else 0)),
                 (u'Click when rec: %s' % self._mx_on_off(self._mx_rec_click), 'do',
                  lambda: setattr(self, '_mx_rec_click', not self._mx_rec_click)),
+                (u'Metronome: %s' % self._mx_on_off(self.song().metronome if self._mx_metronome_was is None else self._mx_metronome_was),
+                 'do', lambda: self._mx_fn_metronome(127)),
+                (u'New scene', 'do', lambda: self._mx_fn_new(127)),
                 (u'Quantize clip now', 'do', quantize_now),
                 (u'+Grid: %s' % names.get(grid, '?'), 'sub', lambda: self._mx_frame(
                     u'Quantize grid', [(label, 'pick', (lambda g=g: setattr(self, '_mx_clip_quant', (g, self._mx_clip_quant[1]))))
@@ -5278,6 +5436,11 @@ class MPKReborn(ControlSurface):
             self._mx_socket.close()
             self._mx_socket = None
         self._record_button.remove_value_listener(self._on_record_button_pressed)
+        if LOOP_TRANSPORT:
+            self._mx_play_button.remove_value_listener(self._mx_on_play)
+            self._mx_stop_button.remove_value_listener(self._mx_on_stop)
+        if REC_FOOTSWITCH:
+            self._mx_rec_footswitch.remove_value_listener(self._mx_on_rec_footswitch)
         self._mx_enter_button.remove_value_listener(self._mx_on_enter)
         self._BackButton.remove_value_listener(self._on_arrangement_view_button_pressed)
         self._FwdButton.remove_value_listener(self._on_session_view_button_pressed)

@@ -551,9 +551,9 @@ LiveRole liveRole (const Bytes& dump, Control c, int index)
                 case 32: return { "Undo", "Undo." };
                 case 33: return { "Quant", "Quantizes the selected clip." };
                 case 34: return { "Dupl", "Duplicates the loop of the selected clip." };
-                case 35: return { "Metro", "Metronome on / off." };
+                case 35: return { "New", "New scene with the clips that are playing; the selected track's slot stays empty for a new take." };
                 case 36: return { "Scale", "Live's Scale mode on / off (and the keys' Scale device)." };
-                case 37: return { "Length", "Length of the next recording: 1, 2, 4 or 8 bars." };
+                case 37: return { "Length", "Length of the next recording: 1, 2, 4, 8, 16 bars or free." };
                 case 112: return { "Prev", "Previous preset of the instrument (a rack with variations: previous variation)." };
                 case 113: return { "Next", "Next preset of the instrument (a rack with variations: next variation)." };
                 default: break;
