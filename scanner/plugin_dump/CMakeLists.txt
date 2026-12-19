@@ -23,6 +23,11 @@ FetchContent_Declare(vst3sdk
 )
 FetchContent_MakeAvailable(vst3sdk)
 set(SDK ${vst3sdk_SOURCE_DIR})
+if(MSVC)
+    # static C++ runtime everywhere, so plugin_dump.exe needs no Visual C++ redistributable
+    set_property(TARGET sdk_hosting sdk_common base pluginterfaces
+                 PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 if(WIN32)
     set(MODULE_SRC ${SDK}/public.sdk/source/vst/hosting/module_win32.cpp)
