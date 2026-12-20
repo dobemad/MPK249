@@ -1,0 +1,859 @@
+# control	number	field	value   (written by spec/make_expected.py from mpk2_preset.py)
+Pad	1	Type	0
+Pad	1	Channel	10
+Pad	1	Note	36
+Pad	1	Mode	0
+Pad	1	Aftertouch	1
+Pad	1	Colour off	1
+Pad	1	Colour on	16
+Pad	1	MIDI to DIN	0
+Pad	2	Type	0
+Pad	2	Channel	10
+Pad	2	Note	37
+Pad	2	Mode	0
+Pad	2	Aftertouch	1
+Pad	2	Colour off	1
+Pad	2	Colour on	16
+Pad	2	MIDI to DIN	0
+Pad	3	Type	0
+Pad	3	Channel	10
+Pad	3	Note	38
+Pad	3	Mode	0
+Pad	3	Aftertouch	1
+Pad	3	Colour off	1
+Pad	3	Colour on	16
+Pad	3	MIDI to DIN	0
+Pad	4	Type	0
+Pad	4	Channel	10
+Pad	4	Note	39
+Pad	4	Mode	0
+Pad	4	Aftertouch	1
+Pad	4	Colour off	1
+Pad	4	Colour on	16
+Pad	4	MIDI to DIN	0
+Pad	5	Type	0
+Pad	5	Channel	10
+Pad	5	Note	40
+Pad	5	Mode	0
+Pad	5	Aftertouch	1
+Pad	5	Colour off	5
+Pad	5	Colour on	16
+Pad	5	MIDI to DIN	0
+Pad	6	Type	0
+Pad	6	Channel	10
+Pad	6	Note	41
+Pad	6	Mode	0
+Pad	6	Aftertouch	1
+Pad	6	Colour off	5
+Pad	6	Colour on	16
+Pad	6	MIDI to DIN	0
+Pad	7	Type	0
+Pad	7	Channel	10
+Pad	7	Note	42
+Pad	7	Mode	0
+Pad	7	Aftertouch	1
+Pad	7	Colour off	5
+Pad	7	Colour on	16
+Pad	7	MIDI to DIN	0
+Pad	8	Type	0
+Pad	8	Channel	10
+Pad	8	Note	43
+Pad	8	Mode	0
+Pad	8	Aftertouch	1
+Pad	8	Colour off	5
+Pad	8	Colour on	16
+Pad	8	MIDI to DIN	0
+Pad	9	Type	0
+Pad	9	Channel	10
+Pad	9	Note	44
+Pad	9	Mode	0
+Pad	9	Aftertouch	1
+Pad	9	Colour off	9
+Pad	9	Colour on	16
+Pad	9	MIDI to DIN	0
+Pad	10	Type	0
+Pad	10	Channel	10
+Pad	10	Note	45
+Pad	10	Mode	0
+Pad	10	Aftertouch	1
+Pad	10	Colour off	9
+Pad	10	Colour on	16
+Pad	10	MIDI to DIN	0
+Pad	11	Type	0
+Pad	11	Channel	10
+Pad	11	Note	46
+Pad	11	Mode	0
+Pad	11	Aftertouch	1
+Pad	11	Colour off	9
+Pad	11	Colour on	16
+Pad	11	MIDI to DIN	0
+Pad	12	Type	0
+Pad	12	Channel	10
+Pad	12	Note	47
+Pad	12	Mode	0
+Pad	12	Aftertouch	1
+Pad	12	Colour off	9
+Pad	12	Colour on	16
+Pad	12	MIDI to DIN	0
+Pad	13	Type	0
+Pad	13	Channel	10
+Pad	13	Note	48
+Pad	13	Mode	0
+Pad	13	Aftertouch	1
+Pad	13	Colour off	13
+Pad	13	Colour on	16
+Pad	13	MIDI to DIN	0
+Pad	14	Type	0
+Pad	14	Channel	10
+Pad	14	Note	49
+Pad	14	Mode	0
+Pad	14	Aftertouch	1
+Pad	14	Colour off	13
+Pad	14	Colour on	16
+Pad	14	MIDI to DIN	0
+Pad	15	Type	0
+Pad	15	Channel	10
+Pad	15	Note	50
+Pad	15	Mode	0
+Pad	15	Aftertouch	1
+Pad	15	Colour off	13
+Pad	15	Colour on	16
+Pad	15	MIDI to DIN	0
+Pad	16	Type	0
+Pad	16	Channel	10
+Pad	16	Note	51
+Pad	16	Mode	0
+Pad	16	Aftertouch	1
+Pad	16	Colour off	13
+Pad	16	Colour on	16
+Pad	16	MIDI to DIN	0
+Pad	17	Type	0
+Pad	17	Channel	10
+Pad	17	Note	52
+Pad	17	Mode	0
+Pad	17	Aftertouch	1
+Pad	17	Colour off	2
+Pad	17	Colour on	16
+Pad	17	MIDI to DIN	0
+Pad	18	Type	0
+Pad	18	Channel	10
+Pad	18	Note	53
+Pad	18	Mode	0
+Pad	18	Aftertouch	1
+Pad	18	Colour off	2
+Pad	18	Colour on	16
+Pad	18	MIDI to DIN	0
+Pad	19	Type	0
+Pad	19	Channel	10
+Pad	19	Note	54
+Pad	19	Mode	0
+Pad	19	Aftertouch	1
+Pad	19	Colour off	2
+Pad	19	Colour on	16
+Pad	19	MIDI to DIN	0
+Pad	20	Type	0
+Pad	20	Channel	10
+Pad	20	Note	55
+Pad	20	Mode	0
+Pad	20	Aftertouch	1
+Pad	20	Colour off	2
+Pad	20	Colour on	16
+Pad	20	MIDI to DIN	0
+Pad	21	Type	0
+Pad	21	Channel	10
+Pad	21	Note	56
+Pad	21	Mode	0
+Pad	21	Aftertouch	1
+Pad	21	Colour off	6
+Pad	21	Colour on	16
+Pad	21	MIDI to DIN	0
+Pad	22	Type	0
+Pad	22	Channel	10
+Pad	22	Note	57
+Pad	22	Mode	0
+Pad	22	Aftertouch	1
+Pad	22	Colour off	6
+Pad	22	Colour on	16
+Pad	22	MIDI to DIN	0
+Pad	23	Type	0
+Pad	23	Channel	10
+Pad	23	Note	58
+Pad	23	Mode	0
+Pad	23	Aftertouch	1
+Pad	23	Colour off	6
+Pad	23	Colour on	16
+Pad	23	MIDI to DIN	0
+Pad	24	Type	0
+Pad	24	Channel	10
+Pad	24	Note	59
+Pad	24	Mode	0
+Pad	24	Aftertouch	1
+Pad	24	Colour off	6
+Pad	24	Colour on	16
+Pad	24	MIDI to DIN	0
+Pad	25	Type	0
+Pad	25	Channel	10
+Pad	25	Note	60
+Pad	25	Mode	0
+Pad	25	Aftertouch	1
+Pad	25	Colour off	10
+Pad	25	Colour on	16
+Pad	25	MIDI to DIN	0
+Pad	26	Type	0
+Pad	26	Channel	10
+Pad	26	Note	61
+Pad	26	Mode	0
+Pad	26	Aftertouch	1
+Pad	26	Colour off	10
+Pad	26	Colour on	16
+Pad	26	MIDI to DIN	0
+Pad	27	Type	0
+Pad	27	Channel	10
+Pad	27	Note	62
+Pad	27	Mode	0
+Pad	27	Aftertouch	1
+Pad	27	Colour off	10
+Pad	27	Colour on	16
+Pad	27	MIDI to DIN	0
+Pad	28	Type	0
+Pad	28	Channel	10
+Pad	28	Note	63
+Pad	28	Mode	0
+Pad	28	Aftertouch	1
+Pad	28	Colour off	10
+Pad	28	Colour on	16
+Pad	28	MIDI to DIN	0
+Pad	29	Type	0
+Pad	29	Channel	10
+Pad	29	Note	64
+Pad	29	Mode	0
+Pad	29	Aftertouch	1
+Pad	29	Colour off	14
+Pad	29	Colour on	16
+Pad	29	MIDI to DIN	0
+Pad	30	Type	0
+Pad	30	Channel	10
+Pad	30	Note	65
+Pad	30	Mode	0
+Pad	30	Aftertouch	1
+Pad	30	Colour off	14
+Pad	30	Colour on	16
+Pad	30	MIDI to DIN	0
+Pad	31	Type	0
+Pad	31	Channel	10
+Pad	31	Note	66
+Pad	31	Mode	0
+Pad	31	Aftertouch	1
+Pad	31	Colour off	14
+Pad	31	Colour on	16
+Pad	31	MIDI to DIN	0
+Pad	32	Type	0
+Pad	32	Channel	10
+Pad	32	Note	67
+Pad	32	Mode	0
+Pad	32	Aftertouch	1
+Pad	32	Colour off	14
+Pad	32	Colour on	16
+Pad	32	MIDI to DIN	0
+Pad	33	Type	0
+Pad	33	Channel	10
+Pad	33	Note	68
+Pad	33	Mode	0
+Pad	33	Aftertouch	1
+Pad	33	Colour off	3
+Pad	33	Colour on	16
+Pad	33	MIDI to DIN	0
+Pad	34	Type	0
+Pad	34	Channel	10
+Pad	34	Note	69
+Pad	34	Mode	0
+Pad	34	Aftertouch	1
+Pad	34	Colour off	3
+Pad	34	Colour on	16
+Pad	34	MIDI to DIN	0
+Pad	35	Type	0
+Pad	35	Channel	10
+Pad	35	Note	70
+Pad	35	Mode	0
+Pad	35	Aftertouch	1
+Pad	35	Colour off	3
+Pad	35	Colour on	16
+Pad	35	MIDI to DIN	0
+Pad	36	Type	0
+Pad	36	Channel	10
+Pad	36	Note	71
+Pad	36	Mode	0
+Pad	36	Aftertouch	1
+Pad	36	Colour off	3
+Pad	36	Colour on	16
+Pad	36	MIDI to DIN	0
+Pad	37	Type	0
+Pad	37	Channel	10
+Pad	37	Note	72
+Pad	37	Mode	0
+Pad	37	Aftertouch	1
+Pad	37	Colour off	7
+Pad	37	Colour on	16
+Pad	37	MIDI to DIN	0
+Pad	38	Type	0
+Pad	38	Channel	10
+Pad	38	Note	73
+Pad	38	Mode	0
+Pad	38	Aftertouch	1
+Pad	38	Colour off	7
+Pad	38	Colour on	16
+Pad	38	MIDI to DIN	0
+Pad	39	Type	0
+Pad	39	Channel	10
+Pad	39	Note	74
+Pad	39	Mode	0
+Pad	39	Aftertouch	1
+Pad	39	Colour off	7
+Pad	39	Colour on	16
+Pad	39	MIDI to DIN	0
+Pad	40	Type	0
+Pad	40	Channel	10
+Pad	40	Note	75
+Pad	40	Mode	0
+Pad	40	Aftertouch	1
+Pad	40	Colour off	7
+Pad	40	Colour on	16
+Pad	40	MIDI to DIN	0
+Pad	41	Type	0
+Pad	41	Channel	10
+Pad	41	Note	76
+Pad	41	Mode	0
+Pad	41	Aftertouch	1
+Pad	41	Colour off	11
+Pad	41	Colour on	16
+Pad	41	MIDI to DIN	0
+Pad	42	Type	0
+Pad	42	Channel	10
+Pad	42	Note	77
+Pad	42	Mode	0
+Pad	42	Aftertouch	1
+Pad	42	Colour off	11
+Pad	42	Colour on	16
+Pad	42	MIDI to DIN	0
+Pad	43	Type	0
+Pad	43	Channel	10
+Pad	43	Note	78
+Pad	43	Mode	0
+Pad	43	Aftertouch	1
+Pad	43	Colour off	11
+Pad	43	Colour on	16
+Pad	43	MIDI to DIN	0
+Pad	44	Type	0
+Pad	44	Channel	10
+Pad	44	Note	79
+Pad	44	Mode	0
+Pad	44	Aftertouch	1
+Pad	44	Colour off	11
+Pad	44	Colour on	16
+Pad	44	MIDI to DIN	0
+Pad	45	Type	0
+Pad	45	Channel	10
+Pad	45	Note	80
+Pad	45	Mode	0
+Pad	45	Aftertouch	1
+Pad	45	Colour off	15
+Pad	45	Colour on	16
+Pad	45	MIDI to DIN	0
+Pad	46	Type	0
+Pad	46	Channel	10
+Pad	46	Note	81
+Pad	46	Mode	0
+Pad	46	Aftertouch	1
+Pad	46	Colour off	15
+Pad	46	Colour on	16
+Pad	46	MIDI to DIN	0
+Pad	47	Type	0
+Pad	47	Channel	10
+Pad	47	Note	82
+Pad	47	Mode	0
+Pad	47	Aftertouch	1
+Pad	47	Colour off	15
+Pad	47	Colour on	16
+Pad	47	MIDI to DIN	0
+Pad	48	Type	0
+Pad	48	Channel	10
+Pad	48	Note	83
+Pad	48	Mode	0
+Pad	48	Aftertouch	1
+Pad	48	Colour off	15
+Pad	48	Colour on	16
+Pad	48	MIDI to DIN	0
+Pad	49	Type	0
+Pad	49	Channel	10
+Pad	49	Note	84
+Pad	49	Mode	0
+Pad	49	Aftertouch	1
+Pad	49	Colour off	4
+Pad	49	Colour on	16
+Pad	49	MIDI to DIN	0
+Pad	50	Type	0
+Pad	50	Channel	10
+Pad	50	Note	85
+Pad	50	Mode	0
+Pad	50	Aftertouch	1
+Pad	50	Colour off	4
+Pad	50	Colour on	16
+Pad	50	MIDI to DIN	0
+Pad	51	Type	0
+Pad	51	Channel	10
+Pad	51	Note	86
+Pad	51	Mode	0
+Pad	51	Aftertouch	1
+Pad	51	Colour off	4
+Pad	51	Colour on	16
+Pad	51	MIDI to DIN	0
+Pad	52	Type	0
+Pad	52	Channel	10
+Pad	52	Note	87
+Pad	52	Mode	0
+Pad	52	Aftertouch	1
+Pad	52	Colour off	4
+Pad	52	Colour on	16
+Pad	52	MIDI to DIN	0
+Pad	53	Type	0
+Pad	53	Channel	10
+Pad	53	Note	88
+Pad	53	Mode	0
+Pad	53	Aftertouch	1
+Pad	53	Colour off	8
+Pad	53	Colour on	16
+Pad	53	MIDI to DIN	0
+Pad	54	Type	0
+Pad	54	Channel	10
+Pad	54	Note	89
+Pad	54	Mode	0
+Pad	54	Aftertouch	1
+Pad	54	Colour off	8
+Pad	54	Colour on	16
+Pad	54	MIDI to DIN	0
+Pad	55	Type	0
+Pad	55	Channel	10
+Pad	55	Note	90
+Pad	55	Mode	0
+Pad	55	Aftertouch	1
+Pad	55	Colour off	8
+Pad	55	Colour on	16
+Pad	55	MIDI to DIN	0
+Pad	56	Type	0
+Pad	56	Channel	10
+Pad	56	Note	91
+Pad	56	Mode	0
+Pad	56	Aftertouch	1
+Pad	56	Colour off	8
+Pad	56	Colour on	16
+Pad	56	MIDI to DIN	0
+Pad	57	Type	0
+Pad	57	Channel	10
+Pad	57	Note	92
+Pad	57	Mode	0
+Pad	57	Aftertouch	1
+Pad	57	Colour off	12
+Pad	57	Colour on	16
+Pad	57	MIDI to DIN	0
+Pad	58	Type	0
+Pad	58	Channel	10
+Pad	58	Note	93
+Pad	58	Mode	0
+Pad	58	Aftertouch	1
+Pad	58	Colour off	12
+Pad	58	Colour on	16
+Pad	58	MIDI to DIN	0
+Pad	59	Type	0
+Pad	59	Channel	10
+Pad	59	Note	94
+Pad	59	Mode	0
+Pad	59	Aftertouch	1
+Pad	59	Colour off	12
+Pad	59	Colour on	16
+Pad	59	MIDI to DIN	0
+Pad	60	Type	0
+Pad	60	Channel	10
+Pad	60	Note	95
+Pad	60	Mode	0
+Pad	60	Aftertouch	1
+Pad	60	Colour off	12
+Pad	60	Colour on	16
+Pad	60	MIDI to DIN	0
+Pad	61	Type	0
+Pad	61	Channel	10
+Pad	61	Note	96
+Pad	61	Mode	0
+Pad	61	Aftertouch	1
+Pad	61	Colour off	16
+Pad	61	Colour on	0
+Pad	61	MIDI to DIN	0
+Pad	62	Type	0
+Pad	62	Channel	10
+Pad	62	Note	97
+Pad	62	Mode	0
+Pad	62	Aftertouch	1
+Pad	62	Colour off	16
+Pad	62	Colour on	0
+Pad	62	MIDI to DIN	0
+Pad	63	Type	0
+Pad	63	Channel	10
+Pad	63	Note	98
+Pad	63	Mode	0
+Pad	63	Aftertouch	1
+Pad	63	Colour off	16
+Pad	63	Colour on	0
+Pad	63	MIDI to DIN	0
+Pad	64	Type	0
+Pad	64	Channel	10
+Pad	64	Note	99
+Pad	64	Mode	0
+Pad	64	Aftertouch	1
+Pad	64	Colour off	16
+Pad	64	Colour on	0
+Pad	64	MIDI to DIN	0
+Knob	1	Channel	0
+Knob	1	CC	3
+Knob	1	Min	0
+Knob	1	Max	127
+Knob	1	MIDI to DIN	0
+Knob	2	Channel	0
+Knob	2	CC	9
+Knob	2	Min	0
+Knob	2	Max	127
+Knob	2	MIDI to DIN	0
+Knob	3	Channel	0
+Knob	3	CC	14
+Knob	3	Min	0
+Knob	3	Max	127
+Knob	3	MIDI to DIN	0
+Knob	4	Channel	0
+Knob	4	CC	15
+Knob	4	Min	0
+Knob	4	Max	127
+Knob	4	MIDI to DIN	0
+Knob	5	Channel	0
+Knob	5	CC	16
+Knob	5	Min	0
+Knob	5	Max	127
+Knob	5	MIDI to DIN	0
+Knob	6	Channel	0
+Knob	6	CC	17
+Knob	6	Min	0
+Knob	6	Max	127
+Knob	6	MIDI to DIN	0
+Knob	7	Channel	0
+Knob	7	CC	20
+Knob	7	Min	0
+Knob	7	Max	127
+Knob	7	MIDI to DIN	0
+Knob	8	Channel	0
+Knob	8	CC	19
+Knob	8	Min	0
+Knob	8	Max	127
+Knob	8	MIDI to DIN	0
+Knob	9	Channel	0
+Knob	9	CC	52
+Knob	9	Min	0
+Knob	9	Max	127
+Knob	9	MIDI to DIN	0
+Knob	10	Channel	0
+Knob	10	CC	53
+Knob	10	Min	0
+Knob	10	Max	127
+Knob	10	MIDI to DIN	0
+Knob	11	Channel	0
+Knob	11	CC	54
+Knob	11	Min	0
+Knob	11	Max	127
+Knob	11	MIDI to DIN	0
+Knob	12	Channel	0
+Knob	12	CC	55
+Knob	12	Min	0
+Knob	12	Max	127
+Knob	12	MIDI to DIN	0
+Knob	13	Channel	0
+Knob	13	CC	57
+Knob	13	Min	0
+Knob	13	Max	127
+Knob	13	MIDI to DIN	0
+Knob	14	Channel	0
+Knob	14	CC	58
+Knob	14	Min	0
+Knob	14	Max	127
+Knob	14	MIDI to DIN	0
+Knob	15	Channel	0
+Knob	15	CC	59
+Knob	15	Min	0
+Knob	15	Max	127
+Knob	15	MIDI to DIN	0
+Knob	16	Channel	0
+Knob	16	CC	60
+Knob	16	Min	0
+Knob	16	Max	127
+Knob	16	MIDI to DIN	0
+Knob	17	Channel	0
+Knob	17	CC	83
+Knob	17	Min	0
+Knob	17	Max	127
+Knob	17	MIDI to DIN	0
+Knob	18	Channel	0
+Knob	18	CC	85
+Knob	18	Min	0
+Knob	18	Max	127
+Knob	18	MIDI to DIN	0
+Knob	19	Channel	0
+Knob	19	CC	86
+Knob	19	Min	0
+Knob	19	Max	127
+Knob	19	MIDI to DIN	0
+Knob	20	Channel	0
+Knob	20	CC	87
+Knob	20	Min	0
+Knob	20	Max	127
+Knob	20	MIDI to DIN	0
+Knob	21	Channel	0
+Knob	21	CC	88
+Knob	21	Min	0
+Knob	21	Max	127
+Knob	21	MIDI to DIN	0
+Knob	22	Channel	0
+Knob	22	CC	89
+Knob	22	Min	0
+Knob	22	Max	127
+Knob	22	MIDI to DIN	0
+Knob	23	Channel	0
+Knob	23	CC	90
+Knob	23	Min	0
+Knob	23	Max	127
+Knob	23	MIDI to DIN	0
+Knob	24	Channel	0
+Knob	24	CC	91
+Knob	24	Min	0
+Knob	24	Max	127
+Knob	24	MIDI to DIN	0
+Fader	1	Channel	0
+Fader	1	CC	18
+Fader	1	Min	0
+Fader	1	Max	127
+Fader	1	MIDI to DIN	0
+Fader	2	Channel	0
+Fader	2	CC	21
+Fader	2	Min	0
+Fader	2	Max	127
+Fader	2	MIDI to DIN	0
+Fader	3	Channel	0
+Fader	3	CC	22
+Fader	3	Min	0
+Fader	3	Max	127
+Fader	3	MIDI to DIN	0
+Fader	4	Channel	0
+Fader	4	CC	23
+Fader	4	Min	0
+Fader	4	Max	127
+Fader	4	MIDI to DIN	0
+Fader	5	Channel	0
+Fader	5	CC	24
+Fader	5	Min	0
+Fader	5	Max	127
+Fader	5	MIDI to DIN	0
+Fader	6	Channel	0
+Fader	6	CC	25
+Fader	6	Min	0
+Fader	6	Max	127
+Fader	6	MIDI to DIN	0
+Fader	7	Channel	0
+Fader	7	CC	26
+Fader	7	Min	0
+Fader	7	Max	127
+Fader	7	MIDI to DIN	0
+Fader	8	Channel	0
+Fader	8	CC	27
+Fader	8	Min	0
+Fader	8	Max	127
+Fader	8	MIDI to DIN	0
+Fader	9	Channel	0
+Fader	9	CC	61
+Fader	9	Min	0
+Fader	9	Max	127
+Fader	9	MIDI to DIN	0
+Fader	10	Channel	0
+Fader	10	CC	62
+Fader	10	Min	0
+Fader	10	Max	127
+Fader	10	MIDI to DIN	0
+Fader	11	Channel	0
+Fader	11	CC	63
+Fader	11	Min	0
+Fader	11	Max	127
+Fader	11	MIDI to DIN	0
+Fader	12	Channel	0
+Fader	12	CC	70
+Fader	12	Min	0
+Fader	12	Max	127
+Fader	12	MIDI to DIN	0
+Fader	13	Channel	0
+Fader	13	CC	71
+Fader	13	Min	0
+Fader	13	Max	127
+Fader	13	MIDI to DIN	0
+Fader	14	Channel	0
+Fader	14	CC	72
+Fader	14	Min	0
+Fader	14	Max	127
+Fader	14	MIDI to DIN	0
+Fader	15	Channel	0
+Fader	15	CC	73
+Fader	15	Min	0
+Fader	15	Max	127
+Fader	15	MIDI to DIN	0
+Fader	16	Channel	0
+Fader	16	CC	74
+Fader	16	Min	0
+Fader	16	Max	127
+Fader	16	MIDI to DIN	0
+Fader	17	Channel	0
+Fader	17	CC	92
+Fader	17	Min	0
+Fader	17	Max	127
+Fader	17	MIDI to DIN	0
+Fader	18	Channel	0
+Fader	18	CC	93
+Fader	18	Min	0
+Fader	18	Max	127
+Fader	18	MIDI to DIN	0
+Fader	19	Channel	0
+Fader	19	CC	94
+Fader	19	Min	0
+Fader	19	Max	127
+Fader	19	MIDI to DIN	0
+Fader	20	Channel	0
+Fader	20	CC	95
+Fader	20	Min	0
+Fader	20	Max	127
+Fader	20	MIDI to DIN	0
+Fader	21	Channel	0
+Fader	21	CC	102
+Fader	21	Min	0
+Fader	21	Max	127
+Fader	21	MIDI to DIN	0
+Fader	22	Channel	0
+Fader	22	CC	103
+Fader	22	Min	0
+Fader	22	Max	127
+Fader	22	MIDI to DIN	0
+Fader	23	Channel	0
+Fader	23	CC	104
+Fader	23	Min	0
+Fader	23	Max	127
+Fader	23	MIDI to DIN	0
+Fader	24	Channel	0
+Fader	24	CC	105
+Fader	24	Min	0
+Fader	24	Max	127
+Fader	24	MIDI to DIN	0
+Switch	1	Channel	0
+Switch	1	CC	28
+Switch	1	Mode	1
+Switch	1	Invert	0
+Switch	2	Channel	0
+Switch	2	CC	29
+Switch	2	Mode	1
+Switch	2	Invert	0
+Switch	3	Channel	0
+Switch	3	CC	30
+Switch	3	Mode	1
+Switch	3	Invert	0
+Switch	4	Channel	0
+Switch	4	CC	31
+Switch	4	Mode	1
+Switch	4	Invert	0
+Switch	5	Channel	0
+Switch	5	CC	35
+Switch	5	Mode	1
+Switch	5	Invert	0
+Switch	6	Channel	0
+Switch	6	CC	41
+Switch	6	Mode	1
+Switch	6	Invert	0
+Switch	7	Channel	0
+Switch	7	CC	46
+Switch	7	Mode	1
+Switch	7	Invert	0
+Switch	8	Channel	0
+Switch	8	CC	47
+Switch	8	Mode	1
+Switch	8	Invert	0
+Switch	9	Channel	0
+Switch	9	CC	75
+Switch	9	Mode	1
+Switch	9	Invert	0
+Switch	10	Channel	0
+Switch	10	CC	76
+Switch	10	Mode	1
+Switch	10	Invert	0
+Switch	11	Channel	0
+Switch	11	CC	77
+Switch	11	Mode	1
+Switch	11	Invert	0
+Switch	12	Channel	0
+Switch	12	CC	78
+Switch	12	Mode	1
+Switch	12	Invert	0
+Switch	13	Channel	0
+Switch	13	CC	79
+Switch	13	Mode	1
+Switch	13	Invert	0
+Switch	14	Channel	0
+Switch	14	CC	80
+Switch	14	Mode	1
+Switch	14	Invert	0
+Switch	15	Channel	0
+Switch	15	CC	81
+Switch	15	Mode	1
+Switch	15	Invert	0
+Switch	16	Channel	0
+Switch	16	CC	82
+Switch	16	Mode	1
+Switch	16	Invert	0
+Switch	17	Channel	0
+Switch	17	CC	106
+Switch	17	Mode	1
+Switch	17	Invert	0
+Switch	18	Channel	0
+Switch	18	CC	107
+Switch	18	Mode	1
+Switch	18	Invert	0
+Switch	19	Channel	0
+Switch	19	CC	108
+Switch	19	Mode	1
+Switch	19	Invert	0
+Switch	20	Channel	0
+Switch	20	CC	109
+Switch	20	Mode	1
+Switch	20	Invert	0
+Switch	21	Channel	0
+Switch	21	CC	110
+Switch	21	Mode	1
+Switch	21	Invert	0
+Switch	22	Channel	0
+Switch	22	CC	111
+Switch	22	Mode	1
+Switch	22	Invert	0
+Switch	23	Channel	0
+Switch	23	CC	112
+Switch	23	Mode	1
+Switch	23	Invert	0
+Switch	24	Channel	0
+Switch	24	CC	113
+Switch	24	Mode	1
+Switch	24	Invert	0
+Daw	1	Key	49
+Daw	1	Modifier	0
+Daw	2	Key	52
+Daw	2	Modifier	0
+Daw	3	Key	53
+Daw	3	Modifier	0
+Daw	4	Key	50
+Daw	4	Modifier	0
+Daw	5	Key	51
+Daw	5	Modifier	0
