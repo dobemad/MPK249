@@ -32,6 +32,16 @@ The packaged app bundles these libraries:
   VST is a registered trademark of Steinberg Media Technologies GmbH.
 - **Audio Units** SDK and frameworks from Apple (macOS build only).
 
+## MPK Synth Scanner (scanner/, Windows .exe)
+
+- **VST 3 SDK** v3.8.1 (Steinberg Media Technologies GmbH), **MIT License**,
+  copyright Steinberg Media Technologies GmbH, used by `plugin_dump` to read the
+  parameters of installed plug-ins. Fetched at build time; the MIT notice ships with the exe.
+- **Python** 3.12 (PSF License) and the **PyInstaller** bootloader (GPLv2 with the bootloader
+  exception), as for the Visual Editor app.
+- The VST2 part of `plugin_dump` uses only the plug-in binary interface, declared in our own code;
+  no VST2 SDK file is included.
+
 ## Ableton Remote Script (`ableton/MPK249MX`)
 
 Based on the MPK261MX script by
