@@ -34,7 +34,7 @@ import urllib.parse
 
 LIVE_MAX_PARAMS = 128          # Live shows at most 128 parameters of a plug-in
 SKIP_FLAGS = (1 << 1) | (1 << 4) | (1 << 15) | (1 << 16)   # VST3 read-only, hidden, program change, bypass
-JUNK = re.compile(r'^\s*$|^-+$|^(midi ?)?cc ?\d+|^param(eter)? ?\d+$|^reserved|^unused|^not used|^bypass$|'
+JUNK = re.compile(r'^\s*$|^-+$|^(midi ?)?cc ?\d+|^param(eter)? ?\d*$|^reserved|^unused|^not used|^bypass$|'
                   r'^program$|^#\d+$|^ctrl ?\d+$|^vst ?param', re.I)
 
 
@@ -88,6 +88,39 @@ def live_plugins():
 
 def norm(path):
     return os.path.normcase(os.path.normpath(path))
+
+
+def new_in_folders(known, extra_vst3):
+    """Plug-ins in the VST3 folder (and the VST2 folders Live uses) that Live has not scanned yet."""
+    seen = {norm(t['path']) for t in known}
+    vst3 = [os.path.join(os.environ.get('COMMONPROGRAMFILES', r'C:\Program Files\Common Files'), 'VST3')] + list(extra_vst3)
+    vst2 = set()
+    for t in known:
+        if t['format'] == 'vst':
+            parts = os.path.normpath(t['path']).split(os.sep)
+            for k, part in enumerate(parts):
+                if part.lower() in ('vstplugins', 'vst2', 'vst', 'steinberg'):
+                    vst2.add(os.sep.join(parts[:k + 1]))
+                    break
+    out = []
+    for root, ext in [(r, '.vst3') for r in vst3] + [(r, '.dll') for r in sorted(vst2)]:
+        if not os.path.isdir(root):
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            if ext == '.vst3':
+                for d in list(dirnames):                  # a .vst3 bundle is a folder
+                    if d.lower().endswith('.vst3'):
+                        dirnames.remove(d)
+                        filenames.append(d)
+            for fn in filenames:
+                path = os.path.join(dirpath, fn)
+                if fn.lower().endswith(ext) and norm(path) not in seen:
+                    seen.add(norm(path))
+                    out.append({'path': path, 'device_id': None, 'name': None, 'kind': '?', 'vendor': '',
+                                'format': 'vst3' if ext == '.vst3' else 'vst'})
+    if out:
+        log('Not yet scanned by Live: %s' % ', '.join(os.path.basename(t['path']) for t in out))
+    return out
 
 
 # --------------------------------------------------------------------------------------------
@@ -359,11 +392,14 @@ def pages_from_nks(pages_json, params):
 MAIN_SLOTS = [
     r'cut ?off|^(filter|flt|vcf|f) ?(1|a)? ?freq|freq(uency)?$',
     r'reso|emphasis|^(filter|flt|vcf|f) ?(1|a)? ?q$',
-    r'(filter|flt|vcf).*(env|eg)|(env|eg).*(amount|amt|depth)',
-    r'drive|(filter|flt|vcf).*(key ?track|kybd|keyfollow)',
-    r'\batt(ack)?\b|\batk\b', r'\bdec(ay)?\b|\bdcy\b', r'\bsus(tain)?\b', r'\brel(ease)?\b|\brls\b',
+    r'(filter|flt|vcf).*(env|eg)|(env|eg).*(amount|amt|depth)|contour',
+    r'drive|key ?(track|follow)|kybd',
+    r'attack|\batt\b|\batk\b', r'decay|\bdec\b|\bdcy\b', r'sustain|\bsus\b', r'release|\brel\b|\brls\b',
 ]
 AMP = re.compile(r'amp|vca|volume|env(elope)? ?1\b|eg ?1\b|^env a\b|^aeg', re.I)
+HIGHPASS = re.compile(r'\bhp|high ?pass|lo(w)? ?cut|hi(gh)? ?cut', re.I)
+SECTION = re.compile(r'^(lfo ?\d*|osc ?\d*|env ?\d*|eg ?\d*|amp|vca|vcf|vco ?\d*|dco|filter|flt|chorus|delay|reverb|arp|'
+                     r'mod|sub ?osc|noise|porta(mento)?|pitch|square|saw|fx ?\d*|eq)', re.I)
 FILT = re.compile(r'filter|flt|vcf|cut ?off|freq', re.I)
 
 
@@ -372,8 +408,13 @@ def pick_main(params):
     for k, rx in enumerate(MAIN_SLOTS):
         rx = re.compile(rx, re.I)
         cands = [p for p in params if rx.search(p['title']) and p['id'] not in used]
-        if k < 2:               # filter: prefer "filter 1" / "A" before the others
-            cands.sort(key=lambda p: (not FILT.search(p['title']) and k == 1, not re.search(r'1|\bA\b', p['title'])))
+        if k < 2:               # filter: low-pass "filter 1" / "A" before high-pass and the others
+            cands.sort(key=lambda p: (bool(HIGHPASS.search(p['title'])), not FILT.search(p['title']) and k == 1,
+                                      not re.search(r'1|\bA\b', p['title'])))
+        if k == 2:              # the envelope amount, not one of its stages
+            cands = [p for p in cands if not re.search(r'attack|decay|sustain|release|\batt\b|\bdec\b|\brel\b', p['title'], re.I)]
+        if k in (2, 3):         # "Filter Contour" before "Filter Contour Bias"
+            cands.sort(key=lambda p: len(p['title']))
         if k >= 4:              # envelope: the amp envelope first
             cands.sort(key=lambda p: (not AMP.search(p['title']), bool(FILT.search(p['title']))))
         p = cands[0] if cands else None
@@ -389,8 +430,8 @@ def group_key(title):
         return ' '.join(w[:2])          # "Osc A1 Volume", "Envelope 1 Attack"
     if len(w) >= 2:
         return w[0]
-    m = re.match(r'([A-Za-z]+\d*)', title)
-    return m.group(1) if m else title
+    m = SECTION.match(title)            # one word, e.g. "LFO1RATE", "AMPATTACK"
+    return m.group(1).upper() if m else title
 
 
 def pages_from_names(params, main=True):
@@ -499,6 +540,8 @@ def main():
     ap.add_argument('--user-library', default=os.path.join(os.path.expanduser('~'), 'Documents', 'Ableton', 'User Library'))
     ap.add_argument('--script', default='MPKReborn', help='script folder under Remote Scripts')
     ap.add_argument('--timeout', type=int, default=90)
+    ap.add_argument('--vst3-dir', action='append', default=[], help='extra VST3 folder to look in')
+    ap.add_argument('--no-folders', action='store_true', help="only the plug-ins in Live's scan log")
     ap.add_argument('--no-pause', action='store_true', help='do not wait for Enter at the end')
     a = ap.parse_args()
     try:
@@ -512,10 +555,12 @@ def run(a):
 
     only = {s.strip().lower() for s in a.only.split(',') if s.strip()}
     targets = list(live_plugins().values())
+    if not a.no_folders:
+        targets += new_in_folders(targets, a.vst3_dir)
     for path in a.plugin:
         targets.append({'path': path, 'device_id': None, 'name': None, 'format': 'vst3' if path.lower().endswith('.vst3') else 'vst',
                         'kind': 'instr', 'vendor': ''})
-    targets = [t for t in targets if t['kind'] == 'instr' and (not only or (t['name'] or '').lower() in only
+    targets = [t for t in targets if t['kind'] in ('instr', '?') and (not only or (t['name'] or '').lower() in only
                                                               or os.path.splitext(os.path.basename(t['path']))[0].lower() in only)]
     if not targets:
         sys.exit('No instrument to scan. Open Live once so it scans your plug-ins, or pass --plugin <file>.')
@@ -572,6 +617,10 @@ def run(a):
                 pages = pages_from_names(params)
                 source = 'Built by mpk_synth_scan from the parameter names'
             pages, order = limit_pages(pages)
+            if not order:
+                log('   %s: no parameter to put on the knobs, skipped' % name)
+                report.append('%s: no usable parameter' % name)
+                continue
             by_id = {x['id']: x for x in all_params}
             appc = build_appc(device_id, pages, order, by_id)
             smap = build_map(name, pages, order, source)
